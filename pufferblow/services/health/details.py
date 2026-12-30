@@ -56,6 +56,10 @@ def storage_use(database: Any, storage_manager: Any) -> dict | None:
         used = session.execute(
             select(func.coalesce(func.sum(FileObjects.file_size), 0))
         ).scalar_one()
+    # Another worker may have been the one to change the limit.
+    refresh = getattr(storage_manager, "refresh_space_limit", None)
+    if refresh:
+        refresh()
     limit = getattr(storage_manager.backend, "allocated_bytes", None)
     return {
         "used_bytes": int(used),
