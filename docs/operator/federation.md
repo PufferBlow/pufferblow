@@ -146,6 +146,10 @@ devp -c devp.federation.toml
 devp ctl start federation-driver
 ```
 
+Without devp, `poetry run python scripts/run_federation_test.py` starts both instances, runs every scenario and stops
+them. It needs a PostgreSQL server it may create databases on (`FEDERATION_TEST_POSTGRES`). CI runs this on every push
+to `main` and on pull requests.
+
 ### Layout
 
 ```
