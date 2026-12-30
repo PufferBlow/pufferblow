@@ -293,3 +293,38 @@ def test_only_the_senders_own_conversations_can_be_named_as_a_forward_source(wor
     }
     assert marks["forward 1"] == with_mallory
     assert marks["forward 2"] is None
+
+
+def test_an_author_on_another_server_can_react_to_their_own_message(world, monkeypatch):
+    note = world.note(world.mallory, 1, "hello")
+    world.deliver(world.mallory, "Create", note)
+    conversation = world.conversation(world.mallory, world.alice.actor_uri)
+    pushed = []
+
+    async def push(user_id, message):
+        pushed.append((user_id, message["type"], message["added"]))
+
+    monkeypatch.setattr(world.manager.websockets_manager, "broadcast_to_user", push)
+
+    def reactions() -> list[str]:
+        (row,) = api_initializer.messages_manager.load_direct_messages(
+            conversation_id=conversation, messages_per_page=50, page=1
+        )
+        return [r["emoji"] for r in row.get("reactions", [])]
+
+    like = {"type": "Like", "content": "+1", "object": note["id"]}
+    world.deliver(world.mallory, "Like", note["id"], content="+1")
+    assert reactions() == ["+1"]
+    world.deliver(world.mallory, "Undo", like)
+    assert reactions() == []
+    alice = str(world.alice.user_id)
+    assert pushed == [(alice, "reaction", True), (alice, "reaction", False)]
+
+
+def test_nobody_else_can_react_through_an_authors_message(world):
+    note = world.note(world.mallory, 1, "hello")
+    world.deliver(world.mallory, "Create", note)
+
+    result = world.deliver(world.carol, "Like", note["id"], content="+1")
+
+    assert result["action"] == "message_not_found"

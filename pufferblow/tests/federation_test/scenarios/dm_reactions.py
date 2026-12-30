@@ -1,8 +1,6 @@
 """DM reactions — add/remove, federated both directions via Like/Undo(Like).
 
-bob reacting to alice's message is the case covered: his server names the message by alice's object id. The reverse
-(alice reacting to something bob sent her, seen by bob) does not work yet: `_handle_like` only resolves messages the
-receiving server's own user wrote to the reactor.
+Both directions: bob reacting to alice's message, and alice reacting to her own message, which bob must see.
 """
 
 from __future__ import annotations
@@ -84,6 +82,35 @@ def run(reporter: Reporter) -> None:
         any(r.get("emoji") == "\U0001f44d" for r in reactions),
         str(reactions),
     )
+
+    def bob_sees(emoji: str) -> bool:
+        listed = httpx.get(
+            f"{BOB.base_url}/api/v1/dms/messages",
+            params={"auth_token": BOB.auth_token, "peer": ALICE.handle},
+            timeout=10.0,
+        ).json()
+        return any(
+            r.get("emoji") == emoji
+            for m in listed.get("messages", [])
+            if m.get("message_id") == message_id_on_bob
+            for r in m.get("reactions", [])
+        )
+
+    own_url = f"{ALICE.base_url}/api/v1/dms/messages/{message_id_on_alice}/reactions"
+    heart = "\u2764\ufe0f"
+    httpx.post(
+        own_url,
+        json={"auth_token": ALICE.auth_token, "emoji": heart},
+        timeout=15.0,
+    )
+    reporter.check("bob sees alice react to her own message", bob_sees(heart))
+    httpx.request(
+        "DELETE",
+        own_url,
+        params={"auth_token": ALICE.auth_token, "emoji": heart},
+        timeout=15.0,
+    )
+    reporter.check("bob sees alice take it back", not bob_sees(heart))
 
     remove_resp = httpx.request(
         "DELETE",

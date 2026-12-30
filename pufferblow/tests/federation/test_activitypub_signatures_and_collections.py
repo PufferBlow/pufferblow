@@ -353,6 +353,10 @@ class _FakeFollowDatabaseHandler:
         self.deleted.append((local_actor_uri, remote_actor_uri))
         return self.delete_returns
 
+    def get_messages_by_remote_object_uri(self, remote_object_uri: str):
+        row = self.message_by_remote_uri.get(remote_object_uri)
+        return [row] if row else []
+
     def get_message_by_remote_object_uri(self, remote_object_uri: str):
         return self.message_by_remote_uri.get(remote_object_uri)
 
@@ -451,17 +455,19 @@ def test_handle_undo_like_removes_the_reaction():
         removed_calls.append((message_id, user_id, emoji)) or True
     )
 
-    result = manager._handle_undo(
-        activity={
-            "type": "Undo",
-            "actor": "https://remote.test/users/alice",
-            "object": {
-                "type": "Like",
-                "content": "\U0001f44d",
-                "object": "https://local.test/ap/objects/msg1",
+    result = asyncio.run(
+        manager._handle_unlike(
+            activity={
+                "type": "Undo",
+                "actor": "https://remote.test/users/alice",
+                "object": {
+                    "type": "Like",
+                    "content": "\U0001f44d",
+                    "object": "https://local.test/ap/objects/msg1",
+                },
             },
-        },
-        base_url="https://local.test",
+            base_url="https://local.test",
+        )
     )
     assert result["action"] == "reaction_removed"
     assert removed_calls == [("msg1", "alice-user-id", "\U0001f44d")]

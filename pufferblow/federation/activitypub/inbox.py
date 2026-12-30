@@ -182,6 +182,9 @@ class InboxMixin:
             return await self._handle_ping_ack(activity=activity, base_url=base_url)
 
         if activity_type == "Undo":
+            undone = activity.get("object")
+            if isinstance(undone, dict) and undone.get("type") == "Like":
+                return await self._handle_unlike(activity=activity, base_url=base_url)
             return self._handle_undo(activity=activity, base_url=base_url)
 
         if activity_type == "Delete":

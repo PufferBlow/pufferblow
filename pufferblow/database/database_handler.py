@@ -4059,6 +4059,14 @@ class DatabaseHandler(
             row = session.execute(stmt).first()
             return row[0] if row else None
 
+    def get_messages_by_remote_object_uri(
+        self, remote_object_uri: str
+    ) -> list[Messages]:
+        """Every copy of a remote object: one for each of our conversations it was delivered to."""
+        stmt = select(Messages).where(Messages.remote_object_uri == remote_object_uri)
+        with self.database_session() as session:
+            return list(session.execute(stmt).scalars().all())
+
     def get_message_by_remote_object_uri(
         self, remote_object_uri: str
     ) -> Messages | None:

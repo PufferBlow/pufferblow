@@ -208,49 +208,11 @@ class FollowMixin:
         }
 
     def _handle_undo(self, activity: dict, base_url: str) -> dict:
-        """Handle Undo — `Undo(Follow)` (an unfollow) or `Undo(Like)` (un-react)."""
+        """Handle `Undo(Follow)`, an unfollow. `Undo(Like)` goes to `_handle_unlike`."""
         obj = activity.get("object", {})
         if not isinstance(obj, dict):
             return {"processed": True, "activity_type": "Undo", "action": "stored_only"}
         inner_type = str(obj.get("type", ""))
-
-        if inner_type == "Like":
-            target_uri = str(obj.get("object", "")).strip()
-            row = (
-                self._local_message_from_object_uri(target_uri, base_url)
-                if target_uri
-                else None
-            )
-            if row is None or not self._sent_to(row, str(activity.get("actor", ""))):
-                return {
-                    "processed": True,
-                    "activity_type": "Undo",
-                    "action": "message_not_found",
-                }
-            emoji = str(obj.get("content") or "\U0001f44d")
-            remote_actor_uri = str(activity.get("actor", "")).strip()
-            remote_actor_row = self.database_handler.get_activitypub_actor_by_uri(
-                remote_actor_uri
-            )
-            reactor_user_id = (
-                str(remote_actor_row.user_id)
-                if remote_actor_row and remote_actor_row.user_id
-                else None
-            )
-            if not reactor_user_id:
-                return {
-                    "processed": True,
-                    "activity_type": "Undo",
-                    "action": "stored_only",
-                }
-            removed = self.messages_manager.remove_reaction(
-                message_id=row.message_id, user_id=reactor_user_id, emoji=emoji
-            )
-            return {
-                "processed": True,
-                "activity_type": "Undo",
-                "action": "reaction_removed" if removed else "reaction_not_found",
-            }
 
         if inner_type != "Follow":
             return {"processed": True, "activity_type": "Undo", "action": "stored_only"}

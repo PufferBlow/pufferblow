@@ -17,7 +17,7 @@ class ReactionMixin:
         """Best-effort: tell the DM peer about a reaction add/remove.
 
         No-op when the peer is local. The object is the message's id as its author knows it, so a peer can place a
-        reaction to their own message. A Pufferblow peer cannot yet place one to a message of ours (``_handle_like``).
+        reaction to their own message, or one of ours.
         """
         object_uri = self._object_uri_for_message(row, base_url)
         peer = await self._resolve_dm_peer_actor(
@@ -166,38 +166,115 @@ class ReactionMixin:
             )
         return {"changed": changed, "emoji": emoji, "reactions": summary}
 
-    async def _handle_like(self, activity: dict, base_url: str) -> dict:
-        """Handle Like — a remote peer reacting to a message of ours.
+    def _reaction_targets(self, object_uri: str, actor_uri: str, base_url: str) -> list:
+        """The messages here that ``actor_uri`` may react to as ``object_uri``.
 
-        The emoji rides in a non-standard `content` field (Pufferblow
-        reactions are free-form strings, not the fixed `Like` semantic);
-        absent that, defaults to a thumbs-up. Only resolves against our own
-        deterministic object ids (`_local_message_from_object_uri`) — a
-        remote can only React to something WE sent them, never to their own
-        message via this path.
+        Either one of our people's messages that was sent to them, or their own message, as we received it (a copy for
+        each of our people it was addressed to).
+        """
+        ours = self._local_message_from_object_uri(object_uri, base_url)
+        if ours is not None:
+            return [ours] if self._sent_to(ours, actor_uri) else []
+        return [
+            row
+            for row in self.database_handler.get_messages_by_remote_object_uri(
+                object_uri
+            )
+            if self._authored_by(row, actor_uri)
+        ]
+
+    async def _show_remote_reaction(
+        self, row, reactor_user_id: str, emoji: str, added: bool
+    ) -> None:
+        """Update the screen of our person in this conversation. Best effort: the reaction is already stored."""
+        try:
+            member = str(row.sender_id)
+            if member == reactor_user_id:  # their own message, so ours is the other one
+                member = self.database_handler.get_dm_other_member(
+                    row.conversation_id, reactor_user_id
+                )
+            if member is None:
+                return
+            await self.websockets_manager.broadcast_to_user(
+                user_id=member,
+                message={
+                    "type": "reaction",
+                    "conversation_id": row.conversation_id,
+                    "message_id": row.message_id,
+                    "emoji": emoji,
+                    "added": added,
+                    "reactor_user_id": reactor_user_id,
+                    "reactions": self.messages_manager.get_reaction_summary(
+                        message_id=row.message_id, viewer_user_id=member
+                    ),
+                },
+            )
+        except Exception as exc:
+            logger.warning(f"DM reaction WS broadcast failed: {exc}")
+
+    async def _handle_like(self, activity: dict, base_url: str) -> dict:
+        """Handle Like: a reaction from another server.
+
+        The emoji rides in a non-standard `content` field (Pufferblow reactions are free-form strings); without it,
+        a thumbs-up.
         """
         obj = activity.get("object")
         object_uri = str(obj.get("id") if isinstance(obj, dict) else obj or "").strip()
         if not object_uri:
             return {"processed": True, "activity_type": "Like", "action": "stored_only"}
 
-        row = self._local_message_from_object_uri(object_uri, base_url)
-        if row is None or not self._sent_to(row, str(activity.get("actor", ""))):
+        actor_uri = str(activity.get("actor", "")).strip()
+        rows = self._reaction_targets(object_uri, actor_uri, base_url)
+        if not rows:
             return {
                 "processed": True,
                 "activity_type": "Like",
                 "action": "message_not_found",
             }
 
-        emoji = str(
-            (activity.get("content") if isinstance(activity, dict) else None)
-            or "\U0001f44d"
-        )
-        remote_actor_uri = str(activity.get("actor", "")).strip()
-        remote_actor = await self.fetch_remote_actor(actor_uri=remote_actor_uri)
+        emoji = str(activity.get("content") or "\U0001f44d")
+        remote_actor = await self.fetch_remote_actor(actor_uri=actor_uri)
         reactor_user_id = self._ensure_remote_shadow_user(remote_actor=remote_actor)
-
-        self.messages_manager.add_reaction(
-            message_id=row.message_id, user_id=reactor_user_id, emoji=emoji
-        )
+        for row in rows:
+            if self.messages_manager.add_reaction(
+                message_id=row.message_id, user_id=reactor_user_id, emoji=emoji
+            ):
+                await self._show_remote_reaction(row, reactor_user_id, emoji, True)
         return {"processed": True, "activity_type": "Like", "action": "reaction_added"}
+
+    async def _handle_unlike(self, activity: dict, base_url: str) -> dict:
+        """Handle Undo(Like): take a reaction from another server back."""
+        obj = activity.get("object", {})
+        target = obj.get("object")
+        object_uri = str(
+            target.get("id") if isinstance(target, dict) else target or ""
+        ).strip()
+        actor_uri = str(activity.get("actor", "")).strip()
+        rows = (
+            self._reaction_targets(object_uri, actor_uri, base_url)
+            if object_uri
+            else []
+        )
+        if not rows:
+            return {
+                "processed": True,
+                "activity_type": "Undo",
+                "action": "message_not_found",
+            }
+        actor = self.database_handler.get_activitypub_actor_by_uri(actor_uri)
+        if actor is None or not actor.user_id:
+            return {"processed": True, "activity_type": "Undo", "action": "stored_only"}
+
+        emoji = str(obj.get("content") or "\U0001f44d")
+        removed = False
+        for row in rows:
+            if self.messages_manager.remove_reaction(
+                message_id=row.message_id, user_id=str(actor.user_id), emoji=emoji
+            ):
+                removed = True
+                await self._show_remote_reaction(row, str(actor.user_id), emoji, False)
+        return {
+            "processed": True,
+            "activity_type": "Undo",
+            "action": "reaction_removed" if removed else "reaction_not_found",
+        }

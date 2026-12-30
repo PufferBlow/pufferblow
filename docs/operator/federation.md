@@ -181,16 +181,9 @@ its own for faster iteration while working on one feature — add a `sys.path`
 entry for `pufferblow/tests/federation_test/` (same as `run_all.py` does) and call
 `scenarios.dm_reactions.run(Reporter())` directly after `topology.sign_in_all()`.
 
-Two things this harness deliberately does NOT assert, because they're
-known, documented gaps rather than bugs (see the relevant docstrings in
-`pufferblow/federation/activitypub/`):
-
-  * A reaction is only placed when the person who reacted received the message. Reacting to what someone sent you
-    reaches them; a reaction to your own message does not reach the other server.
-  * `voice_channel.py`/`voice_calls_p2p.py` only exercise the control-plane
-    REST surface — no real WebRTC/SFU connection or WebSocket client is
-    opened, so signal relay is checked by the control plane accepting the
-    request, not by independently verified delivery.
+One thing this harness deliberately does NOT assert: `voice_channel.py`/`voice_calls_p2p.py` only exercise the
+control-plane REST surface. No real WebRTC/SFU connection or WebSocket client is opened, so signal relay is checked by
+the control plane accepting the request, not by independently verified delivery.
 
 Forwarding and replies both work end-to-end — including the trickier
 "reply to something the peer sent you" direction, now that

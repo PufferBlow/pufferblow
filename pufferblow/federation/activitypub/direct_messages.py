@@ -519,6 +519,9 @@ class DirectMessageMixin:
                 forwarded_from_message_id=forwarded_from_message_id,
                 remote_object_uri=remote_object_uri,
             )
+            self.database_handler.record_dm_members(
+                conversation_id, [str(sender_user_id), str(target.user_id)]
+            )
             await self.websockets_manager.broadcast_to_user(
                 user_id=str(target.user_id),
                 message={
