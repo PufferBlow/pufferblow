@@ -124,7 +124,10 @@ class RemoteActorMixin:
 
         now = datetime.datetime.now(datetime.UTC)
         if existing is not None and existing.fetched_at is not None:
-            age = now - existing.fetched_at
+            fetched = existing.fetched_at
+            if fetched.tzinfo is None:  # SQLite forgets the zone; it is stored as UTC
+                fetched = fetched.replace(tzinfo=datetime.UTC)
+            age = now - fetched
             if age.total_seconds() < 3600:
                 return existing
 
@@ -325,6 +328,40 @@ class RemoteActorMixin:
             outbox_uri=remote_actor.outbox_uri,
             shared_inbox_uri=remote_actor.shared_inbox_uri,
         )
+
+    async def verify_fetch_signature(
+        self, *, path: str, headers, readers: set[str]
+    ) -> None:
+        """Whether a ``GET`` is signed by one of ``readers``, or raise ``ValueError``.
+
+        Always required, whatever ``require_http_signatures`` says: what is asked for is private. The signer is
+        checked against the readers before their key is looked up, so a stranger cannot make us fetch anything.
+        """
+        from pufferblow.federation.activitypub.http_signatures import (
+            SignatureVerificationError,
+            signer_of,
+            verify_request,
+        )
+
+        signer = signer_of(headers.get("signature", ""))
+        if signer not in readers:
+            raise ValueError("not signed by someone it was sent to")
+        if not self.peer_policy.decide_inbound(host_of(signer)).allowed:
+            raise ValueError("that server is refused")
+        try:
+            actor = await self.fetch_remote_actor(actor_uri=signer)
+            verify_request(
+                method="get",
+                path=path,
+                headers=headers,
+                body=b"",
+                public_key_pem=actor.public_key_pem,
+                required=("(request-target)", "host", "date"),
+            )
+        except SignatureVerificationError as exc:
+            raise ValueError(str(exc)) from exc
+        except Exception as exc:
+            raise ValueError(f"could not resolve signer actor: {exc}") from exc
 
     async def verify_inbox_signature(
         self,

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import datetime
 import json
+import mimetypes
 import uuid
 
 from loguru import logger
 
+from pufferblow.federation.activitypub.content import note_text, text_to_html
 from pufferblow.federation.activitypub.peer import ActivityPubPeer
 from pufferblow.federation.activitypub.vocabulary import extended_context
 from pufferblow.federation.peers import host_of
@@ -36,15 +38,6 @@ def _attachment_url(item) -> str | None:
 class DirectMessageMixin:
     """Part of ``ActivityPubManager``."""
 
-    @staticmethod
-    def _clean_html_to_text(content: str) -> str:
-        """
-        Keep payload handling simple and safe for chat text.
-        """
-        return (
-            content.replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n")
-        )
-
     def _object_uri_for_message(self, row, base_url: str) -> str:
         """The ActivityPub object id a message is addressable as.
 
@@ -54,6 +47,82 @@ class DirectMessageMixin:
         anything we authored).
         """
         return row.remote_object_uri or f"{base_url}/ap/objects/{row.message_id}"
+
+    def _build_note(
+        self, *, row, author_uri: str, recipient_uri: str, text: str, base_url: str
+    ) -> dict:
+        """The ``Note`` for one of our messages, shaped so that other software reads it as a direct message."""
+        published = row.sent_at or datetime.datetime.now(datetime.UTC)
+        if (
+            published.tzinfo is None
+        ):  # SQLite forgets the zone; everything is stored as UTC
+            published = published.replace(tzinfo=datetime.UTC)
+        peer = self.database_handler.get_activitypub_actor_by_uri(recipient_uri)
+        name = peer.preferred_username if peer else recipient_uri.rsplit("/", 1)[-1]
+        note = {
+            "id": f"{base_url}/ap/objects/{row.message_id}",
+            "type": "Note",
+            "attributedTo": author_uri,
+            "to": [recipient_uri],
+            "published": published.isoformat(),
+            "content": text_to_html(text),
+            "source": {"content": text, "mediaType": "text/markdown"},
+            # Mastodon counts a message as direct only when the people it is for are mentioned.
+            "tag": [
+                {
+                    "type": "Mention",
+                    "href": recipient_uri,
+                    "name": f"@{name}@{recipient_uri.split('/')[2]}",
+                }
+            ],
+            "conversation": row.conversation_id,
+            "attachment": [
+                document
+                for item in (row.attachments or [])
+                if (document := self._attachment_document(item, base_url))
+            ],
+            "sensitive": False,
+            "pufferblow:visibility": "direct",
+            "pufferblow:kind": "dm",
+        }
+        for key, source_id in (
+            ("inReplyTo", row.reply_to_message_id),
+            ("pufferblow:forwardedFrom", row.forwarded_from_message_id),
+        ):
+            if source_id:
+                source = self.database_handler.get_message_by_id(message_id=source_id)
+                if source is not None:
+                    note[key] = self._object_uri_for_message(source, base_url)
+        return note
+
+    def _attachment_document(self, item, base_url: str) -> dict | None:
+        """An attachment as a file other servers can fetch: a full address and what kind of file it is."""
+        url = _attachment_url(item)
+        if not url:
+            return None
+        if url.startswith("/"):
+            url = f"{base_url}{url}"
+        if not url.startswith(("http://", "https://")):
+            return None
+        details = item if isinstance(item, dict) else {}
+        media_type = str(details.get("type") or "")
+        if "/" not in media_type:
+            media_type = ""
+            _, marker, file_hash = url.partition("/storage/")
+            if marker:
+                stored = self.database_handler.get_file_object_by_hash(
+                    file_hash.split("?")[0]
+                )
+                media_type = getattr(stored, "mime_type", None) or ""
+        media_type = (
+            media_type
+            or mimetypes.guess_type(str(details.get("filename") or url))[0]
+            or "application/octet-stream"
+        )
+        document = {"type": "Document", "mediaType": media_type, "url": url}
+        if details.get("filename"):
+            document["name"] = str(details["filename"])
+        return document
 
     async def send_direct_message(
         self,
@@ -147,53 +216,14 @@ class DirectMessageMixin:
             }
 
         # Remote ActivityPub DM delivery
-        published_at = (
-            sent_at if sent_at else datetime.datetime.now(datetime.UTC).isoformat()
+        note_object = self._build_note(
+            row=local_message,
+            author_uri=local_actor.actor_uri,
+            recipient_uri=peer_info.actor_uri,
+            text=message,
+            base_url=base_url,
         )
-        # Deterministic from message_id (not a random uuid) so a later edit
-        # or delete can federate an Update/Delete against the SAME object
-        # without needing a message_id -> object_uri lookup table.
-        object_uri = f"{base_url}/ap/objects/{local_message.message_id}"
-        note_object = {
-            "id": object_uri,
-            "type": "Note",
-            "attributedTo": local_actor.actor_uri,
-            "to": [peer_info.actor_uri],
-            "published": published_at,
-            "content": message,
-            "conversation": conversation_id,
-            # Federation outbound: ActivityPub Notes carry attachments
-            # as `{type: Link, href: <url>}`. The internal attachments
-            # list may be either bare URL strings (legacy) or typed
-            # dicts with metadata; extract just the URL for the
-            # remote peer (they can re-derive MIME from the URL on
-            # their end, and we'd be leaking sticker_id / lqip_url
-            # extras that don't belong on the wire).
-            "attachment": [
-                {"type": "Link", "href": _attachment_url(item)}
-                for item in (attachments or [])
-                if _attachment_url(item)
-            ],
-            "sensitive": False,
-            "pufferblow:visibility": "direct",
-            "pufferblow:kind": "dm",
-        }
-        if reply_to_message_id:
-            parent_row = self.database_handler.get_message_by_id(
-                message_id=reply_to_message_id
-            )
-            if parent_row is not None:
-                note_object["inReplyTo"] = self._object_uri_for_message(
-                    parent_row, base_url
-                )
-        if forwarded_from_message_id:
-            source_row = self.database_handler.get_message_by_id(
-                message_id=forwarded_from_message_id
-            )
-            if source_row is not None:
-                note_object["pufferblow:forwardedFrom"] = self._object_uri_for_message(
-                    source_row, base_url
-                )
+        object_uri = note_object["id"]
         activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
         activity = {
             "@context": extended_context(),
@@ -287,22 +317,24 @@ class DirectMessageMixin:
         if peer is None or peer.is_local:
             return None
 
-        object_uri = f"{base_url}/ap/objects/{message_id}"
+        note_object = self._build_note(
+            row=message_row,
+            author_uri=local_actor.actor_uri,
+            recipient_uri=peer.actor_uri,
+            text=new_content,
+            base_url=base_url,
+        )
+        # Without this, other software takes an edit for the same message sent again and ignores it.
+        note_object["updated"] = datetime.datetime.now(datetime.UTC).isoformat()
+        object_uri = note_object["id"]
         activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
         activity = {
-            "@context": self.ACTIVITYSTREAMS_CONTEXT,
+            "@context": extended_context(),
             "id": activity_uri,
             "type": "Update",
             "actor": local_actor.actor_uri,
             "to": [peer.actor_uri],
-            "object": {
-                "id": object_uri,
-                "type": "Note",
-                "attributedTo": local_actor.actor_uri,
-                "to": [peer.actor_uri],
-                "content": new_content,
-                "conversation": message_row.conversation_id,
-            },
+            "object": note_object,
         }
         self.database_handler.store_activitypub_outbox_activity(
             activity_uri=activity_uri,
@@ -451,7 +483,7 @@ class DirectMessageMixin:
                 "action": "no_local_recipient",
             }
 
-        text_message = self._clean_html_to_text(str(obj.get("content", "")))
+        text_message = note_text(obj)
         # A peer whose media switch is off can send words but not pictures or files.
         raw_attachments = (
             (obj.get("attachment", []) or [])
@@ -583,7 +615,7 @@ class DirectMessageMixin:
                 "action": "message_not_found",
             }
 
-        new_content = self._clean_html_to_text(str(obj.get("content", "")))
+        new_content = note_text(obj)
         try:
             self.messages_manager.edit_message(
                 message_id=row.message_id,

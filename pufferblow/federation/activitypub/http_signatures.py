@@ -78,6 +78,11 @@ def sign_get(*, url: str, private_key_pem: str, key_id: str) -> dict[str, str]:
     }
 
 
+def signer_of(signature_header: str) -> str:
+    """The actor whose key a ``Signature`` header names, or an empty string."""
+    return _parse_signature_header(signature_header).get("keyId", "").split("#")[0]
+
+
 def _signing_string(method: str, path: str, host: str, date: str, digest: str) -> str:
     return (
         f"(request-target): {method.lower()} {path}\n"
@@ -144,6 +149,7 @@ def verify_request(
     headers: Mapping[str, str],
     body: bytes,
     public_key_pem: str,
+    required: tuple[str, ...] = SIGNED_HEADERS,
 ) -> None:
     """Verify an inbound request's `Signature` header.
 
@@ -164,9 +170,9 @@ def verify_request(
     if not signature_header:
         raise SignatureVerificationError("missing Signature header")
     params = _parse_signature_header(signature_header)
-    for required in ("keyId", "algorithm", "headers", "signature"):
-        if required not in params:
-            raise SignatureVerificationError(f"Signature header missing '{required}'")
+    for name in ("keyId", "algorithm", "headers", "signature"):
+        if name not in params:
+            raise SignatureVerificationError(f"Signature header missing '{name}'")
     if params["algorithm"] not in ("rsa-sha256", "hs2019"):
         raise SignatureVerificationError(
             f"unsupported algorithm {params['algorithm']!r}"
@@ -185,18 +191,19 @@ def verify_request(
     if abs(now - parsed_date) > MAX_CLOCK_SKEW:
         raise SignatureVerificationError("Date header outside allowed clock skew")
 
-    digest_value = lowered.get("digest")
-    if not digest_value:
-        raise SignatureVerificationError("missing Digest header")
-    if digest_value != digest_header(body):
-        raise SignatureVerificationError("Digest does not match body")
+    if "digest" in required:  # a GET has no body, so nothing to digest
+        digest_value = lowered.get("digest")
+        if not digest_value:
+            raise SignatureVerificationError("missing Digest header")
+        if digest_value != digest_header(body):
+            raise SignatureVerificationError("Digest does not match body")
 
     host_value = lowered.get("host")
     if not host_value:
         raise SignatureVerificationError("missing Host header")
 
     signed_header_names = params["headers"].lower().split()
-    unsigned = [name for name in SIGNED_HEADERS if name not in signed_header_names]
+    unsigned = [name for name in required if name not in signed_header_names]
     if unsigned:  # what is not signed can be changed on the way
         raise SignatureVerificationError(f"signature does not cover {unsigned}")
     # Peers may sign more than we require (Mastodon adds content-type).

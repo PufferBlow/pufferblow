@@ -21,6 +21,26 @@ What Pufferblow sends to other servers and what it accepts from them. Standard t
 Other types are stored and otherwise ignored.
 
 Actors are `Person` for people and `Application` for the server itself (`/ap/actor`).
+A `Person` carries `name`, `summary`, `icon`, `published` and `manuallyApprovesFollowers: false`.
+
+## Direct messages
+
+| Property of the `Note` | What is sent |
+|---|---|
+| `content` | HTML: paragraphs, line breaks and links |
+| `source` | the text as written, `mediaType: text/markdown` |
+| `tag` | a `Mention` of the recipient; without it Mastodon does not treat the message as direct |
+| `attachment` | `Document` with `mediaType` and a full `url` |
+| `updated` | set on edits |
+
+On the way in, a `source` in Markdown or plain text is used as it is. Otherwise the HTML in `content` is turned into
+plain text.
+
+## Fetching
+
+Actors and collections are served as `application/activity+json`. A sent message (`/ap/objects/{id}`) or activity
+(`/ap/activities/{id}`) is served only to a `GET` signed by someone it was sent to; anyone else gets `404`. An edited
+message is served as it reads now, and a deleted one not at all.
 
 ## Extensions
 
@@ -53,6 +73,7 @@ The two types, `pufferblow:Ping` and `pufferblow:PingAck`, are written `Ping` an
 
 ## Compatibility
 
+- Pufferblow servers from before messages were sent as HTML show the tags. Update both sides.
 - Servers that have not updated send a namespace built from their own address. Their activities are still understood,
   because Pufferblow reads the `pufferblow:` keys without expanding the JSON-LD context.
 - For the same reason, other software must use the `pufferblow:` prefix as written.

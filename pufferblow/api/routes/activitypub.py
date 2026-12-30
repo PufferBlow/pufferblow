@@ -9,6 +9,7 @@ import json
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 from loguru import logger
 
 from pufferblow.api.dependencies import get_current_user
@@ -30,11 +31,18 @@ from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.constants import VERSION
 from pufferblow.core.errors import ApiError
 from pufferblow.database.mixins.channel_org_mixin import MAX_PINS_PER_CHANNEL
+from pufferblow.federation.activitypub.vocabulary import extended_context
 from pufferblow.federation.peers import FederationRefused
 from pufferblow.services.instance.join_policy import JoinPolicy
 from pufferblow.services.messages.search_filters import build_filters
 
 router = APIRouter()
+
+
+class ActivityJSONResponse(JSONResponse):
+    """Mastodon and others refuse an ActivityPub document served as plain ``application/json``."""
+
+    media_type = "application/activity+json"
 
 
 def _request_base_url(request: Request) -> str:
@@ -118,13 +126,13 @@ def webfinger(resource: str, request: Request):
     return response
 
 
-@router.get("/ap/actor", status_code=200)
+@router.get("/ap/actor", status_code=200, response_class=ActivityJSONResponse)
 def get_instance_actor():
     """The server's own actor. Anyone may read it: its key is what signed fetches are checked against."""
     return api_initializer.activitypub_manager.build_instance_actor_document()
 
 
-@router.get("/ap/actor/outbox", status_code=200)
+@router.get("/ap/actor/outbox", status_code=200, response_class=ActivityJSONResponse)
 def get_instance_actor_outbox():
     outbox = api_initializer.activitypub_manager.instance_actor().outbox_uri
     return {
@@ -136,7 +144,7 @@ def get_instance_actor_outbox():
     }
 
 
-@router.get("/ap/users/{user_id}", status_code=200)
+@router.get("/ap/users/{user_id}", status_code=200, response_class=ActivityJSONResponse)
 def get_actor_document(user_id: str, request: Request):
     """
     ActivityPub actor endpoint for local users.
@@ -152,7 +160,9 @@ def get_actor_document(user_id: str, request: Request):
     return api_initializer.activitypub_manager.build_actor_document(actor=actor)
 
 
-@router.get("/ap/users/{user_id}/outbox", status_code=200)
+@router.get(
+    "/ap/users/{user_id}/outbox", status_code=200, response_class=ActivityJSONResponse
+)
 def get_actor_outbox(user_id: str, request: Request, page: int = 1, limit: int = 20):
     """
     ActivityPub outbox for a local actor.
@@ -215,7 +225,11 @@ def _ordered_collection_or_page(
     return page_doc
 
 
-@router.get("/ap/users/{user_id}/followers", status_code=200)
+@router.get(
+    "/ap/users/{user_id}/followers",
+    status_code=200,
+    response_class=ActivityJSONResponse,
+)
 def get_actor_followers(user_id: str, request: Request, page: int = 1, limit: int = 20):
     """ActivityPub followers collection for a local actor."""
     if page < 1:
@@ -244,7 +258,11 @@ def get_actor_followers(user_id: str, request: Request, page: int = 1, limit: in
     )
 
 
-@router.get("/ap/users/{user_id}/following", status_code=200)
+@router.get(
+    "/ap/users/{user_id}/following",
+    status_code=200,
+    response_class=ActivityJSONResponse,
+)
 def get_actor_following(user_id: str, request: Request, page: int = 1, limit: int = 20):
     """ActivityPub following collection for a local actor."""
     if page < 1:
@@ -328,6 +346,40 @@ async def _process_inbox(
         raise HTTPException(
             status_code=403, detail=f"{exc.host} is not federating with this instance"
         )
+
+
+async def _serve_published(request: Request, lookup, kind: str, item_id: str):
+    """Something this server sent, for someone it was sent to. To anyone else it does not exist."""
+    base_url = _request_base_url(request)
+    manager = api_initializer.activitypub_manager
+    found = await run_in_threadpool(lookup, f"{base_url}/ap/{kind}/{item_id}", base_url)
+    if found is not None:
+        document, readers = found
+        query = f"?{request.url.query}" if request.url.query else ""
+        try:
+            await manager.verify_fetch_signature(
+                path=f"{request.url.path}{query}",
+                headers=request.headers,
+                readers=readers,
+            )
+        except ValueError as exc:
+            logger.debug(f"Refused a fetch of {kind}/{item_id}: {exc}")
+        else:
+            document.setdefault("@context", extended_context())
+            return ActivityJSONResponse(document)
+    raise HTTPException(status_code=404, detail="Not found")
+
+
+@router.get("/ap/objects/{object_id}", status_code=200)
+async def get_object(object_id: str, request: Request):
+    lookup = api_initializer.activitypub_manager.published_object
+    return await _serve_published(request, lookup, "objects", object_id)
+
+
+@router.get("/ap/activities/{activity_id}", status_code=200)
+async def get_activity(activity_id: str, request: Request):
+    lookup = api_initializer.activitypub_manager.published_activity
+    return await _serve_published(request, lookup, "activities", activity_id)
 
 
 @router.post("/ap/users/{user_id}/inbox", status_code=202)
