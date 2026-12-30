@@ -35,7 +35,7 @@ https://chat.example.com/api/v1/...
 ```
 
 There is no central directory; federated peers are discovered via
-WebFinger and ActivityPub actors (see [Federation](#federation)).
+WebFinger and ActivityPub actors (see [Federation](#activitypub--federation)).
 
 ### Versioning
 
@@ -160,7 +160,7 @@ Exchange a refresh token for a new access + refresh token pair.
 
 Response carries the same shape as signin/signup:
 
-```json
+```javascript
 {
   "status_code": 200,
   "auth_token": "<new-access>",
@@ -231,7 +231,7 @@ Response on success (201):
 Sign in with username + password, sent as a JSON body so the password
 never lands in a URL, a proxy log or browser history.
 
-```json
+```javascript
 { "username": "alice", "password": "..." }
 ```
 
@@ -257,7 +257,7 @@ With `user_id` set, returns the target user's profile.
 
 Returns:
 
-```json
+```javascript
 {
   "status_code": 200,
   "user_data": {
@@ -297,7 +297,7 @@ Edit one field of the caller's profile per request. The request
 body carries an `auth_token` plus exactly one of the editable
 fields:
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "new_username": "alice2",      // optional
@@ -332,7 +332,7 @@ file=@avatar.png
 
 Response (201):
 
-```json
+```javascript
 {
   "status_code": 201,
   "message": "Avatar uploaded successfully",
@@ -358,7 +358,7 @@ carries `banner_url` + `banner_lqip_url`.
 Switch avatar / banner mode without uploading a new file, shuffle the
 default art, or pick a new accent color.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "avatar_kind": "identicon",  // the default art, or "image" (an upload)
@@ -451,7 +451,7 @@ GET /api/v1/users/list?auth_token=<token>
 
 Returns:
 
-```json
+```javascript
 {
   "status_code": 200,
   "users": [
@@ -523,7 +523,7 @@ List channels visible to the caller.
 
 Returns:
 
-```json
+```javascript
 {
   "status_code": 200,
   "channels": [
@@ -562,7 +562,7 @@ Returns `{ "status_code": 200, "read_history": { "<channel_id>": "<last_read_mes
 
 Create a new channel. Requires the `manage_channels` privilege.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "channel_name": "announcements",
@@ -573,7 +573,7 @@ Create a new channel. Requires the `manage_channels` privilege.
 
 Returns:
 
-```json
+```javascript
 {
   "status_code": 200,
   "message": "Channel created successfully",
@@ -586,7 +586,7 @@ Returns:
 Edit a channel's name, privacy, topic or place. Channel type CANNOT be
 changed in place — delete and recreate to switch text ↔ voice.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "channel_name": "new-name",    // optional
@@ -755,7 +755,7 @@ GET /api/v1/channels/{channel_id}/load_messages
 
 `messages_per_page` is bounded 1–50 (default 20). Returns:
 
-```json
+```javascript
 {
   "status_code": 200,
   "messages": [
@@ -807,7 +807,7 @@ GET /api/v1/channels/{channel_id}/search
 
 Returns:
 
-```json
+```javascript
 {
   "status_code": 200,
   "messages": [ ... ],
@@ -947,7 +947,7 @@ GET /api/v1/notifications/?auth_token=<token>&limit=20&before=<id>
 
 Returns:
 
-```json
+```javascript
 {
   "status_code": 200,
   "notifications": [
@@ -1010,7 +1010,7 @@ Returns a map of `channel_id → { kind, muted_until }`.
 
 Set the caller's preference for a single channel.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "kind": "all",            // "all" | "mentions" | "muted"
@@ -1040,7 +1040,7 @@ listed per endpoint.
 
 Report one or more messages for moderator attention.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "message_ids": ["<msg-1>", "<msg-2>"],
@@ -1055,7 +1055,7 @@ Returns 201. Any signed-in user can report.
 
 Report a user.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "target_user_id": "<user-id>",
@@ -1086,7 +1086,7 @@ Unban. Requires `ban_users`.
 
 Apply a communication timeout. Requires `mute_users`.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "duration_minutes": 60,            // 1 – 40320 (28 days)
@@ -1112,7 +1112,7 @@ Returns recent reports with their status and target.
 
 Resolve a report. Requires `moderate_content`.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "action": "deleted_message",     // free-form action label
@@ -1139,7 +1139,7 @@ file=@anything.bin
 Auto-categorizes by MIME (avatars, banners, images, videos, etc.)
 and applies the per-category size + extension limits. Returns:
 
-```json
+```javascript
 {
   "status_code": 201,
   "url": "/storage/<hash>",
@@ -1233,7 +1233,7 @@ GET /api/v1/system/server-info
 
 Returns:
 
-```json
+```javascript
 {
   "server_id": "chat.example.com:7575",
   "server_name": "Example Chat",
@@ -1269,7 +1269,7 @@ Edit the instance's name / description / welcome message / policy. Requires
 `manage_server_settings`. `welcome_message` (at most 500 characters, trimmed) is the
 greeting new members get.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "server_name": "...",
@@ -1320,7 +1320,7 @@ The detailed health of the instance, for its admins (the status page).
 `/healthz` and `instance-health` stay the small answers anyone can ask; this
 one adds what an operator needs, and is refused (403) to everyone else.
 
-```json
+```javascript
 {
   "status_code": 200,
   "health": {
@@ -1431,7 +1431,7 @@ control panel. Requires `view_audit_logs`.
 
 Tail the server's log files. Requires `view_audit_logs`.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "lines": 200,                           // 1–1000
@@ -1445,7 +1445,7 @@ Tail the server's log files. Requires `view_audit_logs`.
 Audit log of server-wide events (users joining, channels created,
 moderation actions, settings changes). Requires `view_audit_logs`.
 
-```json
+```javascript
 { "auth_token": "<token>", "limit": 100 }   // 1 ≤ limit ≤ 500
 ```
 
@@ -1565,7 +1565,7 @@ reachability test.
 
 Send a ping to a local or remote user.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "target": "alice",                       // user_id, username, user@host, or actor URI
@@ -1726,7 +1726,7 @@ Run a background task on demand. Requires `manage_background_tasks`.
 
 Enable or disable a task.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "task_id": "...",
@@ -1739,7 +1739,7 @@ Enable or disable a task.
 Update the database-backup task's configuration. Requires
 `manage_background_tasks`.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "enabled": true,
@@ -1770,7 +1770,7 @@ to the media-sfu peer the join token grants access to.
 
 Provision a voice session in a voice/mixed channel.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "quality_profile": "balanced"            // "low" | "balanced" | "high"
@@ -1779,7 +1779,7 @@ Provision a voice session in a voice/mixed channel.
 
 Returns the SFU join credentials + WebRTC config:
 
-```json
+```javascript
 {
   "status_code": 200,
   "session_id": "...",
@@ -1825,7 +1825,7 @@ GET /api/v1/voice/sessions/<session_id>?auth_token=<token>
 Apply a participant-level action. The `action` field is a string
 verb, the `payload` carries action-specific args.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "action": "mute",                       // "mute" | "deafen" | "kick" | "quality"
@@ -1859,7 +1859,7 @@ under `/api/v1/dm-calls`; every request carries `auth_token`.
 caller with no text and one attachment of type `call`, so it is stored, listed in history, and delivered live
 (`dm.message.created`) to both people like any message:
 
-```json
+```javascript
 { "url": "call:<call_id>", "type": "call",
   "call": { "call_id": "...", "caller_id": "...", "callee_id": "...", "caller_name": "ada", "callee_name": "grace",
             "outcome": "completed", "duration_seconds": 4350 } }
@@ -1973,7 +1973,7 @@ clients that don't want to construct Follow JSON-LD themselves.
 Send a DM. Local DMs go through the message system; remote DMs
 are wrapped in an ActivityPub Note.
 
-```json
+```javascript
 {
   "auth_token": "<token>",
   "peer": "alice",                           // local user_id, username, OR remote handle/URI
@@ -2018,7 +2018,7 @@ Returns `{ "status_code": 200, "challenge_id": "...", "nonce": "..." }`.
 Step 2: send the nonce signed with the node's private key + the
 shared secret.
 
-```json
+```javascript
 {
   "challenge_id": "...",
   "node_public_key": "<pem>",
@@ -2046,7 +2046,7 @@ Inspect a node session (which user / node, expiry, scope).
 
 Revoke a specific node session.
 
-```json
+```javascript
 { "auth_token": "<token>", "session_id": "..." }
 ```
 
@@ -2077,7 +2077,7 @@ list below is the pre-protocol shape and is kept for history only.
 
 Every frame is a JSON object with a `type` field:
 
-```json
+```javascript
 { "type": "message_created", "channel_id": "...", "message": { ... } }
 { "type": "message_updated", "channel_id": "...", "message": { ... } }
 { "type": "message_deleted", "channel_id": "...", "message_id": "..." }
@@ -2095,7 +2095,7 @@ The `message` shape matches `GET /load_messages` exactly.
 
 The client can push only two upstream messages:
 
-```json
+```javascript
 { "type": "presence_update", "status": "afk" }
 { "type": "typing", "channel_id": "..." }
 ```

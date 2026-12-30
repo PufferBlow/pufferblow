@@ -45,10 +45,13 @@ starts with `change-me-...`. The important ones:
 | `PUFFERBLOW_TURN_USERNAME` / `PUFFERBLOW_TURN_PASSWORD` | TURN credentials. Required for clients behind strict NAT (mobile, corporate). |
 | `PUFFERBLOW_JWT_SECRET` | Signs auth tokens. Long, random. |
 
-!!! warning "Don't skip the secrets"
-    A default `change-me-...` left in production is a fresh-air
-    invitation. Generate each one with
-    `openssl rand -hex 32` or `python -c "import secrets; print(secrets.token_hex(32))"`.
+:::{admonition} Don't skip the secrets
+:class: warning
+
+A default `change-me-...` left in production is a fresh-air
+invitation. Generate each one with
+`openssl rand -hex 32` or `python -c "import secrets; print(secrets.token_hex(32))"`.
+:::
 
 ## 3. Bring up the stack
 

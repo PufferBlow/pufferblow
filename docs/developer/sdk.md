@@ -9,10 +9,13 @@ local DMs are not wrapped yet (see the
 
 Source: [`PufferBlow/pypufferblow`](https://github.com/PufferBlow/pypufferblow).
 
-!!! note "Audience"
-    This page is a brief tour for server developers and people
-    evaluating whether to build a bot. The SDK's own README has
-    the canonical, exhaustive reference.
+:::{admonition} Audience
+:class: note
+
+This page is a brief tour for server developers and people
+evaluating whether to build a bot. The SDK's own README has
+the canonical, exhaustive reference.
+:::
 
 ## Install
 

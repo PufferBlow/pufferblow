@@ -37,3 +37,26 @@ server, or writing a client. This section is for you.
 - Live API docs — `/docs` on any running instance (Swagger UI)
 - Contributing flow:
   [`CONTRIBUTING.md`](https://github.com/PufferBlow/pufferblow/blob/main/CONTRIBUTING.md)
+
+```{toctree}
+:hidden:
+
+architecture
+federation-architecture
+protocol-vocabulary
+../architecture/commands-and-events
+../protocol/v1
+roles
+api-reference
+client
+sdk
+```
+
+```{toctree}
+:hidden:
+:caption: Design notes
+
+../ERROR_CODES
+../ERROR_HANDLING_GUIDE
+../E2EE_DESIGN
+```

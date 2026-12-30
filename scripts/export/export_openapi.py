@@ -1,8 +1,7 @@
 """
 Export the Pufferblow API's OpenAPI schema to disk.
 
-Run during the docs build so the rendered API reference always matches the
-shipped code. The script imports the FastAPI app and dumps its
+Run it to get a schema that matches the shipped code. The script imports the FastAPI app and dumps its
 auto-generated ``app.openapi()`` payload as JSON.
 
 Usage::
@@ -11,9 +10,7 @@ Usage::
     poetry run python scripts/export/export_openapi.py docs/developer/openapi.json
     poetry run python scripts/export/export_openapi.py --pretty
 
-The default output path is ``docs/developer/openapi.json``. The docs build
-(MkDocs + mkdocs-render-swagger-plugin) loads this file and renders Swagger
-UI at /developer/api-reference/.
+The default output path is ``docs/developer/openapi.json``.
 
 Importing the FastAPI app triggers the same module-level imports the real
 server uses, but ``app.openapi()`` does not run the lifespan handler — so

@@ -6,14 +6,9 @@ channels, and a role-based privilege system.
 
 This site is organized by **who you are**:
 
-[User :octicons-arrow-right-24:](user/index.md){ .md-button }
-You want to join a community or run a small server for friends.
-
-[Operator :octicons-arrow-right-24:](operator/index.md){ .md-button }
-You're running a production instance.
-
-[Developer :octicons-arrow-right-24:](developer/index.md){ .md-button }
-You're building against the API or hacking on the server.
+- **[User](user/index.md)**: You want to join a community or run a small server for friends.
+- **[Operator](operator/index.md)**: You're running a production instance.
+- **[Developer](developer/index.md)**: You're building against the API or hacking on the server.
 
 ## Where things live
 
@@ -34,3 +29,12 @@ You're building against the API or hacking on the server.
 Pufferblow is at version `0.0.1-beta`. Read
 [the roadmap](roadmap.md) before
 deploying — it spells out what is implemented and what is not.
+
+```{toctree}
+:hidden:
+
+user/index
+operator/index
+developer/index
+roadmap
+```

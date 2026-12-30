@@ -65,16 +65,17 @@ pytest-asyncio = "^1.2.0"
 basedpyright = "^1.31.7"
 
 # Optional docs group. Install with `poetry install --with docs` when you
-# want to build the MkDocs site locally or via the docs.yml CI workflow.
+# want to build the Sphinx site (`sphinx-build -W docs site`).
 # These deps are not pulled by `poetry install` alone so a contributor who
 # only cares about the server isn't paying for them.
 [tool.poetry.group.docs]
 optional = true
 
 [tool.poetry.group.docs.dependencies]
-mkdocs = "^1.6.1"
-mkdocs-material = "^9.5.49"
-mkdocs-render-swagger-plugin = "^0.1.2"
+sphinx = ">=8.1,<9"
+myst-parser = ">=4,<6"
+furo = ">=2024.8.6"
+sphinx-copybutton = "^0.5.2"
 
 [tool.poetry.plugins."console_scripts"]
 pufferblow = "pufferblow:run"

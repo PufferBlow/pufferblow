@@ -7,10 +7,13 @@ underpins it. It's the canonical merge of three earlier docs
 If you find a conflict between this page and one of those, this
 page wins.
 
-!!! note "Audience"
-    This is the developer-facing architecture overview. If you
-    want to **run** an instance, start with the
-    [operator section](../operator/index.md) instead.
+:::{admonition} Audience
+:class: note
+
+This is the developer-facing architecture overview. If you
+want to **run** an instance, start with the
+[operator section](../operator/index.md) instead.
+:::
 
 ## Platform model
 

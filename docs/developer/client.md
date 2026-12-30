@@ -12,10 +12,13 @@ This page documents the integration points that matter to
 **server developers** and to anyone building an alternative
 client.
 
-!!! note "Audience"
-    This is server-side context for client behavior. If you're
-    building the client itself, the client repo's own README +
-    `CONTRIBUTING.md` are the right starting point.
+:::{admonition} Audience
+:class: note
+
+This is server-side context for client behavior. If you're
+building the client itself, the client repo's own README +
+`CONTRIBUTING.md` are the right starting point.
+:::
 
 ## What the client expects from the server
 

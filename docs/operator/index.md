@@ -31,3 +31,12 @@ the repo (`ADMIN.md`, `BACKUP.md`, etc.) into this site so they
 have proper navigation, search, and a stable URL. The root files
 are now short redirect stubs kept for backwards-compatible links;
 this site is the canonical place to read them.
+
+```{toctree}
+:hidden:
+
+docker
+backup
+federation
+operations
+```

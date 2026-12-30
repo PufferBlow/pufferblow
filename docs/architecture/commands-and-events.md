@@ -155,7 +155,7 @@ If the connection drops after step 5 and before the sender reads the `ack`, the 
 
 `GET /api/v1/system/instance-health` has a `realtime` object:
 
-```json
+```javascript
 "realtime": {
   "protocol_versions": [1],
   "connections": 12,

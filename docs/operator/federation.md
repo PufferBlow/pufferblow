@@ -78,7 +78,7 @@ WebRTC peer connections need a TURN relay to traverse symmetric NAT.
 Bundled `coturn` works for most cases; substitute your own if you
 prefer.
 
-```env
+```bash
 # .env
 PUFFERBLOW_TURN_HOST=turn.your-instance.tld
 PUFFERBLOW_TURN_PORT=3478

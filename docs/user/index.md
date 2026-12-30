@@ -25,3 +25,9 @@ created on**. Federation moves *messages* across instances, not
 *logins* — so signing up on `example.org` doesn't give you an
 account on `friend.network`. You can follow users on other
 instances and DM them; channels stay local.
+
+```{toctree}
+:hidden:
+
+install
+```
