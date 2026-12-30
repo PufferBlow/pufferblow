@@ -7,11 +7,13 @@ half goes through the application, as the owner and as someone who is not.
 from __future__ import annotations
 
 import importlib.util
+import io
 import uuid
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.services.appearance.server_look import (
@@ -152,6 +154,47 @@ def test_renaming_the_server_keeps_the_welcome_message(client: TestClient):
     client.put("/api/v1/system/server-info", json={"auth_token": token, "server_name": "Renamed"})
     info = _info(client)
     assert info["server_name"] == "Renamed" and info["welcome_message"] == "Hello there"
+
+
+def test_the_same_banner_can_be_uploaded_again_after_going_back_to_the_default(client: TestClient):
+    token = _owner(client)
+    picture = io.BytesIO()
+    Image.new("RGB", (60, 20), (120, 40, 200)).save(picture, format="PNG")
+
+    def upload():
+        return client.post("/api/v1/system/upload-banner", data={"auth_token": token}, files={"banner": ("b.png", picture.getvalue(), "image/png")})
+
+    first = upload()
+    assert first.status_code == 201, first.text
+    back = client.put("/api/v1/system/server-appearance", json={"auth_token": token, "banner_kind": "default"})
+    assert back.status_code == 200, back.text
+
+    for _ in range(2):  # after the default, and over itself
+        again = upload()
+        assert again.status_code == 201, again.text
+        assert again.json()["banner_url"] == first.json()["banner_url"]
+        assert _info(client)["banner_kind"] == "image"
+    assert client.get(first.json()["banner_url"]).status_code == 200
+
+
+def test_replacing_the_banner_keeps_the_old_file_and_a_lost_one_is_put_back(client: TestClient):
+    token = _owner(client)
+
+    def upload(colour):
+        picture = io.BytesIO()
+        Image.new("RGB", (60, 20), colour).save(picture, format="PNG")
+        reply = client.post("/api/v1/system/upload-banner", data={"auth_token": token}, files={"banner": ("b.png", picture.getvalue(), "image/png")})
+        assert reply.status_code == 201, reply.text
+        return reply.json()["banner_url"]
+
+    red = upload((200, 30, 30))
+    upload((30, 30, 200))
+    assert client.get(red).status_code == 200  # someone may have the same picture in a message
+
+    stored = api_initializer.database_handler.get_file_object_by_hash(red.rsplit("/", 1)[-1])
+    (Path(api_initializer.storage_manager.backend.storage_path) / stored.file_path).unlink()
+    assert upload((200, 30, 30)) == red
+    assert client.get(red).status_code == 200
 
 
 def test_the_migration_adds_the_column_to_an_older_server_table():

@@ -233,24 +233,6 @@ def resolve_storage_relative_path(storage_url: str | None) -> str | None:
     return None
 
 
-async def delete_previous_storage_file(storage_url: str | None) -> None:
-    """Best-effort cleanup for previously assigned server media file."""
-    relative_path = resolve_storage_relative_path(storage_url)
-    if not relative_path:
-        return
-
-    storage_manager = require_component("storage_manager")
-    try:
-        await storage_manager.delete_file(relative_path)
-        logger.info("Deleted previous server media file: {}", relative_path)
-    except Exception as exc:
-        logger.warning(
-            "Failed to delete previous storage file {}: {}",
-            storage_url,
-            exc,
-        )
-
-
 def create_server_file_reference(file_hash: str, reference_type: str) -> None:
     """Create a storage reference entry for server avatar/banner assets."""
     database_handler = require_component("database_handler")

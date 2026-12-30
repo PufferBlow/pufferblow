@@ -455,18 +455,22 @@ class StorageManager:
             duplicate = self.find_duplicate_by_hash(file_hash)
             if duplicate:
                 existing_path, existing_url = duplicate
-                if await self.backend.file_exists(existing_path):
-                    self._register_storage_reference(
-                        file_hash=file_hash,
-                        user_id=user_id,
-                        reference_type=reference_type,
+                # Registered, but its file is gone: put it back, since the hash is already taken.
+                if not await self.backend.file_exists(existing_path):
+                    await self.backend.upload_file(
+                        self._encrypt_for_storage(content), existing_path
                     )
-                    # Retrieve stored metadata for the duplicate
-                    file_obj = self.database_handler.get_file_object_by_hash(file_hash)
-                    dup_filename = file_obj.filename if file_obj else filename
-                    dup_mime = file_obj.mime_type if file_obj else mime_type
-                    dup_size = file_obj.file_size if file_obj else file_size
-                    return existing_url, True, dup_filename, dup_mime, dup_size
+                self._register_storage_reference(
+                    file_hash=file_hash,
+                    user_id=user_id,
+                    reference_type=reference_type,
+                )
+                # Retrieve stored metadata for the duplicate
+                file_obj = self.database_handler.get_file_object_by_hash(file_hash)
+                dup_filename = file_obj.filename if file_obj else filename
+                dup_mime = file_obj.mime_type if file_obj else mime_type
+                dup_size = file_obj.file_size if file_obj else file_size
+                return existing_url, True, dup_filename, dup_mime, dup_size
 
         # Generate unique storage path
         file_id = str(uuid.uuid4())
