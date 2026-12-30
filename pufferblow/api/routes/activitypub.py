@@ -30,6 +30,7 @@ from pufferblow.api.schemas import (
     DirectMessageReactionRequest,
     DirectMessageSendRequest,
 )
+from pufferblow.api.server.join_policy import JoinPolicy
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.constants import VERSION
 
@@ -75,7 +76,9 @@ def nodeinfo_document():
         "software": {"name": "pufferblow", "version": VERSION},
         "protocols": ["activitypub"],
         "services": {"inbound": [], "outbound": []},
-        "openRegistrations": True,
+        # Only "open" lets a stranger sign up: "invite" needs a code and "request" needs approval.
+        "openRegistrations": JoinPolicy(api_initializer.database_handler).mode()
+        == "open",
         "usage": {"users": {"total": total_users}},
         "metadata": {},
     }
