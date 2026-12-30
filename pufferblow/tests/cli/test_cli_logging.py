@@ -92,7 +92,7 @@ def test_cli_logging_default_level_passes_warning_and_error():
 
 
 def test_maybe_configure_server_logging_from_env_is_noop_without_vars(monkeypatch):
-    """No env vars → no logger sink changes.
+    """No env vars -> no logger sink changes.
 
     This is the production gunicorn path: workers fork from a parent
     that has already configured loguru. We must not blow that

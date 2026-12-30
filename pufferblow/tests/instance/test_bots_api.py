@@ -129,16 +129,16 @@ def test_a_bot_with_the_send_scope_posts_edits_reacts_and_deletes(client: TestCl
         message = created["data"]["result"]["message"]
         assert message["author_name"] == "poster" and message["author_id"].startswith("bot:")
 
-        reacted = _send(ws, "reaction.add", {"channel_id": channel, "message_id": message["id"], "emoji": "🎉"})
+        reacted = _send(ws, "reaction.add", {"channel_id": channel, "message_id": message["id"], "emoji": ":tada:"})
         assert reacted["type"] == "ack" and reacted["data"]["result"]["changed"] is True
         summary = reacted["data"]["result"]["reactions"]
-        assert summary[0]["emoji"] == "🎉" and summary[0]["count"] == 1 and summary[0]["viewer_reacted"] is True
+        assert summary[0]["emoji"] == ":tada:" and summary[0]["count"] == 1 and summary[0]["viewer_reacted"] is True
         assert summary[0]["user_ids"] == [message["author_id"]]
 
-        again = _send(ws, "reaction.add", {"channel_id": channel, "message_id": message["id"], "emoji": "🎉"})
+        again = _send(ws, "reaction.add", {"channel_id": channel, "message_id": message["id"], "emoji": ":tada:"})
         assert again["data"]["result"]["changed"] is False  # once per emoji, like a user
 
-        removed = _send(ws, "reaction.remove", {"channel_id": channel, "message_id": message["id"], "emoji": "🎉"})
+        removed = _send(ws, "reaction.remove", {"channel_id": channel, "message_id": message["id"], "emoji": ":tada:"})
         assert removed["data"]["result"]["changed"] is True and removed["data"]["result"]["reactions"] == []
 
         edited = _send(ws, "message.edit", {"channel_id": channel, "message_id": message["id"], "content": "boop"})
@@ -156,11 +156,11 @@ def test_bot_and_user_reactions_share_one_summary(client: TestClient):
 
     sent = api_initializer.message_service.create(owner_principal, channel, "react to me")
     message_id = sent.value["message"]["id"]
-    api_initializer.message_service.add_reaction(owner_principal, channel, message_id, "👍")
-    result = api_initializer.message_service.add_reaction(bot, channel, message_id, "👍")
+    api_initializer.message_service.add_reaction(owner_principal, channel, message_id, ":thumbsup:")
+    result = api_initializer.message_service.add_reaction(bot, channel, message_id, ":thumbsup:")
 
     [summary] = result.value["reactions"]
-    assert summary["emoji"] == "👍" and summary["count"] == 2
+    assert summary["emoji"] == ":thumbsup:" and summary["count"] == 2
     assert set(summary["user_ids"]) == {owner_principal.id, bot.id}
     # and history shows both, to anyone reading it
     history = api_initializer.message_service.recent(owner_principal, channel, 10)
@@ -178,7 +178,7 @@ def test_a_bot_without_the_send_scope_can_read_but_not_write_or_react(client: Te
         ws.receive_json()
         for name, data in (
             ("message.create", {"channel_id": channel, "content": "nope"}),
-            ("reaction.add", {"channel_id": channel, "message_id": target, "emoji": "👍"}),
+            ("reaction.add", {"channel_id": channel, "message_id": target, "emoji": ":thumbsup:"}),
         ):
             reply = _send(ws, name, data)
             assert reply["type"] == "error" and reply["error"]["code"] == "PERMISSION_DENIED", (name, reply)

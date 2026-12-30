@@ -140,7 +140,7 @@ def test_join_server_unreachable_when_all_probes_fail(patched_httpx):
 
     db = types.SimpleNamespace(add_joined_server=lambda **_: pytest.fail("no db"))
     probes = [
-        # Both https and http probes raise ConnectError → unreachable.
+        # Both https and http probes raise ConnectError -> unreachable.
         ("https://", real_httpx.ConnectError("down")),
         ("http://", real_httpx.ConnectError("down")),
     ]

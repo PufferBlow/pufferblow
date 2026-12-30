@@ -124,10 +124,13 @@ def test_every_handler_that_touches_the_database_runs_in_a_worker_thread():
             ("message.create", {"channel_id": "c1", "content": "x"}),
             ("message.edit", {"channel_id": "c1", "message_id": "m1", "content": "y"}),
             ("message.delete", {"channel_id": "c1", "message_id": "m1"}),
-            ("reaction.add", {"channel_id": "c1", "message_id": "m1", "emoji": "🎉"}),
+            (
+                "reaction.add",
+                {"channel_id": "c1", "message_id": "m1", "emoji": ":tada:"},
+            ),
             (
                 "reaction.remove",
-                {"channel_id": "c1", "message_id": "m1", "emoji": "🎉"},
+                {"channel_id": "c1", "message_id": "m1", "emoji": ":tada:"},
             ),
             ("events.resync", {"channel_id": "c1", "limit": 5}),
             ("channel.subscribe", {"channel_id": "c1"}),

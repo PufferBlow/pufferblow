@@ -323,7 +323,7 @@ def test_incr_seeds_missing_key_then_increments(monkeypatch):
 
 
 def test_incr_returns_none_when_backend_unreachable(monkeypatch):
-    """Daemon down → None so the caller can fail open."""
+    """Daemon down -> None so the caller can fail open."""
     cache = MemcacheCache("h", 1, default_ttl=10)
 
     class Broken:
@@ -392,7 +392,7 @@ def test_process_local_cache_evicts_oldest_on_overflow():
     local.set("a", 1, ttl_seconds=60)
     local.set("b", 2, ttl_seconds=60)
     local.set("c", 3, ttl_seconds=60)
-    # `a` is oldest by insertion → evicted.
+    # `a` is oldest by insertion -> evicted.
     assert local.get("a") is None
     assert local.get("b") == 2
     assert local.get("c") == 3

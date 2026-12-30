@@ -958,7 +958,7 @@ async def test_reactions_publish_events_and_repeat_adds_are_quiet(client: TestCl
         ctx,
         _command(
             "reaction.add",
-            {"channel_id": channel, "message_id": message_id, "emoji": "👍"},
+            {"channel_id": channel, "message_id": message_id, "emoji": ":thumbsup:"},
         ),
     )
     assert added["data"]["result"]["changed"] is True
@@ -968,7 +968,7 @@ async def test_reactions_publish_events_and_repeat_adds_are_quiet(client: TestCl
         ctx,
         _command(
             "reaction.add",
-            {"channel_id": channel, "message_id": message_id, "emoji": "👍"},
+            {"channel_id": channel, "message_id": message_id, "emoji": ":thumbsup:"},
         ),
     )
     assert again["data"]["result"]["changed"] is False
@@ -978,7 +978,7 @@ async def test_reactions_publish_events_and_repeat_adds_are_quiet(client: TestCl
         ctx,
         _command(
             "reaction.remove",
-            {"channel_id": channel, "message_id": message_id, "emoji": "👍"},
+            {"channel_id": channel, "message_id": message_id, "emoji": ":thumbsup:"},
         ),
     )
     assert removed["data"]["result"]["changed"] is True
@@ -1150,14 +1150,14 @@ async def test_edit_react_and_delete_are_commands_that_publish_in_order(
         ctx,
         _command(
             "reaction.add",
-            {"channel_id": channel, "message_id": message_id, "emoji": "🎉"},
+            {"channel_id": channel, "message_id": message_id, "emoji": ":tada:"},
         ),
     )
     await _run(
         ctx,
         _command(
             "reaction.remove",
-            {"channel_id": channel, "message_id": message_id, "emoji": "🎉"},
+            {"channel_id": channel, "message_id": message_id, "emoji": ":tada:"},
         ),
     )
     await _run(
@@ -1537,7 +1537,7 @@ async def test_a_bot_can_react_and_the_reaction_is_the_bots(client: TestClient):
         ctx,
         _command(
             "reaction.add",
-            {"channel_id": channel, "message_id": message_id, "emoji": "👍"},
+            {"channel_id": channel, "message_id": message_id, "emoji": ":thumbsup:"},
         ),
     )
 

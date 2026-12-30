@@ -28,10 +28,10 @@ def test_storage_imports():
         ):
             importlib.import_module(f"pufferblow.api.storage.{module}")
 
-        print("✓ All storage modules imported successfully")
+        print("OK All storage modules imported successfully")
         return True
     except ImportError as e:
-        print(f"✗ Import failed: {e}")
+        print(f"FAIL Import failed: {e}")
         return False
 
 
@@ -52,7 +52,7 @@ async def test_storage_manager():
         }
 
         manager = StorageManager(local_config)
-        print("✓ StorageManager initialized successfully")
+        print("OK StorageManager initialized successfully")
 
         # Test basic functionality
         test_file = b"Hello, World!"
@@ -60,23 +60,23 @@ async def test_storage_manager():
 
         # Test upload
         await manager.upload_file(test_file, test_path)
-        print("✓ File upload successful")
+        print("OK File upload successful")
 
         # Test file exists
         exists = await manager.file_exists(test_path)
-        print(f"✓ File exists check: {exists}")
+        print(f"OK File exists check: {exists}")
 
         # Test download
         downloaded = await manager.download_file(test_path)
-        print(f"✓ File download successful: {downloaded == test_file}")
+        print(f"OK File download successful: {downloaded == test_file}")
 
         # Test delete
         await manager.delete_file(test_path)
-        print("✓ File delete successful")
+        print("OK File delete successful")
 
         return True
     except Exception as e:
-        print(f"✗ StorageManager test failed: {e}")
+        print(f"FAIL StorageManager test failed: {e}")
         import traceback
 
         traceback.print_exc()
@@ -91,10 +91,10 @@ async def main():
     success &= await test_storage_manager()
 
     if success:
-        print("\n✓ All tests passed!")
+        print("\nOK All tests passed!")
         return 0
     else:
-        print("\n✗ Some tests failed!")
+        print("\nFAIL Some tests failed!")
         return 1
 
 

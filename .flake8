@@ -16,7 +16,6 @@ exclude =
     .mypy_cache,
     docs,
     scripts,
-    .all-contributorsrc
 
 # Ignore specific error codes
 ignore =

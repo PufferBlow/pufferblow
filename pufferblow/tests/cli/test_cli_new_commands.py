@@ -101,7 +101,7 @@ def _stub_runtime(monkeypatch, *, with_manager: bool = False):
 
 
 def test_migrate_check_clean_exits_zero(monkeypatch):
-    """No drift → `migrate --check` reports clean and exits 0."""
+    """No drift -> `migrate --check` reports clean and exits 0."""
     _silence_loguru(monkeypatch)
     _stub_runtime(monkeypatch)
     monkeypatch.setattr(
@@ -115,7 +115,7 @@ def test_migrate_check_clean_exits_zero(monkeypatch):
 
 
 def test_migrate_check_drift_exits_non_zero(monkeypatch):
-    """Drift present → exits 1 and lists every missing table/column.
+    """Drift present -> exits 1 and lists every missing table/column.
 
     Important for use as a deploy gate: 'pufferblow migrate --check ||
     exit 1' must fail when schema is behind.
@@ -137,7 +137,7 @@ def test_migrate_check_drift_exits_non_zero(monkeypatch):
 
 
 def test_doctor_all_pass_exits_zero(monkeypatch):
-    """Every check returning pass → exit 0 and a success Panel."""
+    """Every check returning pass -> exit 0 and a success Panel."""
     from pufferblow.cli.commands import doctor as doctor_module
 
     _silence_loguru(monkeypatch)
@@ -161,7 +161,7 @@ def test_doctor_all_pass_exits_zero(monkeypatch):
 
 
 def test_doctor_failure_exits_non_zero(monkeypatch):
-    """Any FAIL row → exit 1, even if other rows pass.
+    """Any FAIL row -> exit 1, even if other rows pass.
 
     Warnings alone should not fail the command, but here we mix in one
     fail and expect a non-zero exit.
@@ -286,7 +286,7 @@ def test_backup_now_translates_missing_pg_dump(monkeypatch):
 
 
 def test_backup_mirror_errors_when_dsn_missing(monkeypatch, _async_runner):
-    """No BACKUP_MIRROR_DSN configured → fail with a setup hint."""
+    """No BACKUP_MIRROR_DSN configured -> fail with a setup hint."""
     _silence_loguru(monkeypatch)
     manager = _stub_runtime(monkeypatch, with_manager=True)
     # Leave BACKUP_MIRROR_DSN as None on the stub config.

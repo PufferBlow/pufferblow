@@ -159,7 +159,7 @@ def test_post_retries_on_network_error(monkeypatch):
 
     manager = _make_manager()
     asyncio.run(manager._http_post_json("http://r/inbox", {"x": 1}))
-    # First attempt raised, second succeeded → 2 client instances.
+    # First attempt raised, second succeeded -> 2 client instances.
     assert len(_FakeAsyncClient.instances) == 2
 
 

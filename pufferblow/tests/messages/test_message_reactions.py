@@ -79,12 +79,12 @@ def test_add_reaction_returns_the_summary(client: TestClient):
         return
     message_id = _send(client, channel_id, auth_token, "react to me")
 
-    body = _add(client, channel_id, message_id, auth_token, "👍")
+    body = _add(client, channel_id, message_id, auth_token, ":thumbsup:")
     assert body["changed"] is True
-    assert body["emoji"] == "👍"
+    assert body["emoji"] == ":thumbsup:"
     assert len(body["reactions"]) == 1
     summary = body["reactions"][0]
-    assert summary["emoji"] == "👍"
+    assert summary["emoji"] == ":thumbsup:"
     assert summary["count"] == 1
     assert summary["viewer_reacted"] is True
 
@@ -96,8 +96,8 @@ def test_add_reaction_is_idempotent(client: TestClient):
         return
     message_id = _send(client, channel_id, auth_token, "idempotent target")
 
-    assert _add(client, channel_id, message_id, auth_token, "🎉")["changed"] is True
-    body = _add(client, channel_id, message_id, auth_token, "🎉")
+    assert _add(client, channel_id, message_id, auth_token, ":tada:")["changed"] is True
+    body = _add(client, channel_id, message_id, auth_token, ":tada:")
     assert body["changed"] is False
     assert body["reactions"][0]["count"] == 1
 
@@ -108,9 +108,9 @@ def test_remove_reaction_returns_summary_without_emoji(client: TestClient):
     if not channel_id:
         return
     message_id = _send(client, channel_id, auth_token, "remove target")
-    assert _add(client, channel_id, message_id, auth_token, "🔥")["changed"] is True
+    assert _add(client, channel_id, message_id, auth_token, ":fire:")["changed"] is True
 
-    body = _remove(client, channel_id, message_id, auth_token, "🔥")
+    body = _remove(client, channel_id, message_id, auth_token, ":fire:")
     assert body["changed"] is True
     assert body["reactions"] == []
 
@@ -122,7 +122,7 @@ def test_remove_reaction_is_idempotent(client: TestClient):
         return
     message_id = _send(client, channel_id, auth_token, "never reacted")
 
-    body = _remove(client, channel_id, message_id, auth_token, "🤷")
+    body = _remove(client, channel_id, message_id, auth_token, ":shrug:")
     assert body["changed"] is False
     assert body["reactions"] == []
 
@@ -134,14 +134,14 @@ def test_user_can_apply_multiple_distinct_emoji(client: TestClient):
         return
     message_id = _send(client, channel_id, auth_token, "multi-emoji target")
 
-    for emoji in ("👍", "🎉", "💯"):
+    for emoji in (":thumbsup:", ":tada:", ":100:"):
         assert (
             _add(client, channel_id, message_id, auth_token, emoji)["changed"] is True
         ), emoji
 
-    body = _add(client, channel_id, message_id, auth_token, "✨")
+    body = _add(client, channel_id, message_id, auth_token, ":sparkles:")
     emojis = {entry["emoji"] for entry in body["reactions"]}
-    assert emojis == {"👍", "🎉", "💯", "✨"}
+    assert emojis == {":thumbsup:", ":tada:", ":100:", ":sparkles:"}
     assert all(entry["count"] == 1 for entry in body["reactions"])
 
 
@@ -174,7 +174,7 @@ def test_load_messages_includes_reactions(client: TestClient):
     if not channel_id:
         return
     message_id = _send(client, channel_id, auth_token, "hydration target")
-    _add(client, channel_id, message_id, auth_token, "🚀")
+    _add(client, channel_id, message_id, auth_token, ":rocket:")
 
     response = client.get(
         f"/api/v1/channels/{channel_id}/load_messages",
@@ -184,5 +184,5 @@ def test_load_messages_includes_reactions(client: TestClient):
     messages = response.json()["messages"]
     target = next((m for m in messages if m["message_id"] == message_id), None)
     assert target is not None
-    assert target["reactions"][0]["emoji"] == "🚀"
+    assert target["reactions"][0]["emoji"] == ":rocket:"
     assert target["reactions"][0]["viewer_reacted"] is True

@@ -1,7 +1,7 @@
 """Tests for the mention-extraction helper used by the notifications manager.
 
-Integration tests for the actual delivery chain (send_message route → record
-mentions → list/mark-read routes) require the full TestClient fixture which
+Integration tests for the actual delivery chain (send_message route -> record
+mentions -> list/mark-read routes) require the full TestClient fixture which
 hangs in this environment; they're scoped to the next test pass. The unit
 tests below are sufficient to catch regressions in the mention parser.
 """
