@@ -59,6 +59,7 @@ is covered in [the operator guide](../operator/federation.md), and the exact wir
 
 A person from elsewhere is cached as a remote actor and gets a local placeholder ("shadow") user, so that messages,
 reactions and membership can refer to them like anyone else.
+Until they join, that account is only a record: it has no actor here and WebFinger does not answer for it.
 
 | Endpoint | Purpose | Who may read |
 |---|---|---|
