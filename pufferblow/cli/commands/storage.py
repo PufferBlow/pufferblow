@@ -11,7 +11,7 @@ from loguru import logger
 from rich.prompt import Confirm, Prompt
 
 if TYPE_CHECKING:
-    from pufferblow.api.models.config_model import Config
+    from pufferblow.core.config.config_model import Config
 
 
 def _ui_error(message: str) -> None:
@@ -27,8 +27,8 @@ def _api_initializer():
 
 def _load_runtime_config_or_exit() -> Config:
     """Load runtime config using bootstrap database URI."""
-    from pufferblow.api.config.config_handler import ConfigHandler
     from pufferblow.cli.common import ensure_database_exists, load_runtime
+    from pufferblow.core.config.config_handler import ConfigHandler
 
     config_handler = ConfigHandler()
     database_uri = config_handler.resolve_database_uri()
@@ -148,8 +148,8 @@ def _save_storage_config(storage_config: dict) -> None:
 
 async def _exercise_storage_backend(storage_config: dict) -> tuple[bool, str]:
     """Run upload/read/delete smoke checks against a storage backend."""
-    from pufferblow.api.storage.local_storage import LocalStorageBackend
-    from pufferblow.api.storage.s3_storage import S3StorageBackend
+    from pufferblow.storage.local_storage import LocalStorageBackend
+    from pufferblow.storage.s3_storage import S3StorageBackend
 
     backend = (
         LocalStorageBackend(storage_config)
@@ -255,7 +255,7 @@ def migrate_storage_command(
     config = _load_runtime_config_or_exit()
 
     try:
-        from pufferblow.api.storage.migrator import StorageMigrator
+        from pufferblow.storage.migrator import StorageMigrator
     except ImportError as exc:
         _ui_error(f"Storage migrator is unavailable: {exc}")
         raise SystemExit(1) from exc

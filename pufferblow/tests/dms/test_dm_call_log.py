@@ -9,16 +9,16 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.voice.dm_call_manager import DmCallManager
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.voice.dm_call_manager import DmCallManager
 
 CALLS = "/api/v1/dm-calls"
 
 
 @pytest.fixture(autouse=True)
 def _activitypub_tables(client):
-    import pufferblow.api.database.tables.activitypub  # noqa: F401
-    from pufferblow.api.database.tables.declarative_base import Base
+    import pufferblow.database.tables.activitypub  # noqa: F401
+    from pufferblow.database.tables.declarative_base import Base
 
     Base.metadata.create_all(
         api_initializer.database_handler.database_engine,

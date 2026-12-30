@@ -1,6 +1,6 @@
 """Profile customisation: pronouns, a custom status, and the settings object (frame, colours, theme...).
 
-The rules live in ``pufferblow.api.utils.profile_settings``; the first half tests them directly and the
+The rules live in ``pufferblow.services.appearance.profile_settings``; the first half tests them directly and the
 second half goes through the application. Every option is a choice from a short list, and an update is
 all-or-nothing.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.utils.profile_settings import (
+from pufferblow.services.appearance.profile_settings import (
     ABOUT_MAX,
     CUSTOM_STATUS_MAX,
     DEFAULT_PROFILE_SETTINGS,
@@ -286,6 +286,7 @@ def test_the_migration_adds_the_columns_to_an_older_users_table():
 
     path = (
         Path(__file__).resolve().parents[2]
+        / "database"
         / "migrations"
         / "versions"
         / "0005_profile_customization.py"
@@ -312,7 +313,7 @@ def test_the_migration_adds_the_columns_to_an_older_users_table():
 
 
 def test_retargeting_changes_only_the_face_and_colour_and_only_for_default_art():
-    from pufferblow.api.utils.default_art import retarget_default_art
+    from pufferblow.services.appearance.default_art import retarget_default_art
 
     assert (
         retarget_default_art(

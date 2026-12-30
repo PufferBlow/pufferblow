@@ -5,8 +5,8 @@ tables plus a small set of idempotent ALTER scripts in
 `database_handler.setup_tables` (the appearance-column migration, the
 blocked_ips counter migration, etc.) — those stay exactly as they are.
 New schema changes from here on are added as Alembic revisions under
-`pufferblow/migrations/versions/` and applied by
-`pufferblow.api.database.migrations.run_migrations`. Both run
+`pufferblow/database/migrations/versions/` and applied by
+`pufferblow.database.schema.upgrade.run_migrations`. Both run
 automatically during `load_database()` (see `core/bootstrap.py`), so
 every `pufferblow serve` run gets the full migration "for free" —
 nobody runs `alembic upgrade head` by hand.
@@ -47,8 +47,8 @@ def _detect_schema_drift() -> tuple[list[str], list[tuple[str, str]]]:
     """
     from sqlalchemy import inspect
 
-    from pufferblow.api.database.tables.declarative_base import Base
     from pufferblow.core.bootstrap import api_initializer
+    from pufferblow.database.tables.declarative_base import Base
 
     inspector = inspect(api_initializer.database_handler.database_engine)
     live_tables = set(inspector.get_table_names())
@@ -100,7 +100,7 @@ def migrate_command(
     config = load_config_or_exit()
     database_uri = config.DATABASE_URI if hasattr(config, "DATABASE_URI") else None
     if not database_uri:
-        from pufferblow.api.config.config_handler import ConfigHandler
+        from pufferblow.core.config.config_handler import ConfigHandler
 
         database_uri = ConfigHandler().resolve_database_uri()
     if not database_uri:
@@ -137,8 +137,8 @@ def migrate_command(
     # Non-check path: apply. Reuses the same setup_tables() that runs
     # on `pufferblow serve` boot, so behavior is byte-for-byte the
     # same as what an unattended upgrade would do.
-    from pufferblow.api.database.tables.declarative_base import Base
     from pufferblow.core.bootstrap import api_initializer
+    from pufferblow.database.tables.declarative_base import Base
 
     try:
         api_initializer.database_handler.setup_tables(Base)
@@ -187,8 +187,8 @@ def _backfill_search_tokens(batch_size: int) -> None:
 
     from sqlalchemy import text
 
-    from pufferblow.api.messages.messages_manager import build_search_index_text
     from pufferblow.core.bootstrap import api_initializer
+    from pufferblow.services.messages.messages_manager import build_search_index_text
 
     handler = api_initializer.database_handler
     if str(handler.database_engine.url).startswith("sqlite://"):

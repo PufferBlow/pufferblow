@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pufferblow.api.storage.migrator import StorageMigrator
+from pufferblow.storage.migrator import StorageMigrator
 
 
 class FakeBackend:

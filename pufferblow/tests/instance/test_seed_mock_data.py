@@ -119,8 +119,8 @@ def test_owner_option_makes_that_person_the_owner(instance):
 
 
 def test_friendships_are_created(instance):
-    from pufferblow.api.database.tables.friend_request_blocks import FriendRequestBlocks
-    from pufferblow.api.database.tables.friendships import Friendships
+    from pufferblow.database.tables.friend_request_blocks import FriendRequestBlocks
+    from pufferblow.database.tables.friendships import Friendships
 
     report = seed_mock_data(instance, filler=0)
     assert report.friendships == 2 and not any("Friend" in n for n in report.notes)

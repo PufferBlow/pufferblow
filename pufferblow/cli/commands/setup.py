@@ -11,8 +11,8 @@ from loguru import logger
 from rich.prompt import Prompt
 
 if TYPE_CHECKING:
-    from pufferblow.api.config.config_handler import ConfigHandler
     from pufferblow.cli.common import DatabaseCredentials
+    from pufferblow.core.config.config_handler import ConfigHandler
 
 
 def _api_initializer():
@@ -488,8 +488,8 @@ def setup_command(
     is_setup_memcache: bool = False,
 ) -> None:
     """Configure database, server metadata, and owner account."""
-    from pufferblow.api.config.config_handler import ConfigHandler
     from pufferblow.cli.common import configure_cli_logging
+    from pufferblow.core.config.config_handler import ConfigHandler
 
     # Quiet loguru so library code (database, bootstrap) doesn't echo
     # info-level startup chatter into the wizard. Wizard output goes

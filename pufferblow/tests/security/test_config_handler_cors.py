@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pufferblow.api.config.config_handler import ConfigHandler
+from pufferblow.core.config.config_handler import ConfigHandler
 
 
 def test_build_bootstrap_config_reads_cors_settings_from_shared_config(tmp_path: Path):

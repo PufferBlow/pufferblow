@@ -221,7 +221,7 @@ peers reached through ActivityPub. Distinguish these states:
 ## Adding a new error code (server contributors)
 
 1. Pick a dotted name in an existing or new area: `area.condition`.
-2. Add the constant to `ErrorCode` in `pufferblow/api/errors/codes.py`.
+2. Add the constant to `ErrorCode` in `pufferblow/core/errors/codes.py`.
 3. Add an `ErrorSpec(...)` entry to `ERROR_REGISTRY` with status,
    default user message, retry hint, and a one-line `description`.
 4. Document the row in the relevant table above. Use the same

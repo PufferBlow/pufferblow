@@ -8,7 +8,7 @@ We test the contract that matters to the CLI experience:
 2. `maybe_configure_server_logging_from_env` is a no-op when no CLI
    parent has forwarded log preferences — which is the case for the
    production gunicorn path and any third-party importer of
-   `pufferblow.server.app`.
+   `pufferblow.asgi`.
 
 We do NOT exercise the env-vars-present branch here because that path
 constructs a `ConfigHandler` and reads a real config file from disk;

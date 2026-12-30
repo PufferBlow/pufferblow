@@ -1,8 +1,8 @@
 """Joining a server with the account you already have, from another server.
 
 No new account and no password: the person's home server vouches for them with a short-lived signed assertion (see
-``api/federation/identity_assertion.py``), and the server being joined checks it against the home server's published key.
-What happens next follows the server's join mode (``api/server/join_policy.py``): let in, needs a code, or waits for a
+``federation/identity_assertion.py``), and the server being joined checks it against the home server's published key.
+What happens next follows the server's join mode (``services/instance/join_policy.py``): let in, needs a code, or waits for a
 moderator. Someone let in is a member like any other (shown as ``name@home``) and gets this server's own session tokens.
 
 ``POST /assertions``   (on your home server, signed in) asks for an assertion for a server.
@@ -23,10 +23,12 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from loguru import logger
 
-from pufferblow.api.database.tables.activity_audit import ActivityAudit
 from pufferblow.api.dependencies import get_current_user
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.federation.identity_assertion import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.config.config_model import instance_id_of
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.database.tables.activity_audit import ActivityAudit
+from pufferblow.federation.identity_assertion import (
     ASSERTION_TTL_SECONDS,
     CLOCK_SKEW_SECONDS,
     AssertionInvalid,
@@ -34,12 +36,10 @@ from pufferblow.api.federation.identity_assertion import (
     sign_assertion,
     verify_assertion,
 )
-from pufferblow.api.federation.nodeinfo import UnsafeHost, assert_public
-from pufferblow.api.federation.peers import host_of, normalize_host
-from pufferblow.api.models.config_model import instance_id_of
-from pufferblow.api.server.join_announce import announce_join_request
-from pufferblow.api.server.join_policy import ACTIVE, PENDING, JoinPolicy
-from pufferblow.core.bootstrap import api_initializer
+from pufferblow.federation.nodeinfo import UnsafeHost, assert_public
+from pufferblow.federation.peers import host_of, normalize_host
+from pufferblow.services.instance.join_announce import announce_join_request
+from pufferblow.services.instance.join_policy import ACTIVE, PENDING, JoinPolicy
 
 router = APIRouter(prefix="/api/v1/federation")
 

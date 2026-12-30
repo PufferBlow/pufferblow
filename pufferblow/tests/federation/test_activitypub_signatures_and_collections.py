@@ -17,9 +17,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from pufferblow.api.activitypub import activitypub_manager as ap_module
-from pufferblow.api.activitypub import http_signatures as sig
 from pufferblow.api.routes import activitypub as routes_module
+from pufferblow.federation.activitypub import activitypub_manager as ap_module
+from pufferblow.federation.activitypub import http_signatures as sig
 
 # --- HTTP Signatures ---------------------------------------------------------
 

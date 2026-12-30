@@ -36,9 +36,12 @@ SEARCH_MAX_SCAN_LIMIT = 5000
 # over 64 would truncate at the DB layer.
 REACTION_EMOJI_MAX_LENGTH = 64
 from pufferblow.api.dependencies import check_channel_access, get_current_user
-from pufferblow.api.messages.search_filters import build_filters
-from pufferblow.api.services.attachments import clean_descriptions, store_attachments
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.messages.attachments import (
+    clean_descriptions,
+    store_attachments,
+)
+from pufferblow.services.messages.search_filters import build_filters
 
 # Create router for message-related endpoints
 router = APIRouter(prefix="/api/v1/channels/{channel_id}")
@@ -46,7 +49,7 @@ router = APIRouter(prefix="/api/v1/channels/{channel_id}")
 
 def _get_message_and_attachment_policy() -> tuple[int, int]:
     """Return instance-defined message and attachment limits (shared with the command protocol)."""
-    from pufferblow.api.services.policy import message_policy
+    from pufferblow.services.messages.policy import message_policy
 
     return message_policy(
         api_initializer.database_handler,
@@ -250,7 +253,7 @@ def channel_search_messages(
         limit: Max matches to return (default 20, max 50).
         scan_limit: Max messages to decrypt-and-scan (default 1000, max 5000).
         from_user_id, mentions, has, before, after, author_type: Filters (see
-            ``api/messages/search_filters.py``); each narrows the matches.
+            ``services/messages/search_filters.py``); each narrows the matches.
 
     Returns:
         200 OK: Matches plus scan metadata.

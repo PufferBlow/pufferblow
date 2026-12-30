@@ -2,7 +2,7 @@
 
 import pytest
 
-from pufferblow.api.config.config_handler import with_driver
+from pufferblow.core.config.config_handler import with_driver
 
 
 @pytest.mark.parametrize(

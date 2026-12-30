@@ -14,13 +14,13 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from pufferblow.api.background_tasks.background_tasks_manager import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.database.tables.auth_tokens import AuthTokens
+from pufferblow.database.tables.file_objects import FileObjects
+from pufferblow.services.background_tasks.background_tasks_manager import (
     BackgroundTasksManager,
     lifespan_background_tasks,
 )
-from pufferblow.api.database.tables.auth_tokens import AuthTokens
-from pufferblow.api.database.tables.file_objects import FileObjects
-from pufferblow.core.bootstrap import api_initializer
 
 
 class FakeStorage:

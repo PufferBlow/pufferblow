@@ -8,8 +8,6 @@ from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.dependencies import get_current_user
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.roles.constants import DEFAULT_ROLE_ID, RESERVED_ROLE_IDS
 from pufferblow.api.routes.system_routes.shared import (
     log_activity,
     parse_upload_auth_form,
@@ -23,7 +21,9 @@ from pufferblow.api.schemas import (
     RoleUpdateRequest,
     UserRolesUpdateRequest,
 )
-from pufferblow.api.utils.role_badges import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.services.appearance.role_badges import (
     IMAGE_MAX_BYTES,
     MAX_BADGED_ROLES,
     RoleBadgeError,
@@ -31,7 +31,7 @@ from pufferblow.api.utils.role_badges import (
     check_badge_image,
     effective_badge,
 )
-from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.roles.constants import DEFAULT_ROLE_ID, RESERVED_ROLE_IDS
 
 router = APIRouter(prefix="/api/v1/system")
 

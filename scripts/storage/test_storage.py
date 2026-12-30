@@ -16,7 +16,7 @@ def test_storage_imports():
     """Test that storage modules can be imported"""
     try:
         # Import storage modules directly
-        sys.path.insert(0, str(_REPO_ROOT / "pufferblow" / "api" / "storage"))
+        sys.path.insert(0, str(_REPO_ROOT / "pufferblow" / "storage"))
 
         import importlib
 
@@ -26,7 +26,7 @@ def test_storage_imports():
             "storage_backend",
             "storage_manager",
         ):
-            importlib.import_module(f"pufferblow.api.storage.{module}")
+            importlib.import_module(f"pufferblow.storage.{module}")
 
         print("OK All storage modules imported successfully")
         return True
@@ -39,7 +39,7 @@ async def test_storage_manager():
     """Test storage manager initialization"""
     try:
         # Import storage modules directly
-        sys.path.insert(0, str(_REPO_ROOT / "pufferblow" / "api" / "storage"))
+        sys.path.insert(0, str(_REPO_ROOT / "pufferblow" / "storage"))
 
         from storage_manager import StorageManager
 

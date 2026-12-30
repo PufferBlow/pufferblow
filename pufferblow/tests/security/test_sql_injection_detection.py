@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.security import sql_injection_detector
+from pufferblow.core.security import sql_injection_detector
 
 # --- Detector unit tests ------------------------------------------------------
 
@@ -97,7 +97,7 @@ def test_middleware_blocks_ip_after_repeated_injection(client: TestClient):
     same test-client address) may already have counted some; the block still comes within the
     threshold, and not before the attempts that stay under it.
     """
-    from pufferblow.core.middlewares import SQL_INJECTION_BLOCK_THRESHOLD
+    from pufferblow.api.middleware.middlewares import SQL_INJECTION_BLOCK_THRESHOLD
 
     payload = {"auth_token": "abcd' OR 1=1--"}
 

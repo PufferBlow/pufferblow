@@ -11,11 +11,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.database.tables.file_objects import FileObjects
-from pufferblow.api.database.tables.users import Users
 from pufferblow.api.routes import storage as storage_routes
-from pufferblow.api.storage.storage_manager import StorageManager
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.database.tables.file_objects import FileObjects
+from pufferblow.database.tables.users import Users
+from pufferblow.storage.storage_manager import StorageManager
 
 URL = "/api/v1/storage/cleanup-orphaned"
 

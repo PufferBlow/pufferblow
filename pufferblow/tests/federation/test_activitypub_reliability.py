@@ -18,8 +18,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from pufferblow.api.activitypub import activitypub_manager as ap_module
-from pufferblow.api.federation import nodeinfo
+from pufferblow.federation import nodeinfo
+from pufferblow.federation.activitypub import activitypub_manager as ap_module
 
 
 class _FakeResponse:

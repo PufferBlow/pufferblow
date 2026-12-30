@@ -6,13 +6,13 @@ import asyncio
 
 import pytest
 
-from pufferblow.api.database.tables.activitypub import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.database.tables.activitypub import (
     ActivityPubActor,
     ActivityPubFollow,
     ActivityPubInboxActivity,
     ActivityPubOutboxActivity,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 BASE = "http://testserver"
 

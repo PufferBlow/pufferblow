@@ -4,8 +4,8 @@ import sys
 
 import pytest
 
-from pufferblow.api.storage import mime
-from pufferblow.api.storage.mime import SignatureMimeDetector, create_mime_detector
+from pufferblow.storage import mime
+from pufferblow.storage.mime import SignatureMimeDetector, create_mime_detector
 
 
 @pytest.mark.parametrize(

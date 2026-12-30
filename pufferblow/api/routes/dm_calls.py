@@ -16,8 +16,8 @@ from pufferblow.api.schemas import (
     DmCallInviteRequest,
     DmCallSignalRequest,
 )
-from pufferblow.api.voice.dm_call_manager import CallBusy
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.voice.dm_call_manager import CallBusy
 
 router = APIRouter(prefix="/api/v1/dm-calls")
 

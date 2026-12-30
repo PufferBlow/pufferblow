@@ -22,22 +22,22 @@ import pytest
 import sqlalchemy
 from sqlalchemy import select
 
-from pufferblow.api.auth.auth_token_manager import AuthTokenManager
-from pufferblow.api.channels.channels_manager import ChannelsManager
-from pufferblow.api.database.database_handler import DatabaseHandler
-from pufferblow.api.database.tables.friend_request_blocks import FriendRequestBlocks
-from pufferblow.api.database.tables.media_sfu_instances import MediaSFUInstance
-from pufferblow.api.database.tables.voice_sessions import VoiceSession
-from pufferblow.api.encrypt.encrypt import Encrypt
-from pufferblow.api.friends.friends_manager import FriendsManager
-from pufferblow.api.models.config_model import Config
-from pufferblow.api.voice.dm_call_manager import (
+from pufferblow.core.config.config_model import Config
+from pufferblow.core.security.encrypt import Encrypt
+from pufferblow.database.database_handler import DatabaseHandler
+from pufferblow.database.tables.friend_request_blocks import FriendRequestBlocks
+from pufferblow.database.tables.media_sfu_instances import MediaSFUInstance
+from pufferblow.database.tables.voice_sessions import VoiceSession
+from pufferblow.realtime.websocket_manager import WebSocketsManager
+from pufferblow.services.auth.auth_token_manager import AuthTokenManager
+from pufferblow.services.channels.channels_manager import ChannelsManager
+from pufferblow.services.friends.friends_manager import FriendsManager
+from pufferblow.voice.dm_call_manager import (
     MAX_SIGNAL_BYTES,
     CallBusy,
     DmCallManager,
 )
-from pufferblow.api.voice.voice_session_manager import VoiceSessionManager
-from pufferblow.api.websocket.websocket_manager import WebSocketsManager
+from pufferblow.voice.voice_session_manager import VoiceSessionManager
 
 
 @pytest.fixture

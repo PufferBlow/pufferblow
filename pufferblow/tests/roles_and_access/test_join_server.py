@@ -18,7 +18,7 @@ import types
 
 import pytest
 
-from pufferblow.api.user.user_manager import UserManager
+from pufferblow.services.users.user_manager import UserManager
 
 
 class _FakeResponse:

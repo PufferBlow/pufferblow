@@ -11,11 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
-from pufferblow.api.database.channel_org_mixin import MAX_PINS_PER_CHANNEL
 from pufferblow.api.dependencies import get_current_user
-from pufferblow.api.errors import ApiError
-from pufferblow.api.federation.peers import FederationRefused
-from pufferblow.api.messages.search_filters import build_filters
 from pufferblow.api.routes.messages import (
     SEARCH_DEFAULT_LIMIT,
     SEARCH_DEFAULT_SCAN_LIMIT,
@@ -30,9 +26,13 @@ from pufferblow.api.schemas import (
     DirectMessageReactionRequest,
     DirectMessageSendRequest,
 )
-from pufferblow.api.server.join_policy import JoinPolicy
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.constants import VERSION
+from pufferblow.core.errors import ApiError
+from pufferblow.database.mixins.channel_org_mixin import MAX_PINS_PER_CHANNEL
+from pufferblow.federation.peers import FederationRefused
+from pufferblow.services.instance.join_policy import JoinPolicy
+from pufferblow.services.messages.search_filters import build_filters
 
 router = APIRouter()
 

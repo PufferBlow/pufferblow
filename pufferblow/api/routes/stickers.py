@@ -31,8 +31,8 @@ from fastapi import APIRouter, Body, File, Form, UploadFile, exceptions
 from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.dependencies import get_current_user, require_privilege
-from pufferblow.api.stickers.stickers_manager import StickersError
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.stickers.stickers_manager import StickersError
 
 router = APIRouter(prefix="/api/v1/stickers")
 

@@ -139,7 +139,7 @@ curl -s https://your-instance.tld/api/v1/federation/resolve?handle=test@mastodon
 brings up two fully isolated Pufferblow instances — own Postgres, own
 memcached, own `~/.pufferblow` config dir — federating with each other over
 plain HTTP on `127.0.0.1:7001` and `127.0.0.1:7002`. This is the thing to
-reach for when changing anything in `pufferblow/api/activitypub/`: it
+reach for when changing anything in `pufferblow/federation/activitypub/`: it
 exercises HTTP Signatures, WebFinger, NodeInfo, Follow/Accept/Undo/Reject,
 and DM Create/Update/Delete against a genuinely separate process and RSA
 keypair, not a mock — the gap unit tests can't close (see

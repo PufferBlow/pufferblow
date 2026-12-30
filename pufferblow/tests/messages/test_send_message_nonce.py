@@ -13,8 +13,8 @@ import pytest
 from fastapi import exceptions
 
 import pufferblow.api.routes.messages as routes
-from pufferblow.api.principals.principal import Principal
 from pufferblow.api.schemas import SendMessageForm
+from pufferblow.services.principals.principal import Principal
 
 
 class MemoryStore:

@@ -20,8 +20,13 @@ import types
 
 import pytest
 
-from pufferblow.api.cache import memcache as memcache_module
-from pufferblow.api.cache.memcache import MemcacheCache, get_cache, server_key, user_key
+from pufferblow.core.cache import memcache as memcache_module
+from pufferblow.core.cache.memcache import (
+    MemcacheCache,
+    get_cache,
+    server_key,
+    user_key,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -228,7 +233,7 @@ def test_new_key_builders_are_stable():
     Any drift here would shadow reads against writes — invalidators
     in database_handler must target the same shape readers used.
     """
-    from pufferblow.api.cache.memcache import (
+    from pufferblow.core.cache.memcache import (
         blocked_ip_key,
         channel_key,
         moderation_state_key,
@@ -362,7 +367,7 @@ def test_decr_is_a_negative_incr(monkeypatch):
 
 
 def test_process_local_cache_basic_lifecycle():
-    from pufferblow.api.cache.memcache import ProcessLocalCache
+    from pufferblow.core.cache.memcache import ProcessLocalCache
 
     local = ProcessLocalCache(max_entries=2)
     local.set("a", 1, ttl_seconds=60)
@@ -373,7 +378,7 @@ def test_process_local_cache_basic_lifecycle():
 
 def test_process_local_cache_respects_ttl(monkeypatch):
     """An expired entry must look like a miss AND get evicted."""
-    from pufferblow.api.cache import memcache as memcache_module
+    from pufferblow.core.cache import memcache as memcache_module
 
     fake_clock = {"now": 1000.0}
     monkeypatch.setattr(memcache_module.time, "monotonic", lambda: fake_clock["now"])
@@ -386,7 +391,7 @@ def test_process_local_cache_respects_ttl(monkeypatch):
 
 
 def test_process_local_cache_evicts_oldest_on_overflow():
-    from pufferblow.api.cache.memcache import ProcessLocalCache
+    from pufferblow.core.cache.memcache import ProcessLocalCache
 
     local = ProcessLocalCache(max_entries=2)
     local.set("a", 1, ttl_seconds=60)
@@ -400,7 +405,7 @@ def test_process_local_cache_evicts_oldest_on_overflow():
 
 def test_process_local_cache_get_marks_lru_touch():
     """Reading bumps an entry to most-recent so it survives the next eviction."""
-    from pufferblow.api.cache.memcache import ProcessLocalCache
+    from pufferblow.core.cache.memcache import ProcessLocalCache
 
     local = ProcessLocalCache(max_entries=2)
     local.set("a", 1, ttl_seconds=60)
@@ -418,7 +423,7 @@ def test_process_local_cache_get_marks_lru_touch():
 
 def test_jittered_ttl_stays_in_band():
     """The jitter must spread workers but never drop below 1s."""
-    from pufferblow.api.cache.memcache import jittered_ttl
+    from pufferblow.core.cache.memcache import jittered_ttl
 
     for _ in range(50):
         ttl = jittered_ttl(60, jitter_fraction=0.1)
@@ -433,7 +438,7 @@ def test_jittered_ttl_stays_in_band():
 
 def test_publicly_reachable_classifier_recognises_safe_hosts():
     """Localhost, RFC1918 ranges, and bare docker service names are safe."""
-    from pufferblow.api.cache.memcache import _looks_publicly_reachable
+    from pufferblow.core.cache.memcache import _looks_publicly_reachable
 
     for host in [
         "127.0.0.1",
@@ -451,7 +456,7 @@ def test_publicly_reachable_classifier_recognises_safe_hosts():
 
 def test_publicly_reachable_classifier_flags_red_flags():
     """Wildcard binds and dotted public-looking names should warn."""
-    from pufferblow.api.cache.memcache import _looks_publicly_reachable
+    from pufferblow.core.cache.memcache import _looks_publicly_reachable
 
     for host in ["0.0.0.0", "::", "*", "cache.example.com", "8.8.8.8"]:
         assert _looks_publicly_reachable(host) is True, host
@@ -465,8 +470,8 @@ def test_get_cache_emits_warning_when_host_looks_public(monkeypatch, caplog):
     Bootstrapping with a flagged host needs to leave a breadcrumb.
     """
 
-    from pufferblow.api.cache import memcache as memcache_module
-    from pufferblow.api.cache.memcache import get_cache
+    from pufferblow.core.cache import memcache as memcache_module
+    from pufferblow.core.cache.memcache import get_cache
 
     memcache_module._singleton = None
     captured: list[str] = []
@@ -495,7 +500,7 @@ def test_message_cursor_round_trip():
     import datetime as _dt
     from types import SimpleNamespace
 
-    from pufferblow.api.database.database_handler import DatabaseHandler
+    from pufferblow.database.database_handler import DatabaseHandler
 
     msg = SimpleNamespace(
         sent_at=_dt.datetime(2026, 5, 23, 15, 4, 5, tzinfo=_dt.UTC),
@@ -510,7 +515,7 @@ def test_message_cursor_round_trip():
 
 def test_message_cursor_decode_returns_none_for_garbage():
     """Malformed / missing cursors look like 'start from the newest'."""
-    from pufferblow.api.database.database_handler import DatabaseHandler
+    from pufferblow.database.database_handler import DatabaseHandler
 
     assert DatabaseHandler._decode_message_cursor(None) is None
     assert DatabaseHandler._decode_message_cursor("") is None
@@ -528,7 +533,7 @@ def test_messages_table_has_keyset_index():
     drift it away from the migration script's `CREATE INDEX IF NOT
     EXISTS` name.
     """
-    from pufferblow.api.database.tables.messages import Messages
+    from pufferblow.database.tables.messages import Messages
 
     index_names = {ix.name for ix in Messages.__table__.indexes}
     assert "ix_messages_channel_sent_at_msg" in index_names

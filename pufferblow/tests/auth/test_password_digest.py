@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
-from pufferblow.api.security.password_digest import hash_password, verify_password
+from pufferblow.core.security.password_digest import hash_password, verify_password
 
 
 def test_a_digest_verifies_only_its_own_password():

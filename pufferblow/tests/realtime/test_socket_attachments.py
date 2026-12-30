@@ -14,13 +14,13 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from pufferblow.api.errors import ApiError
-from pufferblow.api.uploads.staging import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError
+from pufferblow.storage.staging import (
     CHUNK_BYTES,
     MAX_OPEN_PER_PRINCIPAL,
     UploadStaging,
 )
-from pufferblow.core.bootstrap import api_initializer
 from pufferblow.tests.realtime.test_command_protocol import (
     _attach,
     _command,

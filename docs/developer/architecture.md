@@ -46,23 +46,30 @@ see [operator/docker.md](../operator/docker.md).
 
 ```text
 pufferblow/
-  pufferblow/
-    api/
-      routes/                 # Modular HTTP routers
-      activitypub/            # Federation + DM bridge
-      auth/                   # JWT + decentralized-node auth
-      database/               # SQLAlchemy models + handler
-      storage/                # Local/S3 backend + AES-GCM SSE
-      websocket/              # Real-time WS distribution
-      voice/                  # SFU control plane + session manager
-    core/
-      bootstrap.py            # APIInitializer + manager wiring
-    server/
-      app.py                  # ASGI export
-    cli/
-      cli.py                  # Typer CLI
-      textual_setup.py        # Textual setup wizard
+  asgi.py          # ASGI export for uvicorn (`pufferblow.asgi:api`)
+  api/             # the HTTP interface only
+    api.py          # the FastAPI app and middleware order
+    routes/         # HTTP and WebSocket routes, mounted via routes/register.py
+    middleware/     # security, rate limiting, header auth, request cache
+    dependencies.py schemas.py
+  services/        # what the instance does, one package per area
+                   #   users, auth, channels, messages, instance, friends, notifications,
+                   #   pings, bots, stickers, roles, principals, identity, appearance,
+                   #   health, background_tasks
+  realtime/        # WebSocket delivery, event bus, command protocol
+  federation/      # peer policy, identity assertions, nodeinfo; activitypub/
+  voice/           # SFU control plane + session manager
+  storage/         # local/S3 backends + AES-GCM SSE
+  database/        # engine + handler; tables/, mixins/, schema/ (boot-time upgrades),
+                   # migrations/ (Alembic)
+  core/            # shared plumbing: bootstrap.py (manager wiring), config/, logger/,
+                   # cache/, errors/, security/, utils/
+  cli/             # argparse CLI; one module per command in commands/
+  tests/           # grouped by area, see pufferblow/tests/README.md
 ```
+
+Routes call services; services use `database`, `storage` and `core`. Code that is not about HTTP does not belong
+under `api/`.
 
 ## Boot sequence
 
@@ -80,7 +87,7 @@ loads, in order:
 4. Voice session manager.
 5. Background scheduled tasks.
 
-The ASGI export lives at `pufferblow/server/app.py` and points at
+The ASGI export lives at `pufferblow/asgi.py` and points at
 `pufferblow.api.api:api`.
 
 ## Manager map
@@ -373,8 +380,8 @@ use; `scripts/benchmark_cli_startup.py` measures startup for
 When you add a feature:
 
 1. Implement the logic in a **manager class** first.
-2. Expose it via a route module under `api/routes/`.
+2. Expose it via a route module under `pufferblow/api/routes/`.
 3. Put auth checks in `dependencies.py`, not the route body.
 4. Persist with explicit table / model additions under
-   `api/database/tables/`.
+   `pufferblow/database/tables/`.
 5. Document the new contract here.

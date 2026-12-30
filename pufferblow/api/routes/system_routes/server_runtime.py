@@ -13,31 +13,31 @@ from urllib.request import Request, urlopen
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from pufferblow.api.commands.metrics import metrics
 from pufferblow.api.dependencies import require_server_owner
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.health.monitor import UPTIME_DAYS, monitor, uptime_percent
 from pufferblow.api.schemas import (
     AuthTokenQuery,
     RuntimeConfigRequest,
     RuntimeConfigUpdateRequest,
     ServerSettingsRequest,
 )
-from pufferblow.api.user.user_manager import _resolve_storage_lqip_url
-from pufferblow.api.utils.appearance import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.core.utils.extract_user_id import extract_user_id
+from pufferblow.realtime.commands.metrics import metrics
+from pufferblow.services.appearance.appearance import (
     VALID_AVATAR_KINDS,
     VALID_BANNER_KINDS,
     generate_shuffle_seed,
     is_valid_hex_color,
 )
-from pufferblow.api.utils.default_art import plan_appearance_update
-from pufferblow.api.utils.extract_user_id import extract_user_id
-from pufferblow.api.utils.server_look import (
+from pufferblow.services.appearance.default_art import plan_appearance_update
+from pufferblow.services.appearance.server_look import (
     ServerLookError,
     effective_server_look,
     merge_server_look,
 )
-from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.health.monitor import UPTIME_DAYS, monitor, uptime_percent
+from pufferblow.services.users.user_manager import _resolve_storage_lqip_url
 
 from .shared import (
     ServerState,
@@ -776,7 +776,7 @@ def update_server_appearance_route(
     be able to repaint the server's banner.
 
     Body fields are all optional. Pass only what you want to change. ``look`` is a (partial) object of
-    the icon style, colours and banner pattern (see ``pufferblow.api.utils.server_look``); null puts a
+    the icon style, colours and banner pattern (see ``pufferblow.services.appearance.server_look``); null puts a
     setting back to the one derived from the server's id.
     """
     user_id = require_privilege(auth_token, "manage_server_settings")

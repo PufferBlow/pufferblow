@@ -7,12 +7,12 @@ import uuid
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from pufferblow.api.database.default_categories import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.database.schema.default_categories import (
     TEXT_NAME,
     VOICE_NAME,
     seed_default_categories,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 
 def _engine_with_channels(rows: list[tuple[str, str, str | None]]):
@@ -135,7 +135,7 @@ def test_a_new_channel_lands_in_the_default_category_for_its_type_even_after_a_r
     for category in db.list_categories():
         db.delete_category(category["category_id"])
     with db.database_session() as session:
-        from pufferblow.api.database.tables.channel_organization import (
+        from pufferblow.database.tables.channel_organization import (
             ChannelCategories,
         )
 

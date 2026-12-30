@@ -18,10 +18,10 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from pufferblow.api.bots.bot_manager import ALLOWED_BOT_SCOPES
 from pufferblow.api.dependencies import require_server_owner
-from pufferblow.api.errors import ApiError, ErrorCode
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.services.bots.bot_manager import ALLOWED_BOT_SCOPES
 
 router = APIRouter(prefix="/api/v1/bots")
 

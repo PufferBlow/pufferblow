@@ -329,13 +329,13 @@ def seed_command(
     assume_yes: bool = False,
 ) -> None:
     """CLI entry: confirm, load the configured instance, seed it, print how to sign in."""
-    from pufferblow.api.config.config_handler import ConfigHandler
     from pufferblow.cli.common import (
         configure_cli_logging,
         ensure_database_exists,
         load_config_or_exit,
         load_runtime,
     )
+    from pufferblow.core.config.config_handler import ConfigHandler
 
     configure_cli_logging()
     load_config_or_exit()

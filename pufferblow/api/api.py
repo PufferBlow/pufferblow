@@ -10,24 +10,24 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
 
-from pufferblow.api.background_tasks.background_tasks_manager import (
-    lifespan_background_tasks,
+from pufferblow.api.middleware.header_auth import HeaderAuthMiddleware
+from pufferblow.api.middleware.middlewares import (
+    RateLimitingMiddleware,
+    SecurityMiddleware,
 )
-from pufferblow.api.config.config_handler import ConfigHandler
-from pufferblow.api.errors import register_error_handlers
-from pufferblow.api.health.monitor import health_sampling, monitor
+from pufferblow.api.middleware.pna_middleware import PrivateNetworkAccessMiddleware
+from pufferblow.api.middleware.request_cache import RequestCacheMiddleware
 from pufferblow.api.routes.register import register_routers
 from pufferblow.api.routes.system_routes.server_runtime import (
     build_instance_health_payload,
 )
 from pufferblow.core.bootstrap import api_initializer
-from pufferblow.core.header_auth import HeaderAuthMiddleware
-from pufferblow.core.request_cache import RequestCacheMiddleware
-from pufferblow.server.middlewares import (
-    PrivateNetworkAccessMiddleware,
-    RateLimitingMiddleware,
-    SecurityMiddleware,
+from pufferblow.core.config.config_handler import ConfigHandler
+from pufferblow.core.errors import register_error_handlers
+from pufferblow.services.background_tasks.background_tasks_manager import (
+    lifespan_background_tasks,
 )
+from pufferblow.services.health.monitor import health_sampling, monitor
 
 
 def _mount_static_routes() -> None:

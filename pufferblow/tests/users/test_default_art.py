@@ -12,7 +12,8 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.utils.default_art import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.appearance.default_art import (
     ASSET_ROOT,
     EXPRESSIONS,
     TONES,
@@ -22,7 +23,6 @@ from pufferblow.api.utils.default_art import (
     is_default_art_url,
     plan_appearance_update,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 # ── the set ───────────────────────────────────────────────────────
 

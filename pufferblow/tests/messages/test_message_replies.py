@@ -11,14 +11,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.messages.messages_manager import (
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.realtime.protocol.events import message_view
+from pufferblow.services.messages.messages_manager import (
     REPLY_PREVIEW_LENGTH,
     MessagesManager,
 )
-from pufferblow.api.principals.principal import Principal
-from pufferblow.api.protocol.events import message_view
-from pufferblow.api.services.messages import MessageService
+from pufferblow.services.messages.service import MessageService
+from pufferblow.services.principals.principal import Principal
 
 CHANNEL = "chan-1"
 OTHER_CHANNEL = "chan-2"

@@ -10,14 +10,14 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from pufferblow.api.background_tasks.background_tasks_manager import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.database.tables.channels import Channels
+from pufferblow.database.tables.chart_data import ChartData
+from pufferblow.database.tables.messages import Messages
+from pufferblow.database.tables.users import Users
+from pufferblow.services.background_tasks.background_tasks_manager import (
     BackgroundTasksManager,
 )
-from pufferblow.api.database.tables.channels import Channels
-from pufferblow.api.database.tables.chart_data import ChartData
-from pufferblow.api.database.tables.messages import Messages
-from pufferblow.api.database.tables.users import Users
-from pufferblow.core.bootstrap import api_initializer
 
 
 @pytest.fixture
@@ -229,7 +229,7 @@ def test_activity_metrics_are_saved_when_there_are_some(manager, monkeypatch):
 
 
 def test_activity_metrics_run_against_the_real_database_and_update_in_place(manager):
-    from pufferblow.api.database.tables.activity_metrics import ActivityMetrics
+    from pufferblow.database.tables.activity_metrics import ActivityMetrics
 
     add_user(name="active-today", status="online")
     manager.update_activity_metrics()

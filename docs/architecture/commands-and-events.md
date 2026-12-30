@@ -189,13 +189,13 @@ bugs, and each one is logged with its stack trace (without the payload).
 
 | Concern | Module |
 |---|---|
-| Wire models and error codes | `pufferblow/api/protocol/` |
+| Wire models and error codes | `pufferblow/realtime/protocol/` |
 | Socket session, limits, housekeeping frames | `pufferblow/api/routes/ws_protocol.py` |
-| Header and subprotocol credentials | `pufferblow/core/header_auth.py` |
-| Dispatcher, rate limiting, idempotency | `pufferblow/api/commands/` |
-| Handlers and the command registry | `pufferblow/api/commands/handlers.py` |
-| Message rules | `pufferblow/api/services/messages.py` |
-| Principals and authorization | `pufferblow/api/principals/` |
-| Publisher, sequence numbers, epoch | `pufferblow/api/events/publisher.py` |
-| Open sessions, delivery, access refresh | `pufferblow/api/websocket/websocket_manager.py` |
-| Counters | `pufferblow/api/commands/metrics.py` |
+| Header and subprotocol credentials | `pufferblow/api/middleware/header_auth.py` |
+| Dispatcher, rate limiting, idempotency | `pufferblow/realtime/commands/` |
+| Handlers and the command registry | `pufferblow/realtime/commands/handlers.py` |
+| Message rules | `pufferblow/services/messages/service.py` |
+| Principals and authorization | `pufferblow/services/principals/` |
+| Publisher, sequence numbers, epoch | `pufferblow/realtime/publisher.py` |
+| Open sessions, delivery, access refresh | `pufferblow/realtime/websocket_manager.py` |
+| Counters | `pufferblow/realtime/commands/metrics.py` |

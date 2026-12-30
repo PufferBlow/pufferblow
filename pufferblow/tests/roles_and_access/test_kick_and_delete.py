@@ -199,7 +199,7 @@ def test_nobody_can_sign_up_as_a_deleted_account(client: TestClient):
 def test_the_privilege_to_remove_people_is_given_to_moderators_on_existing_servers():
     import sqlalchemy as sa
 
-    from pufferblow.api.database import join_access
+    from pufferblow.database.schema import join_access
 
     engine = sa.create_engine("sqlite://")
     with engine.begin() as conn:

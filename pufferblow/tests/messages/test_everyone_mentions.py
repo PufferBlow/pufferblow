@@ -1,11 +1,11 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.notifications.notifications_manager import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.notifications.notifications_manager import (
     extract_mention_usernames,
     mentions_everyone,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 
 def _user(username: str, *, owner: bool = False):
@@ -145,8 +145,8 @@ def test_nobody_can_sign_up_as_everyone(client: TestClient):
 
 
 def test_the_username_validator_used_by_sign_up_and_renaming_refuses_a_reserved_name():
-    from pufferblow.api.errors import ApiError
     from pufferblow.api.routes.users import _validate_username_format
+    from pufferblow.core.errors import ApiError
 
     with pytest.raises(ApiError):
         _validate_username_format("everyone")

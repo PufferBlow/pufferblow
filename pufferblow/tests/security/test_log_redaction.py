@@ -3,8 +3,8 @@
 import pytest
 from loguru import logger
 
-from pufferblow.api.logger.redact import REDACTED, redact
 from pufferblow.cli.common import enrich_log_record
+from pufferblow.core.logger.redact import REDACTED, redact
 
 JWT = (
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, responses
 
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.models.config_model import instance_id_of
 from pufferblow.api.schemas import RefreshTokenRequest
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.config.config_model import instance_id_of
+from pufferblow.core.errors import ApiError, ErrorCode
 
 router = APIRouter()
 

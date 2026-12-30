@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from pufferblow.api.protocol.envelopes import protocol_json_schema
+from pufferblow.realtime.protocol.envelopes import protocol_json_schema
 
 target = (
     Path(__file__).resolve().parents[2] / "docs" / "protocol" / "v1" / "schema.json"

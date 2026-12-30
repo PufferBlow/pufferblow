@@ -7,9 +7,9 @@ such as authentication checks and permission validators.
 
 from loguru import logger
 
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.utils.extract_user_id import extract_user_id
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.core.utils.extract_user_id import extract_user_id
 
 
 def _token_preview(auth_token: str) -> str:

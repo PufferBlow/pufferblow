@@ -19,7 +19,7 @@ from starlette.testclient import TestClient
 # Import from the leaf module so this test doesn't pull in the full
 # bootstrap chain (database, config, init). Both this path and the
 # `core.middlewares` re-export reach the same class.
-from pufferblow.core.pna_middleware import PrivateNetworkAccessMiddleware
+from pufferblow.api.middleware.pna_middleware import PrivateNetworkAccessMiddleware
 
 
 def _build_app(*, cors_origin: str = "http://localhost:5173") -> Starlette:

@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from pufferblow.api.utils.http_datetime import http_last_modified, to_utc
+from pufferblow.core.utils.http_datetime import http_last_modified, to_utc
 
 
 def test_to_utc_naive_assumes_utc():

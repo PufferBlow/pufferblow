@@ -4,45 +4,45 @@ import sys
 
 from loguru import logger
 
-from pufferblow.api.activitypub import ActivityPubManager
-from pufferblow.api.auth.auth_token_manager import AuthTokenManager
-from pufferblow.api.auth.decentralized_auth_manager import DecentralizedAuthManager
-from pufferblow.api.background_tasks import BackgroundTasksManager
-from pufferblow.api.bots.bot_manager import BotManager
-from pufferblow.api.channels.channels_manager import ChannelsManager
-from pufferblow.api.commands.dispatcher import CommandDispatcher
-from pufferblow.api.commands.handlers import build_registry
-from pufferblow.api.commands.ratelimit import MemcacheRateLimiter
-from pufferblow.api.config.config_handler import ConfigHandler
-from pufferblow.api.database.database import Database
-from pufferblow.api.database.database_handler import DatabaseHandler
-from pufferblow.api.database.migrations import run_migrations
-from pufferblow.api.encrypt.encrypt import Encrypt
-from pufferblow.api.events.publisher import InProcessPublisher
-from pufferblow.api.friends import FriendsManager
-from pufferblow.api.messages.messages_manager import MessagesManager
-from pufferblow.api.models.config_model import Config
-from pufferblow.api.notifications import NotificationsManager
-from pufferblow.api.ping import PingManager
-from pufferblow.api.principals.authorizer import Authorizer
-from pufferblow.api.principals.resolver import (
+from pufferblow.core.config.config_handler import ConfigHandler
+from pufferblow.core.config.config_model import Config
+from pufferblow.core.security.encrypt import Encrypt
+from pufferblow.core.security.security_checks_handler import SecurityChecksHandler
+from pufferblow.database.database import Database
+from pufferblow.database.database_handler import DatabaseHandler
+from pufferblow.database.schema.upgrade import run_migrations
+from pufferblow.federation.activitypub import ActivityPubManager
+from pufferblow.realtime.commands.dispatcher import CommandDispatcher
+from pufferblow.realtime.commands.handlers import build_registry
+from pufferblow.realtime.commands.ratelimit import MemcacheRateLimiter
+from pufferblow.realtime.publisher import InProcessPublisher
+from pufferblow.realtime.websocket_manager import WebSocketsManager
+from pufferblow.services.auth.auth_token_manager import AuthTokenManager
+from pufferblow.services.auth.decentralized_auth_manager import DecentralizedAuthManager
+from pufferblow.services.background_tasks import BackgroundTasksManager
+from pufferblow.services.bots.bot_manager import BotManager
+from pufferblow.services.channels.channels_manager import ChannelsManager
+from pufferblow.services.friends import FriendsManager
+from pufferblow.services.instance.server_manager import ServerManager
+from pufferblow.services.messages.attachments import store_attachments
+from pufferblow.services.messages.messages_manager import MessagesManager
+from pufferblow.services.messages.policy import message_policy
+from pufferblow.services.messages.service import MessageService
+from pufferblow.services.notifications import NotificationsManager
+from pufferblow.services.pings import PingManager
+from pufferblow.services.principals.authorizer import Authorizer
+from pufferblow.services.principals.resolver import (
     AnyPrincipalResolver,
     BotPrincipalResolver,
     UserPrincipalResolver,
 )
-from pufferblow.api.security.security_checks_handler import SecurityChecksHandler
-from pufferblow.api.server.server_manager import ServerManager
-from pufferblow.api.services.attachments import store_attachments
-from pufferblow.api.services.messages import MessageService
-from pufferblow.api.services.policy import message_policy
-from pufferblow.api.stickers.stickers_manager import StickersManager
-from pufferblow.api.uploads.staging import UploadStaging
-from pufferblow.api.user.user_manager import UserManager
-from pufferblow.api.voice import DmCallManager, VoiceSessionManager
-from pufferblow.api.websocket.websocket_manager import WebSocketsManager
+from pufferblow.services.stickers.stickers_manager import StickersManager
+from pufferblow.services.users.user_manager import UserManager
+from pufferblow.storage.staging import UploadStaging
+from pufferblow.voice import DmCallManager, VoiceSessionManager
 
 try:
-    from pufferblow.api.storage.storage_manager import StorageManager
+    from pufferblow.storage.storage_manager import StorageManager
 
     STORAGE_AVAILABLE = True
     STORAGE_IMPORT_ERROR = None
@@ -299,7 +299,7 @@ class APIInitializer:
 
         if self.database_handler.database_engine.dialect.name == "postgresql":
             # Several workers, one database: events and cache changes travel between them through it.
-            from pufferblow.api.events.pg_bus import PostgresPublisher
+            from pufferblow.realtime.pg_bus import PostgresPublisher
 
             self.event_publisher = PostgresPublisher(
                 self.websockets_manager, self.database_handler

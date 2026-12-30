@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import asyncio
 
-from pufferblow.api.events.publisher import SEQ_BLOCK, InProcessPublisher
-from pufferblow.api.protocol.events import MESSAGE_CREATED, DomainEvent
+from pufferblow.realtime.protocol.events import MESSAGE_CREATED, DomainEvent
+from pufferblow.realtime.publisher import SEQ_BLOCK, InProcessPublisher
 
 
 class Connections:

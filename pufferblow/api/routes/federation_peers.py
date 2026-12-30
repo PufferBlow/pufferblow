@@ -1,7 +1,7 @@
 """Federation admin: the mode, the peers, and the rules for each.
 
 Admins (and the owner) decide which instances this one federates with. See
-``pufferblow/api/federation/peers.py`` for what the modes, statuses and switches mean.
+``pufferblow/federation/peers.py`` for what the modes, statuses and switches mean.
 """
 
 from __future__ import annotations
@@ -13,12 +13,12 @@ from fastapi import APIRouter, Body
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
-from pufferblow.api.database.tables.activity_audit import ActivityAudit
 from pufferblow.api.dependencies import require_server_owner
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.federation.nodeinfo import UnsafeHost, fetch_peer_info
-from pufferblow.api.federation.peers import MODES, STATUSES, PeerError, normalize_host
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.database.tables.activity_audit import ActivityAudit
+from pufferblow.federation.nodeinfo import UnsafeHost, fetch_peer_info
+from pufferblow.federation.peers import MODES, STATUSES, PeerError, normalize_host
 
 router = APIRouter(prefix="/api/v1/federation")
 

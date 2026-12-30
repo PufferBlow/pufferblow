@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from pufferblow.api.database.tables.users import Users
+from pufferblow.database.tables.users import Users
 
 SECRETS = ("password", "auth_token", "raw_auth_token")
 

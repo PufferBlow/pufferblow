@@ -13,19 +13,19 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from pufferblow.api.database.identity_keys_mixin import (
+from pufferblow.api.dependencies import get_current_user
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.database.mixins.identity_keys_mixin import (
     IdentityKeyLimit,
     IdentityKeyOwnedByAnother,
 )
-from pufferblow.api.dependencies import get_current_user
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.identity.keys import (
+from pufferblow.services.identity.keys import (
     MAX_KEYS_PER_USER,
     InvalidIdentityKey,
     to_json,
     validate_public_key,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 router = APIRouter(prefix="/api/v1/identity-keys")
 

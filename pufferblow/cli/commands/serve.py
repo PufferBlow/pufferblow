@@ -18,7 +18,6 @@ def serve_command(
     `pufferblow.cli.cli._build_parser`. The implementation here only
     cares about the resolved values.
     """
-    from pufferblow.api.config.config_handler import ConfigHandler
     from pufferblow.cli.common import (
         ENV_DEBUG,
         ENV_LOG_LEVEL,
@@ -29,6 +28,7 @@ def serve_command(
         run_gunicorn_server,
     )
     from pufferblow.core.bootstrap import api_initializer
+    from pufferblow.core.config.config_handler import ConfigHandler
 
     if debug:
         log_level = 1
@@ -60,7 +60,7 @@ def serve_command(
             # Forward the resolved log preferences across the
             # process boundary. uvicorn's `reload=True` spawns a
             # fresh worker subprocess on every file change; that
-            # worker imports `pufferblow.server.app` cold and would
+            # worker imports `pufferblow.asgi` cold and would
             # otherwise lose this logger configuration. The worker
             # re-applies it on import via
             # `maybe_configure_server_logging_from_env`.
@@ -68,7 +68,7 @@ def serve_command(
             os.environ[ENV_DEBUG] = "1" if debug else "0"
 
             uvicorn.run(
-                "pufferblow.server.app:api",
+                "pufferblow.asgi:api",
                 host=config.API_HOST,
                 port=int(config.API_PORT),
                 reload=True,
@@ -84,6 +84,6 @@ def serve_command(
                 "uvicorn is not available. Falling back to production process mode."
             )
 
-    from pufferblow.server.app import api
+    from pufferblow.asgi import api
 
     run_gunicorn_server(app=api, config=config, log_level_name=log_level_name)

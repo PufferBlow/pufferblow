@@ -16,14 +16,14 @@ import uuid
 import pytest
 import sqlalchemy
 
-from pufferblow.api.database.database_handler import DatabaseHandler
-from pufferblow.api.database.tables.notification_preferences import (
+from pufferblow.core.config.config_model import Config
+from pufferblow.core.security.encrypt import Encrypt
+from pufferblow.database.database_handler import DatabaseHandler
+from pufferblow.database.tables.notification_preferences import (
     NotificationPreferences,
 )
-from pufferblow.api.database.tables.notifications import Notifications
-from pufferblow.api.database.tables.users import Users
-from pufferblow.api.encrypt.encrypt import Encrypt
-from pufferblow.api.models.config_model import Config
+from pufferblow.database.tables.notifications import Notifications
+from pufferblow.database.tables.users import Users
 
 
 @pytest.fixture

@@ -6,11 +6,11 @@ import json
 
 from fastapi.testclient import TestClient
 
-from pufferblow.api.services.attachments import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.messages.attachments import (
     MAX_DESCRIPTION_LENGTH,
     clean_descriptions,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 
 def _png() -> bytes:

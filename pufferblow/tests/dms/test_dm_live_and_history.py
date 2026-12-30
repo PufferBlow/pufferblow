@@ -16,11 +16,11 @@ import uuid
 import pytest
 import sqlalchemy
 
-from pufferblow.api.database.database_handler import DatabaseHandler
-from pufferblow.api.database.tables.messages import Messages
-from pufferblow.api.encrypt.encrypt import Encrypt
-from pufferblow.api.models.config_model import Config
-from pufferblow.api.websocket.websocket_manager import (
+from pufferblow.core.config.config_model import Config
+from pufferblow.core.security.encrypt import Encrypt
+from pufferblow.database.database_handler import DatabaseHandler
+from pufferblow.database.tables.messages import Messages
+from pufferblow.realtime.websocket_manager import (
     WebSocketsManager,
     as_protocol_event,
 )

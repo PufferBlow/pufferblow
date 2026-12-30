@@ -13,11 +13,11 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Body
 from fastapi.concurrency import run_in_threadpool
 
-from pufferblow.api.database.tables.activity_audit import ActivityAudit
 from pufferblow.api.dependencies import require_privilege
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.server.join_announce import announce_decision
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.database.tables.activity_audit import ActivityAudit
+from pufferblow.services.instance.join_announce import announce_decision
 
 router = APIRouter(prefix="/api/v1/server")
 

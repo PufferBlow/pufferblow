@@ -8,12 +8,13 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.federation.nodeinfo import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.federation.nodeinfo import (
     UnsafeHost,
     assert_public,
     fetch_peer_info,
 )
-from pufferblow.api.federation.peers import (
+from pufferblow.federation.peers import (
     PeerError,
     PeerPolicy,
     effective_policy,
@@ -21,7 +22,6 @@ from pufferblow.api.federation.peers import (
     normalize_host,
     validate_policy,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 
 def _user(name: str, *, owner: bool = False):
@@ -220,7 +220,7 @@ def test_a_failing_new_peer_hook_does_not_change_the_decision():
 
 
 def test_the_manager_learns_a_new_peer_from_its_nodeinfo(monkeypatch):
-    from pufferblow.api.activitypub import activitypub_manager as module
+    from pufferblow.federation.activitypub import activitypub_manager as module
 
     async def info(_host):
         return {"software": "pufferblow", "version": "1.2.3", "users": 7}
@@ -244,7 +244,7 @@ def test_the_manager_learns_a_new_peer_from_its_nodeinfo(monkeypatch):
 
 
 def test_manager_refuses_blocked_actor_before_doing_anything():
-    from pufferblow.api.federation.peers import FederationRefused
+    from pufferblow.federation.peers import FederationRefused
 
     host = _host()
     api_initializer.database_handler.upsert_peer(host, "blocked")
@@ -264,7 +264,7 @@ def test_manager_refuses_blocked_actor_before_doing_anything():
 
 
 def test_manager_refuses_to_send_to_a_blocked_peer():
-    from pufferblow.api.federation.peers import FederationRefused
+    from pufferblow.federation.peers import FederationRefused
 
     host = _host()
     api_initializer.database_handler.upsert_peer(host, "blocked")

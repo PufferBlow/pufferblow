@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.health.monitor import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.health.monitor import (
     BUCKET_SECONDS,
     SAMPLES_PER_BUCKET,
     HealthMonitor,
@@ -21,7 +22,6 @@ from pufferblow.api.health.monitor import (
     percentile,
     uptime_percent,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 # ── the recorder ──────────────────────────────────────────────────
 
@@ -223,7 +223,7 @@ def test_the_small_public_answer_stays_small(client: TestClient):
 
 
 def test_the_health_checks_are_not_counted_as_traffic(client: TestClient):
-    from pufferblow.api.health.monitor import monitor
+    from pufferblow.services.health.monitor import monitor
 
     before = monitor.latency.summary(24 * 3600)["samples"]
     client.get("/healthz")
@@ -232,7 +232,7 @@ def test_the_health_checks_are_not_counted_as_traffic(client: TestClient):
 
 
 def test_linked_instances_are_listed_by_host(client: TestClient):
-    from pufferblow.api.database.tables.activitypub import ActivityPubFollow
+    from pufferblow.database.tables.activitypub import ActivityPubFollow
 
     handler = api_initializer.database_handler
     assert handler.list_federation_hosts() == []  # no federation tables yet: nothing to list, and no error
@@ -253,7 +253,7 @@ def test_linked_instances_are_listed_by_host(client: TestClient):
 async def test_the_sampler_runs_checks_and_stops_with_the_application():
     import asyncio
 
-    from pufferblow.api.health.monitor import health_sampling
+    from pufferblow.services.health.monitor import health_sampling
 
     database, seen = FakeDatabase(), []
 

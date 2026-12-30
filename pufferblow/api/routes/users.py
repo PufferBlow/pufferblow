@@ -6,11 +6,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from loguru import logger
 
-from pufferblow.api.database.tables.activity_audit import ActivityAudit
 from pufferblow.api.dependencies import get_current_user
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.logger.msgs import info
-from pufferblow.api.notifications.notifications_manager import is_reserved_username
 from pufferblow.api.schemas import (
     AuthTokenQuery,
     DeleteAccountRequest,
@@ -21,18 +17,22 @@ from pufferblow.api.schemas import (
     SignupRequest,
     UserProfileRequest,
 )
-from pufferblow.api.server.join_announce import announce_join_request
-from pufferblow.api.server.join_policy import ACTIVE, PENDING, JoinPolicy
-from pufferblow.api.user.user_manager import DELETED_PREFIX
-from pufferblow.api.utils.appearance import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.core.logger.msgs import info
+from pufferblow.core.utils.is_able_to_update import is_able_to_update
+from pufferblow.database.tables.activity_audit import ActivityAudit
+from pufferblow.services.appearance.appearance import (
     VALID_AVATAR_KINDS,
     VALID_BANNER_KINDS,
     generate_shuffle_seed,
     is_valid_hex_color,
 )
-from pufferblow.api.utils.default_art import apply_chosen_look, plan_appearance_update
-from pufferblow.api.utils.is_able_to_update import is_able_to_update
-from pufferblow.api.utils.profile_settings import (
+from pufferblow.services.appearance.default_art import (
+    apply_chosen_look,
+    plan_appearance_update,
+)
+from pufferblow.services.appearance.profile_settings import (
     ABOUT_MAX,
     CUSTOM_STATUS_MAX,
     PRONOUNS_MAX,
@@ -41,7 +41,10 @@ from pufferblow.api.utils.profile_settings import (
     effective_profile_settings,
     merge_profile_settings,
 )
-from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.instance.join_announce import announce_join_request
+from pufferblow.services.instance.join_policy import ACTIVE, PENDING, JoinPolicy
+from pufferblow.services.notifications.notifications_manager import is_reserved_username
+from pufferblow.services.users.user_manager import DELETED_PREFIX
 
 router = APIRouter(prefix="/api/v1/users")
 
@@ -477,7 +480,7 @@ async def upload_user_avatar_route(
     Size + extension limits come from the instance's
     `max_image_size_mb` / `allowed_images_extensions` settings.
     """
-    from pufferblow.api.user.user_manager import _resolve_storage_lqip_url
+    from pufferblow.services.users.user_manager import _resolve_storage_lqip_url
 
     user_id = await run_in_threadpool(get_current_user, auth_token)
     avatar_url, is_duplicate = await api_initializer.user_manager.update_user_avatar(
@@ -506,7 +509,7 @@ async def upload_user_banner_route(
     file: UploadFile = Form(..., description="Banner image file"),
 ):
     """Upload user banner route."""
-    from pufferblow.api.user.user_manager import _resolve_storage_lqip_url
+    from pufferblow.services.users.user_manager import _resolve_storage_lqip_url
 
     user_id = await run_in_threadpool(get_current_user, auth_token)
     banner_url, is_duplicate = await api_initializer.user_manager.update_user_banner(
@@ -555,7 +558,7 @@ def update_profile_appearance_route(
         profile_settings: a (partial) object of profile customisation
             choices: frame, tone, tone2, card_theme, banner_pattern,
             name_font, motion and sections. Only the keys sent change; see
-            ``pufferblow.api.utils.profile_settings`` for the allowed values.
+            ``pufferblow.services.appearance.profile_settings`` for the allowed values.
     """
     user_id = get_current_user(auth_token)
 

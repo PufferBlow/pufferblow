@@ -167,10 +167,10 @@ def test_an_expired_challenge_is_refused(client: TestClient, account):
 
     from sqlalchemy import update
 
-    from pufferblow.api.database.tables.decentralized_sessions import (
+    from pufferblow.core.bootstrap import api_initializer
+    from pufferblow.database.tables.decentralized_sessions import (
         DecentralizedAuthChallenge,
     )
-    from pufferblow.core.bootstrap import api_initializer
 
     challenge = _challenge(client, account).json()
     with api_initializer.database_handler.database_session() as session:

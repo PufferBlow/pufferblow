@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from pufferblow.api.storage.local_storage import LocalStorageBackend
-from pufferblow.api.storage.path_utils import (
+from pufferblow.storage.local_storage import LocalStorageBackend
+from pufferblow.storage.path_utils import (
     extract_local_media_path,
     normalize_storage_relative_path,
 )

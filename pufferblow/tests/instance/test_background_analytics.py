@@ -3,9 +3,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from pufferblow.api.database.tables.chart_data import ChartData
-from pufferblow.api.database.tables.users import Users
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.database.tables.chart_data import ChartData
+from pufferblow.database.tables.users import Users
 
 
 def _load_test_managers(tmp_path):

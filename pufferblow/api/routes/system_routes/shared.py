@@ -11,16 +11,16 @@ from fastapi import Form, HTTPException
 from loguru import logger
 from pydantic import BaseModel, Field
 
-from pufferblow.api.database.tables.activity_audit import ActivityAudit
-from pufferblow.api.errors import ApiError
 from pufferblow.api.schemas import UploadAuthForm
-from pufferblow.api.storage.path_utils import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError
+from pufferblow.core.utils.extract_user_id import extract_user_id
+from pufferblow.database.tables.activity_audit import ActivityAudit
+from pufferblow.storage.path_utils import (
     extract_local_media_path,
     is_sha256_hash,
     normalize_storage_relative_path,
 )
-from pufferblow.api.utils.extract_user_id import extract_user_id
-from pufferblow.core.bootstrap import api_initializer
 
 
 class ChartRequest(BaseModel):

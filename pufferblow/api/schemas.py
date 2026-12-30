@@ -733,7 +733,7 @@ class ServerSettingsRequest(BaseModel):
     server_description: str | None = None
     welcome_message: str | None = Field(default=None, max_length=500)
     is_private: bool | None = None
-    # ``open``, ``invite`` or ``request``: who may join (see ``api/server/join_policy.py``).
+    # ``open``, ``invite`` or ``request``: who may join (see ``services/instance/join_policy.py``).
     join_mode: str | None = Field(default=None, pattern="^(open|invite|request)$")
     max_users: int | None = None
     max_message_length: int | None = None

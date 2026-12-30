@@ -157,7 +157,7 @@ def test_only_those_who_manage_the_server_may_change_its_pictures(
 
 def _catalog_table() -> None:
     """The sticker catalog is left out of the SQLite test database; make it for the tests that need it."""
-    from pufferblow.api.database.tables.sticker_catalog import ServerStickers
+    from pufferblow.database.tables.sticker_catalog import ServerStickers
 
     ServerStickers.__table__.create(
         api_initializer.database_handler.database_engine, checkfirst=True

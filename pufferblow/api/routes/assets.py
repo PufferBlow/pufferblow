@@ -11,7 +11,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
-from pufferblow.api.utils.default_art import asset_file
+from pufferblow.services.appearance.default_art import asset_file
 
 router = APIRouter()
 

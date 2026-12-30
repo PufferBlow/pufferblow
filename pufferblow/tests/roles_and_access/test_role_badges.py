@@ -1,6 +1,6 @@
 """Role badges: what a role may carry after a person's name, and the rules that keep one from passing for another.
 
-The rules live in ``pufferblow.api.utils.role_badges``; the first half tests them directly and the second half
+The rules live in ``pufferblow.services.appearance.role_badges``; the first half tests them directly and the second half
 goes through the application, as the owner and as someone who is not.
 """
 
@@ -14,7 +14,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from pufferblow.api.utils.role_badges import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.appearance.role_badges import (
     BUILT_IN_BADGES,
     GLYPHS,
     MAX_BADGED_ROLES,
@@ -24,7 +25,6 @@ from pufferblow.api.utils.role_badges import (
     check_badge_image,
     effective_badge,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 # ── the rules ─────────────────────────────────────────────────────
 

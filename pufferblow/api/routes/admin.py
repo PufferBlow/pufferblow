@@ -14,7 +14,6 @@ from typing import Any
 from fastapi import APIRouter, exceptions
 from fastapi.concurrency import run_in_threadpool
 
-from pufferblow.api.database.tables.blocked_ips import BlockedIPS
 from pufferblow.api.routes.system_routes.shared import require_privilege
 from pufferblow.api.schemas import (
     AuthTokenQuery,
@@ -24,6 +23,7 @@ from pufferblow.api.schemas import (
     ToggleTaskRequest,
     UnblockIPRequest,
 )
+from pufferblow.database.tables.blocked_ips import BlockedIPS
 
 # Import api_initializer - will be set by main api.py
 api_initializer = None

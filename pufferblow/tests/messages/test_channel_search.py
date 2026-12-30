@@ -4,8 +4,8 @@ import uuid
 
 from fastapi.testclient import TestClient
 
-from pufferblow.api.utils.extract_user_id import extract_user_id
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.utils.extract_user_id import extract_user_id
 
 SIGNUP_ROUTE = "/api/v1/users/signup"
 LIST_CHANNELS_ROUTE = "/api/v1/channels/list/"

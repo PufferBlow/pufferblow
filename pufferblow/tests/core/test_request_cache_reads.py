@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pickle
 
-from pufferblow.api.cache.memcache import (
+from pufferblow.core.cache.memcache import (
     MemcacheCache,
     begin_request_reads,
     end_request_reads,

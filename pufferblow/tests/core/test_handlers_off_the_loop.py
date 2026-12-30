@@ -11,10 +11,10 @@ import threading
 import time
 from types import SimpleNamespace
 
-from pufferblow.api.commands.dispatcher import CommandDispatcher, ConnectionContext
-from pufferblow.api.commands.handlers import build_registry
-from pufferblow.api.principals.principal import Principal
-from pufferblow.api.services.messages import ServiceResult
+from pufferblow.realtime.commands.dispatcher import CommandDispatcher, ConnectionContext
+from pufferblow.realtime.commands.handlers import build_registry
+from pufferblow.services.messages.service import ServiceResult
+from pufferblow.services.principals.principal import Principal
 
 
 class SlowMessages:

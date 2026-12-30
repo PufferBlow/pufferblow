@@ -12,8 +12,8 @@ from pufferblow.core.bootstrap import api_initializer
 
 @pytest.fixture(autouse=True)
 def _activitypub_tables(client):
-    import pufferblow.api.database.tables.activitypub  # noqa: F401
-    from pufferblow.api.database.tables.declarative_base import Base
+    import pufferblow.database.tables.activitypub  # noqa: F401
+    from pufferblow.database.tables.declarative_base import Base
 
     Base.metadata.create_all(
         api_initializer.database_handler.database_engine,

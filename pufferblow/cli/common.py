@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from pufferblow.api.logger.redact import redact
+from pufferblow.core.logger.redact import redact
 
 LOG_LEVEL_MAP = {
     0: "INFO",
@@ -30,8 +30,8 @@ ENV_LOG_LEVEL = "PUFFERBLOW_LOG_LEVEL"
 ENV_DEBUG = "PUFFERBLOW_DEBUG"
 
 if TYPE_CHECKING:
-    from pufferblow.api.config.config_handler import ConfigHandler
-    from pufferblow.api.models.config_model import Config
+    from pufferblow.core.config.config_handler import ConfigHandler
+    from pufferblow.core.config.config_model import Config
 
 
 def _has_request_context(extra: dict) -> bool:
@@ -164,7 +164,7 @@ def enrich_log_record(record: dict) -> None:
 
 def build_database_uri_from_config(config: Config) -> str:
     """Build a database URI from a config object."""
-    from pufferblow.api.database.database import Database
+    from pufferblow.database.database import Database
 
     return Database._create_database_uri(
         username=config.USERNAME,
@@ -181,7 +181,7 @@ def build_database_uri_from_config(config: Config) -> str:
 
 def build_database_uri_from_credentials(credentials: DatabaseCredentials) -> str:
     """Build a database URI from explicit credential inputs."""
-    from pufferblow.api.database.database import Database
+    from pufferblow.database.database import Database
 
     return Database._create_database_uri(
         username=credentials.username,
@@ -194,7 +194,7 @@ def build_database_uri_from_credentials(credentials: DatabaseCredentials) -> str
 
 def ensure_database_exists(database_uri: str) -> None:
     """Exit with a useful message if the target database is unreachable."""
-    from pufferblow.api.database.database import Database
+    from pufferblow.database.database import Database
 
     if not Database.check_database_existense(database_uri):
         logger.error(
@@ -206,7 +206,7 @@ def ensure_database_exists(database_uri: str) -> None:
 
 def load_config_or_exit(config_handler: ConfigHandler | None = None) -> Config:
     """Load bootstrap config from environment or exit with guidance."""
-    from pufferblow.api.config.config_handler import ConfigHandler
+    from pufferblow.core.config.config_handler import ConfigHandler
 
     handler = config_handler or ConfigHandler()
     if not handler.resolve_database_uri():
@@ -219,8 +219,8 @@ def load_runtime(
     *, database_uri: str | None = None, setup_tables: bool = False
 ) -> None:
     """Initialize shared managers and optionally ensure DB tables exist."""
-    from pufferblow.api.database.tables.declarative_base import Base
     from pufferblow.core.bootstrap import api_initializer
+    from pufferblow.database.tables.declarative_base import Base
 
     api_initializer.load_objects(database_uri=database_uri)
     if setup_tables:
@@ -285,7 +285,7 @@ def configure_cli_logging(*, level: str = "INFO") -> None:
 def configure_server_logging(*, config: Config, log_level: int, debug: bool) -> str:
     """Configure stdlib/loguru integration and return resolved log level name.
 
-    Used by the `serve` command and by `pufferblow.server.app` on
+    Used by the `serve` command and by `pufferblow.asgi` on
     import so that uvicorn-reload worker subprocesses (which start
     cold and lose the CLI parent's logger config) render the same
     structured lines as the parent.
@@ -350,9 +350,9 @@ def maybe_configure_server_logging_from_env() -> None:
     The CLI parent sets `PUFFERBLOW_LOG_LEVEL` / `PUFFERBLOW_DEBUG`
     before handing off to `uvicorn.run(..., reload=True)`. uvicorn
     spawns a watcher and a fresh worker subprocess on every file
-    change; the worker imports `pufferblow.server.app` cold, which
+    change; the worker imports `pufferblow.asgi` cold, which
     means loguru is back to its default sink and format. This helper
-    is invoked from `pufferblow.server.app` on import — when those
+    is invoked from `pufferblow.asgi` on import — when those
     env vars are present, it rebuilds the same configuration the
     parent used so reload-driven restarts don't silently change the
     log format.
@@ -397,7 +397,7 @@ def _after_fork(server, worker) -> None:
     handler = getattr(api_initializer, "database_handler", None)
     if handler is not None:
         handler.database_engine.dispose(close=False)
-    from pufferblow.api.cache import memcache
+    from pufferblow.core.cache import memcache
 
     cache = getattr(memcache, "_singleton", None)
     if cache is not None and hasattr(cache, "_client"):
@@ -406,7 +406,7 @@ def _after_fork(server, worker) -> None:
 
 def run_gunicorn_server(*, app, config: Config, log_level_name: str) -> None:
     """Run the production API process via Gunicorn + Uvicorn workers."""
-    from pufferblow.api.logger.logger import (
+    from pufferblow.core.logger.logger import (
         WORKERS,
         StandaloneApplication,
         StubbedGunicornLogger,

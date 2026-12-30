@@ -290,7 +290,7 @@ def test_only_editors_change_a_channels_topic(client: TestClient):
 def test_a_topic_change_is_announced_to_the_channel(client: TestClient):
     import asyncio
 
-    from pufferblow.api.protocol.events import CHANNEL_UPDATED
+    from pufferblow.realtime.protocol.events import CHANNEL_UPDATED
 
     owner, token = _user("owner", owner=True)
     channel = _channel(owner)
@@ -432,7 +432,7 @@ def test_private_channel_pins_are_for_people_who_can_see_the_channel(
 
 
 def test_a_channel_holds_a_limited_number_of_pins(client: TestClient):
-    from pufferblow.api.database.channel_org_mixin import MAX_PINS_PER_CHANNEL
+    from pufferblow.database.mixins.channel_org_mixin import MAX_PINS_PER_CHANNEL
 
     owner, token = _user("owner", owner=True)
     channel = _channel(owner)
@@ -466,7 +466,7 @@ def test_deleting_a_message_unpins_it(client: TestClient):
 
 
 def test_a_pin_is_announced_and_an_unpin_too(client: TestClient):
-    from pufferblow.api.protocol.events import CHANNEL_UPDATED
+    from pufferblow.realtime.protocol.events import CHANNEL_UPDATED
 
     owner, token = _user("owner", owner=True)
     channel = _channel(owner)
@@ -509,6 +509,7 @@ def test_the_migration_adds_the_columns_to_an_older_channels_table():
 
     path = (
         Path(__file__).resolve().parents[2]
+        / "database"
         / "migrations"
         / "versions"
         / "0006_channel_organization.py"

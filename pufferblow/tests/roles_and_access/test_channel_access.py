@@ -9,11 +9,11 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
-from pufferblow.api.commands.dispatcher import ConnectionContext
-from pufferblow.api.principals.authorizer import Authorizer
-from pufferblow.api.principals.principal import Principal
-from pufferblow.api.protocol.envelopes import build_event
-from pufferblow.api.websocket.websocket_manager import WebSocketsManager
+from pufferblow.realtime.commands.dispatcher import ConnectionContext
+from pufferblow.realtime.protocol.envelopes import build_event
+from pufferblow.realtime.websocket_manager import WebSocketsManager
+from pufferblow.services.principals.authorizer import Authorizer
+from pufferblow.services.principals.principal import Principal
 
 
 class FakeChannels:

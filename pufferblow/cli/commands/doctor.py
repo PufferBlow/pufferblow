@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Literal
 from loguru import logger
 
 if TYPE_CHECKING:
-    from pufferblow.api.models.config_model import Config
+    from pufferblow.core.config.config_model import Config
 
 CheckLevel = Literal["pass", "warn", "fail"]
 
@@ -52,7 +52,7 @@ _STATUS_TAG: dict[CheckLevel, str] = {
 
 def _check_database(database_uri: str) -> tuple[CheckLevel, str]:
     """Confirm the API can open a connection against the bootstrap URI."""
-    from pufferblow.api.database.database import Database
+    from pufferblow.database.database import Database
 
     try:
         if Database.check_database_existense(database_uri):
@@ -87,8 +87,8 @@ def _check_schema() -> tuple[CheckLevel, str]:
 
 def _check_storage(config: Config) -> tuple[CheckLevel, str]:
     """Run an upload/download/delete cycle against the configured backend."""
-    from pufferblow.api.storage.local_storage import LocalStorageBackend
-    from pufferblow.api.storage.s3_storage import S3StorageBackend
+    from pufferblow.storage.local_storage import LocalStorageBackend
+    from pufferblow.storage.s3_storage import S3StorageBackend
 
     storage_config = {
         "provider": config.STORAGE_PROVIDER,
@@ -176,13 +176,13 @@ def _check_media_sfu(config: Config) -> tuple[CheckLevel, str]:
 
 def doctor_command() -> None:
     """Run a read-only health check across the instance."""
-    from pufferblow.api.config.config_handler import ConfigHandler
     from pufferblow.cli.common import (
         configure_cli_logging,
         ensure_database_exists,
         load_config_or_exit,
         load_runtime,
     )
+    from pufferblow.core.config.config_handler import ConfigHandler
 
     configure_cli_logging()
     load_config_or_exit()

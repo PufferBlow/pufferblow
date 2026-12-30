@@ -13,15 +13,15 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from pufferblow.api.activitypub.activitypub_manager import ActivityPubManager
-from pufferblow.api.commands.dispatcher import ConnectionContext
-from pufferblow.api.commands.handlers import build_registry
-from pufferblow.api.errors import ApiError
-from pufferblow.api.events.publisher import InProcessPublisher
-from pufferblow.api.principals.authorizer import Authorizer
-from pufferblow.api.principals.principal import Principal
-from pufferblow.api.protocol import commands as schema
-from pufferblow.api.protocol.events import TYPING_STARTED, DomainEvent
+from pufferblow.core.errors import ApiError
+from pufferblow.federation.activitypub.activitypub_manager import ActivityPubManager
+from pufferblow.realtime.commands.dispatcher import ConnectionContext
+from pufferblow.realtime.commands.handlers import build_registry
+from pufferblow.realtime.protocol import commands as schema
+from pufferblow.realtime.protocol.events import TYPING_STARTED, DomainEvent
+from pufferblow.realtime.publisher import InProcessPublisher
+from pufferblow.services.principals.authorizer import Authorizer
+from pufferblow.services.principals.principal import Principal
 
 
 class FakeChannels:

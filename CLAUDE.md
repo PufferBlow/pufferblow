@@ -115,7 +115,7 @@ manager shares. FastAPI's `lifespan` hook in `pufferblow/api/api.py` calls
    serving (`pufferblow serve`), so running CLI commands like `setup` or
    `version` doesn't spin up the scheduler.
 
-`pufferblow/server/app.py` is the ASGI export (`pufferblow.api.api:api`) that
+`pufferblow/asgi.py` is the ASGI export (it re-exports `pufferblow.api.api:api`) that
 process runners (uvicorn/gunicorn) point at; it re-applies logger config on
 import to handle uvicorn's `--reload` subprocess not inheriting the parent's
 loguru sinks.
@@ -123,7 +123,7 @@ loguru sinks.
 When extending the server: implement logic in a manager class first, expose
 it via a route module under `pufferblow/api/routes/` (wired in
 `routes/register.py`), put auth checks in `dependencies.py` rather than the
-route body, and add new tables under `pufferblow/api/database/tables/`.
+route body, and add new tables under `pufferblow/database/tables/`.
 
 ### Request pipeline / middleware order
 
@@ -175,22 +175,26 @@ this point — trust `pufferblow/cli/cli.py`'s own docstring over them.
 
 ```
 pufferblow/
-  api/
-    routes/        # modular HTTP routers, mounted via routes/register.py
-    activitypub/    # federation + DM bridge
-    auth/           # JWT + decentralized-node auth
-    database/       # SQLAlchemy models + handler + tables/
-    storage/        # local/S3 backend + AES-GCM SSE
-    websocket/      # real-time WS distribution
-    voice/          # SFU control plane + session manager
-  core/
-    bootstrap.py    # APIInitializer + manager wiring (see Architecture above)
-  server/
-    app.py          # ASGI export
-  cli/
-    cli.py          # argparse-based CLI entrypoint
-    commands/       # one module per leaf command, imported lazily
-  tests/            # numbered pytest files, see Tests above
+  asgi.py          # ASGI export for uvicorn (`pufferblow.asgi:api`)
+  api/             # the HTTP interface only
+    api.py          # the FastAPI app and middleware order
+    routes/         # HTTP and WebSocket routes, mounted via routes/register.py
+    middleware/     # security, rate limiting, header auth, request cache
+    dependencies.py schemas.py
+  services/        # what the instance does, one package per area
+                   #   users, auth, channels, messages, instance, friends, notifications,
+                   #   pings, bots, stickers, roles, principals, identity, appearance,
+                   #   health, background_tasks
+  realtime/        # WebSocket delivery, event bus, command protocol
+  federation/      # peer policy, identity assertions, nodeinfo; activitypub/
+  voice/           # SFU control plane + session manager
+  storage/         # local/S3 backends + AES-GCM SSE
+  database/        # engine + handler; tables/, mixins/, schema/ (boot-time upgrades),
+                   # migrations/ (Alembic)
+  core/            # shared plumbing: bootstrap.py (manager wiring), config/, logger/,
+                   # cache/, errors/, security/, utils/
+  cli/             # argparse CLI; one module per command in commands/
+  tests/           # grouped by area, see Tests above
 ```
 
 ## Other docs worth knowing about

@@ -10,13 +10,13 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
-from pufferblow.api.activitypub.activitypub_manager import ActivityPubManager
-from pufferblow.api.activitypub.http_signatures import (
+from pufferblow.federation import nodeinfo
+from pufferblow.federation.activitypub.activitypub_manager import ActivityPubManager
+from pufferblow.federation.activitypub.http_signatures import (
     SignatureVerificationError,
     sign_request,
     verify_request,
 )
-from pufferblow.api.federation import nodeinfo
 
 PUBLIC = "93.184.216.34"
 

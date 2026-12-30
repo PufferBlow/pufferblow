@@ -10,16 +10,16 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.activitypub.activitypub_manager import ActivityPubManager
-from pufferblow.api.database.tables.declarative_base import Base
-from pufferblow.api.errors import ApiError
-from pufferblow.api.federation.identity_assertion import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.config.config_model import instance_id_of
+from pufferblow.core.errors import ApiError
+from pufferblow.database.tables.declarative_base import Base
+from pufferblow.federation.activitypub.activitypub_manager import ActivityPubManager
+from pufferblow.federation.identity_assertion import (
     AssertionInvalid,
     sign_assertion,
     verify_assertion,
 )
-from pufferblow.api.models.config_model import instance_id_of
-from pufferblow.core.bootstrap import api_initializer
 
 HOME = "home.example:7001"
 
@@ -27,7 +27,7 @@ HOME = "home.example:7001"
 @pytest.fixture(autouse=True)
 def _activitypub_tables(client):
     """The SQLite test database has no ActivityPub tables; joining from another server stores the person's actor."""
-    import pufferblow.api.database.tables.activitypub  # noqa: F401
+    import pufferblow.database.tables.activitypub  # noqa: F401
 
     Base.metadata.create_all(
         api_initializer.database_handler.database_engine,
@@ -152,7 +152,7 @@ def test_a_wrong_expired_or_revoked_code_all_look_the_same(client: TestClient):
 
     from sqlalchemy import update
 
-    from pufferblow.api.database.tables.server_access import ServerInvites
+    from pufferblow.database.tables.server_access import ServerInvites
 
     with api_initializer.database_handler.database_session() as session:
         session.execute(
@@ -589,11 +589,11 @@ def test_someone_who_left_cannot_get_a_new_session_or_a_realtime_connection(
         == "auth.membership_denied"
     )
     # The realtime path asks the same question as the routes.
-    from pufferblow.api.errors import ApiError
+    from pufferblow.core.errors import ApiError
 
     with pytest.raises(ApiError):
         api_initializer.authorizer  # noqa: B018  (the resolver below is what the socket uses)
-        from pufferblow.api.principals.resolver import UserPrincipalResolver
+        from pufferblow.services.principals.resolver import UserPrincipalResolver
 
         UserPrincipalResolver(
             api_initializer.user_manager, api_initializer.auth_token_manager
@@ -727,7 +727,7 @@ def _resolver(address: str):
 
 @pytest.mark.asyncio
 async def test_a_stranger_cannot_point_the_fetch_at_a_private_address():
-    from pufferblow.api.federation.nodeinfo import UnsafeHost, fetch_public_json
+    from pufferblow.federation.nodeinfo import UnsafeHost, fetch_public_json
 
     for address in ("127.0.0.1", "10.1.2.3", "169.254.169.254", "::1"):
         with pytest.raises(UnsafeHost):
@@ -756,7 +756,7 @@ async def test_the_fetch_goes_to_the_address_it_checked_and_does_not_follow_redi
 ):
     import httpx
 
-    from pufferblow.api.federation import nodeinfo
+    from pufferblow.federation import nodeinfo
 
     seen = []
 
@@ -812,7 +812,7 @@ def test_someone_who_left_is_refused_by_the_older_checks_too(
 def test_the_admin_role_is_retired_and_its_holders_become_moderators():
     import sqlalchemy as sa
 
-    from pufferblow.api.database import retire_admin
+    from pufferblow.database.schema import retire_admin
 
     engine = sa.create_engine("sqlite://")
     with engine.begin() as conn:
@@ -854,7 +854,7 @@ def test_the_admin_role_is_retired_and_its_holders_become_moderators():
 def test_a_custom_role_with_the_retired_id_is_left_alone():
     import sqlalchemy as sa
 
-    from pufferblow.api.database import retire_admin
+    from pufferblow.database.schema import retire_admin
 
     engine = sa.create_engine("sqlite://")
     with engine.begin() as conn:

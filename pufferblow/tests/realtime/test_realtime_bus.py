@@ -8,15 +8,15 @@ from datetime import UTC
 
 import pytest
 
-from pufferblow.api.database import bus_setup
-from pufferblow.api.events.pg_bus import (
+from pufferblow.database.schema import bus_setup
+from pufferblow.realtime.pg_bus import (
     BUS_CHANNEL,
     CACHE_CHANNEL,
     MAX_INLINE_BYTES,
     PostgresPublisher,
     invalidate_from_notification,
 )
-from pufferblow.api.protocol.events import DomainEvent
+from pufferblow.realtime.protocol.events import DomainEvent
 
 
 class FakeDatabase:
@@ -267,7 +267,7 @@ async def test_workers_built_before_the_fork_each_get_their_own_origin_when_they
 ):
     """The server builds the publisher once and then forks its workers: an id made at construction would be shared,
     and every worker would take the others' notifications for its own and drop them."""
-    import pufferblow.api.events.pg_bus as bus
+    import pufferblow.realtime.pg_bus as bus
 
     class NoListener:
         def __init__(self, *a, **k):
@@ -347,7 +347,7 @@ async def test_every_worker_closes_the_sockets_of_someone_who_was_removed(
     monkeypatch, status, closed
 ):
     """The route that removes someone closes the sockets of its own worker only; the others hear it from the database."""
-    import pufferblow.api.cache.memcache as memcache
+    import pufferblow.core.cache.memcache as memcache
 
     class NoCache:
         def delete(self, key):
@@ -365,8 +365,8 @@ def test_a_parked_frame_is_sealed_in_the_database_and_cleared_when_old(client):
 
     from sqlalchemy import select, update
 
-    from pufferblow.api.database.tables.realtime_bus import RealtimeSpool
     from pufferblow.core.bootstrap import api_initializer
+    from pufferblow.database.tables.realtime_bus import RealtimeSpool
 
     database = api_initializer.database_handler
     secret_text = "this is a private message nobody should read in a table"

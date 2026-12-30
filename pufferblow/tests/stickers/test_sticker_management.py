@@ -30,7 +30,7 @@ def _png(colour: str = "purple") -> bytes:
 
 
 def _setup(tmp_path: Path) -> None:
-    from pufferblow.api.database.tables.sticker_catalog import ServerStickers
+    from pufferblow.database.tables.sticker_catalog import ServerStickers
 
     api_initializer.config.STORAGE_PATH = str(tmp_path)
     api_initializer.storage_manager.STORAGE_PATH = str(tmp_path)

@@ -9,8 +9,12 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.messages.search_filters import SearchFilters, build_filters, matches
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.messages.search_filters import (
+    SearchFilters,
+    build_filters,
+    matches,
+)
 
 
 def _png() -> bytes:
@@ -230,8 +234,8 @@ def test_channel_search_needs_a_text_or_a_filter_and_checks_values(client: TestC
 
 @pytest.fixture
 def _activitypub_tables(client):
-    import pufferblow.api.database.tables.activitypub  # noqa: F401
-    from pufferblow.api.database.tables.declarative_base import Base
+    import pufferblow.database.tables.activitypub  # noqa: F401
+    from pufferblow.database.tables.declarative_base import Base
 
     Base.metadata.create_all(
         api_initializer.database_handler.database_engine,

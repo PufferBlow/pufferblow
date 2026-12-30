@@ -17,18 +17,11 @@ from fastapi import APIRouter, exceptions
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
-from pufferblow.api.database.channel_org_mixin import (
-    MAX_PINS_PER_CHANNEL,
-    CategoryNameTaken,
-)
-from pufferblow.api.database.tables.activity_audit import ActivityAudit
 from pufferblow.api.dependencies import (
     check_channel_access,
     get_current_user,
     require_privilege,
 )
-from pufferblow.api.logger.msgs import info
-from pufferblow.api.protocol.events import CHANNEL_CREATED, CHANNEL_UPDATED, DomainEvent
 from pufferblow.api.schemas import (
     AuthTokenQuery,
     CategoryOrderRequest,
@@ -36,8 +29,19 @@ from pufferblow.api.schemas import (
     CreateChannelRequest,
     UpdateChannelRequest,
 )
-from pufferblow.api.utils.db_retry import read_with_retry
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.logger.msgs import info
+from pufferblow.database.db_retry import read_with_retry
+from pufferblow.database.mixins.channel_org_mixin import (
+    MAX_PINS_PER_CHANNEL,
+    CategoryNameTaken,
+)
+from pufferblow.database.tables.activity_audit import ActivityAudit
+from pufferblow.realtime.protocol.events import (
+    CHANNEL_CREATED,
+    CHANNEL_UPDATED,
+    DomainEvent,
+)
 
 # Create router for channel-related endpoints
 router = APIRouter(prefix="/api/v1/channels")

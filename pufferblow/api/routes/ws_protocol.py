@@ -17,17 +17,17 @@ from datetime import UTC, datetime
 from fastapi import WebSocket, WebSocketDisconnect, exceptions
 from loguru import logger
 
-from pufferblow.api.commands.dispatcher import ConnectionContext
-from pufferblow.api.commands.metrics import metrics
-from pufferblow.api.errors import ApiError
-from pufferblow.api.protocol.envelopes import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError
+from pufferblow.realtime.commands.dispatcher import ConnectionContext
+from pufferblow.realtime.commands.metrics import metrics
+from pufferblow.realtime.protocol.envelopes import (
     MAX_FRAME_BYTES,
     SUPPORTED_VERSIONS,
     ProtocolErrorCode,
     build_error,
     build_hello,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 #: A user may hold this many simultaneous sockets (several tabs and devices are fine).
 MAX_CONNECTIONS_PER_USER = 10

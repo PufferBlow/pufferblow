@@ -10,7 +10,7 @@ import pytest
 from botocore.stub import Stubber
 from fastapi import HTTPException
 
-from pufferblow.api.storage.s3_storage import S3StorageBackend
+from pufferblow.storage.s3_storage import S3StorageBackend
 
 BUCKET = "pb-test"
 _real_client = boto3.client

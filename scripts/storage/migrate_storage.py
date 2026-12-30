@@ -17,8 +17,8 @@ from pathlib import Path
 # Add the project root to Python path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from pufferblow.api.storage.migrator import StorageMigrator
 from pufferblow.core.bootstrap import APIInitializer
+from pufferblow.storage.migrator import StorageMigrator
 
 
 async def main() -> None:

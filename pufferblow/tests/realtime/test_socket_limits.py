@@ -13,7 +13,7 @@ import pytest
 from fastapi import exceptions
 
 import pufferblow.api.routes.ws_protocol as ws
-from pufferblow.api.websocket.websocket_manager import WebSocketsManager
+from pufferblow.realtime.websocket_manager import WebSocketsManager
 
 
 def _socket(ip: str = "203.0.113.7", forwarded: str | None = None):

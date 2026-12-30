@@ -31,8 +31,8 @@ from fastapi import APIRouter, Body, exceptions
 from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.dependencies import get_current_user
-from pufferblow.api.friends.friends_manager import FriendsError
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.friends.friends_manager import FriendsError
 
 router = APIRouter(prefix="/api/v1/friends")
 

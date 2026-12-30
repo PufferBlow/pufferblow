@@ -35,8 +35,8 @@ import sys
 
 
 def main() -> int:
-    from pufferblow.api.config.config_handler import ConfigHandler
     from pufferblow.core.bootstrap import api_initializer
+    from pufferblow.core.config.config_handler import ConfigHandler
 
     database_uri = ConfigHandler().resolve_database_uri()
     if not database_uri:

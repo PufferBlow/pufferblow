@@ -12,8 +12,8 @@ from types import SimpleNamespace
 import pytest
 
 import pufferblow.api.routes.users as routes
-from pufferblow.api.errors import ApiError, ErrorCode
 from pufferblow.api.schemas import EditProfileRequest, SigninQuery
+from pufferblow.core.errors import ApiError, ErrorCode
 
 
 class Users:

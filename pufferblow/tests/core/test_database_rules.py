@@ -7,8 +7,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import DBAPIError
 
-from pufferblow.api.database import db_rules
-from pufferblow.api.errors.handlers import register_error_handlers
+from pufferblow.core.errors.handlers import register_error_handlers
+from pufferblow.database.schema import db_rules
 
 
 def app_that_fails_with(original: Exception) -> TestClient:

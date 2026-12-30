@@ -8,7 +8,6 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, exceptions
 
-from pufferblow.api.database.tables.activity_audit import ActivityAudit
 from pufferblow.api.dependencies import (
     check_channel_access,
     get_current_user,
@@ -23,6 +22,7 @@ from pufferblow.api.schemas import (
     UserTimeoutRequest,
 )
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.database.tables.activity_audit import ActivityAudit
 
 router = APIRouter(prefix="/api/v1/moderation")
 

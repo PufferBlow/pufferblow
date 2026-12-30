@@ -29,13 +29,13 @@ def _ui_error(message: str) -> None:
 
 def _load_manager():
     """Bring up the runtime far enough to access background_tasks_manager."""
-    from pufferblow.api.config.config_handler import ConfigHandler
     from pufferblow.cli.common import (
         configure_cli_logging,
         ensure_database_exists,
         load_config_or_exit,
         load_runtime,
     )
+    from pufferblow.core.config.config_handler import ConfigHandler
 
     configure_cli_logging()
     load_config_or_exit()

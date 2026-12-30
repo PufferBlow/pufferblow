@@ -1,6 +1,6 @@
 """The server's look and welcome message: what the owner may choose, how it is stored and what clients get.
 
-The rules live in ``pufferblow.api.utils.server_look``; the first half tests them directly and the second
+The rules live in ``pufferblow.services.appearance.server_look``; the first half tests them directly and the second
 half goes through the application, as the owner and as someone who is not.
 """
 
@@ -13,14 +13,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.utils.server_look import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.appearance.server_look import (
     DEFAULT_SERVER_LOOK,
     ICON_STYLES,
     ServerLookError,
     effective_server_look,
     merge_server_look,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 # ── the rules ─────────────────────────────────────────────────────
 
@@ -130,7 +130,7 @@ def test_the_migration_adds_the_column_to_an_older_server_table():
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
-    path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0007_server_look.py"
+    path = Path(__file__).resolve().parents[2] / "database" / "migrations" / "versions" / "0007_server_look.py"
     spec = importlib.util.spec_from_file_location("rev0007", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

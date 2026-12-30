@@ -158,7 +158,7 @@ def test_migrate_imports_the_migrator_from_the_package(monkeypatch):
                 "migrated_size": 0,
             }
 
-    monkeypatch.setattr("pufferblow.api.storage.migrator.StorageMigrator", FakeMigrator)
+    monkeypatch.setattr("pufferblow.storage.migrator.StorageMigrator", FakeMigrator)
     monkeypatch.setattr(
         storage_cmd,
         "_load_runtime_config_or_exit",

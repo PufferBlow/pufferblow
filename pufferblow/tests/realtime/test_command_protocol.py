@@ -16,18 +16,19 @@ import pytest
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
-from pufferblow.api.commands.dispatcher import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.core.utils.extract_user_id import extract_user_id
+from pufferblow.realtime.commands.dispatcher import (
     CommandDispatcher,
     CommandSpec,
     ConnectionContext,
     HandlerOutput,
 )
-from pufferblow.api.commands.metrics import metrics
-from pufferblow.api.commands.ratelimit import MemcacheRateLimiter, RateLimiter
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.principals.principal import Principal
-from pufferblow.api.protocol import commands as schema
-from pufferblow.api.protocol.envelopes import (
+from pufferblow.realtime.commands.metrics import metrics
+from pufferblow.realtime.commands.ratelimit import MemcacheRateLimiter, RateLimiter
+from pufferblow.realtime.protocol import commands as schema
+from pufferblow.realtime.protocol.envelopes import (
     AckEnvelope,
     CommandEnvelope,
     ErrorEnvelope,
@@ -39,9 +40,8 @@ from pufferblow.api.protocol.envelopes import (
     build_event,
     protocol_json_schema,
 )
-from pufferblow.api.protocol.errors import INTERNAL_MESSAGE
-from pufferblow.api.utils.extract_user_id import extract_user_id
-from pufferblow.core.bootstrap import api_initializer
+from pufferblow.realtime.protocol.errors import INTERNAL_MESSAGE
+from pufferblow.services.principals.principal import Principal
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = PROJECT_ROOT / "docs" / "protocol" / "v1" / "fixtures"
@@ -289,7 +289,7 @@ class UnreachableMemcache:
 def test_memcache_rate_limiter_allows_a_burst_then_denies_with_a_positive_retry(
     monkeypatch,
 ):
-    import pufferblow.api.cache.memcache as memcache_module
+    import pufferblow.core.cache.memcache as memcache_module
 
     fake = FakeMemcache()
     monkeypatch.setattr(memcache_module, "get_cache", lambda config: fake)
@@ -306,7 +306,7 @@ def test_memcache_rate_limiter_allows_a_burst_then_denies_with_a_positive_retry(
 
 
 def test_memcache_rate_limiter_fails_open_when_memcache_is_unreachable(monkeypatch):
-    import pufferblow.api.cache.memcache as memcache_module
+    import pufferblow.core.cache.memcache as memcache_module
 
     monkeypatch.setattr(
         memcache_module, "get_cache", lambda config: UnreachableMemcache()
@@ -1098,7 +1098,7 @@ async def test_private_channel_events_are_rechecked_at_delivery(client: TestClie
     outsider.subscriptions.add(private)  # a stale or forged subscription
     sock = _attach(outsider)
 
-    from pufferblow.api.protocol.events import MESSAGE_CREATED, DomainEvent
+    from pufferblow.realtime.protocol.events import MESSAGE_CREATED, DomainEvent
 
     await api_initializer.event_publisher.publish_all(
         [DomainEvent(MESSAGE_CREATED, {"id": "m"}, channel_id=private)]

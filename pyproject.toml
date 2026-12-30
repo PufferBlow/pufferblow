@@ -21,7 +21,7 @@ fastapi = ">=0.115.12,<1"
 # `textual` removed — the textual_setup wizard was never wired up.
 # `sqlalchemy-utils` removed — the only used helper, `database_exists`,
 # is now implemented inline against the SQLAlchemy engine in
-# `pufferblow/api/database/database.py`.
+# `pufferblow/database/database.py`.
 # `tomli` removed — replaced by stdlib `tomllib`.
 rich = ">=14.2,<16.0"
 pycryptodome = ">=3.23,<5.0"
@@ -41,7 +41,7 @@ python-multipart = ">=0.0.30,<0.1"
 psutil = "^7.1.0"
 boto3 = "^1.34.0"
 gunicorn = ">=23,<28"
-# Runs automatically at boot (see `pufferblow/api/database/migrations.py`) —
+# Runs automatically at boot (see `pufferblow/database/schema/upgrade.py`) —
 # nobody runs `alembic upgrade head` by hand. New schema changes going
 # forward are added as revisions under `migrations/versions/`; the
 # hand-rolled `_apply_*_migration` methods in `database_handler.py` stay
@@ -152,7 +152,7 @@ ignore = [
 "__init__.py" = ["F401"]
 "pufferblow/tests/**/*" = ["B011", "B017", "E731", "E402"] # assert False, blind raises, lambdas and late imports in tests
 # These modules import in a deliberate order (to avoid import cycles), so later imports are not at the top.
-"pufferblow/api/activitypub/activitypub_manager.py" = ["E402"]
+"pufferblow/federation/activitypub/activitypub_manager.py" = ["E402"]
 "pufferblow/api/routes/messages.py" = ["E402"]
 "pufferblow/api/routes/users.py" = ["E402"]
 

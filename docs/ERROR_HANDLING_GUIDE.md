@@ -306,7 +306,7 @@ When adding a new failure mode that clients should distinguish:
    feature namespace (`stickers`, `friends`, `channels`,
    `auth`, ...) or a new one if you're adding a feature.
 2. Add the constant to `ErrorCode` in
-   `pufferblow/api/errors/codes.py`.
+   `pufferblow/core/errors/codes.py`.
 3. Add an `ErrorSpec(...)` entry to `ERROR_REGISTRY`:
    - `status` — HTTP status the envelope ships with.
    - `user_message` — default human-facing copy.
@@ -317,7 +317,7 @@ When adding a new failure mode that clients should distinguish:
 5. Migrate the raise site:
 
    ```python
-   from pufferblow.api.errors import ApiError, ErrorCode
+   from pufferblow.core.errors import ApiError, ErrorCode
    raise ApiError(
        ErrorCode.YOUR_NEW_CODE,
        message=f"Specific reason for logs: {context}",

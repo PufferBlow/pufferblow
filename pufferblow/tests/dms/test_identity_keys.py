@@ -9,12 +9,12 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
-from pufferblow.api.identity.keys import (
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.identity.keys import (
     InvalidIdentityKey,
     key_id_of,
     validate_public_key,
 )
-from pufferblow.core.bootstrap import api_initializer
 
 URL = "/api/v1/identity-keys"
 

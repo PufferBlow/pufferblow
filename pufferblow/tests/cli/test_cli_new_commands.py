@@ -75,7 +75,7 @@ def _stub_runtime(monkeypatch, *, with_manager: bool = False):
         lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(
-        "pufferblow.api.config.config_handler.ConfigHandler.resolve_database_uri",
+        "pufferblow.core.config.config_handler.ConfigHandler.resolve_database_uri",
         lambda self: "sqlite:///tmp/test.db",
     )
 
