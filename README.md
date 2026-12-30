@@ -1,18 +1,10 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/PufferBlow/client/main/public/pufferblow-logo.svg" width="120" alt="Pufferblow logo" />
+<img src="pufferblow/assets/default-art/avatars/pb-avatar-default-graphite.svg" width="120" alt="Pufferblow logo" />
 
 # Pufferblow
 
 **A self-hosted, open-source community platform built for privacy and control.**
-
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Lint](https://img.shields.io/github/actions/workflow/status/PufferBlow/pufferblow/lint.yaml?branch=main&style=flat-square&label=lint)](https://github.com/PufferBlow/pufferblow/actions/workflows/lint.yaml)
-[![GitHub Stars](https://img.shields.io/github/stars/PufferBlow/pufferblow?style=flat-square&color=yellow)](https://github.com/PufferBlow/pufferblow/stargazers)
-[![GitHub Issues](https://img.shields.io/github/issues/PufferBlow/pufferblow?style=flat-square)](https://github.com/PufferBlow/pufferblow/issues)
-[![Version](https://img.shields.io/badge/version-0.0.1--beta-orange?style=flat-square)](https://github.com/PufferBlow/pufferblow/releases)
 
 > **Note:** The project is currently in beta. Breaking changes may occur before v1.0. Read [What v1.0 Does and Doesn't Do](docs/operator/release-notes-v1.0.md) before deploying — it spells out which features are real today (search, voice, federation) and which (E2EE, simulcast, group DMs, persistent federation retries) are explicitly deferred.
 
@@ -283,32 +275,6 @@ Contributions are welcome. Please open an issue before starting work on a non-tr
 2. Create a branch: `git checkout -b feature/your-feature`
 3. Commit your changes: `git commit -m "feat: describe the change"`
 4. Open a pull request against `main`
-
----
-
-## Contributors
-
-<!-- ALL-CONTRIBUTORS-BADGE:START -->
-[![All Contributors](https://img.shields.io/badge/all_contributors-1-orange.svg?style=flat-square)](#contributors-)
-<!-- ALL-CONTRIBUTORS-BADGE:END -->
-
-<!-- ALL-CONTRIBUTORS-LIST:START -->
-<table>
-  <tbody>
-    <tr>
-      <td align="center" valign="top" width="14.28%">
-        <a href="http://ramsy0dev.github.io">
-          <img src="https://avatars.githubusercontent.com/u/86024158?v=4" width="80px;" alt="ramsy0dev" /><br />
-          <sub><b>ramsy0dev</b></sub>
-        </a><br />
-        <a href="https://github.com/PufferBlow/pufferblow/commits?author=ramsy0dev" title="Code">💻</a>
-        <a href="#maintenance-ramsy0dev" title="Maintenance">🚧</a>
-        <a href="https://github.com/PufferBlow/pufferblow/commits?author=ramsy0dev" title="Documentation">📖</a>
-      </td>
-    </tr>
-  </tbody>
-</table>
-<!-- ALL-CONTRIBUTORS-LIST:END -->
 
 ---
 
