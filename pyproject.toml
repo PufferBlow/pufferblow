@@ -34,7 +34,10 @@ pymemcache = "^4.0.0"
 cryptography = ">=50.0.0,<52"
 bcrypt = "^5.0.0"
 watchdog = ">=6,<8"
-python-magic = "^0.4.27"
+# File type detection. On Windows the second package brings the libmagic library with it. Both provide the
+# ``magic`` module, so exactly one may be installed.
+python-magic = { version = "^0.4.27", markers = "sys_platform != 'win32' or platform_machine != 'AMD64'" }
+python-magic-bin = { version = "^0.4.14", markers = "sys_platform == 'win32' and platform_machine == 'AMD64'" }
 pillow = ">=12.3.0,<14"
 python-multipart = ">=0.0.30,<0.1"
 psutil = "^7.1.0"
