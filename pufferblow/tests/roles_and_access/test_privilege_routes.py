@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -283,6 +285,8 @@ def test_storage_privileges_gate_list_file_info_delete_and_cleanup(
 
     orphan_file = tmp_path / "files" / "orphan.txt"
     orphan_file.write_text("orphaned file", encoding="utf-8")
+    two_days_ago = time.time() - 48 * 3600
+    os.utime(orphan_file, (two_days_ago, two_days_ago))
 
     allowed_cleanup = client.post(
         "/api/v1/storage/cleanup-orphaned",

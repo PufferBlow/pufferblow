@@ -5,6 +5,12 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
+#: A file younger than this is never swept as orphaned: it may be an upload still being recorded.
+ORPHAN_GRACE_SECONDS = 24 * 3600
+
+#: Folders whose files are derived from a registered file, so they have no database row of their own.
+DERIVED_DIRECTORIES = ("lqip",)
+
 
 def is_sha256_hash(value: str) -> bool:
     """Return whether a string looks like a SHA-256 hash."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,8 @@ from pufferblow.api.schemas import (
     StorageFilesRequest,
 )
 from pufferblow.api.storage.path_utils import (
+    DERIVED_DIRECTORIES,
+    ORPHAN_GRACE_SECONDS,
     is_sha256_hash,
     normalize_storage_relative_path,
 )
@@ -113,28 +116,27 @@ def _canonical_file_identity(file_url: str) -> str:
 
 
 async def _is_file_protected(file_url: str) -> bool:
-    """Check if a file is currently in use as an avatar or banner."""
-    try:
-        target = _canonical_file_identity(file_url)
-        if not target:
-            return False
+    """Check if a file is currently in use as an avatar or banner.
 
-        server_data = api_initializer.database_handler.get_server()
-        server_urls = [server_data.avatar_url, server_data.banner_url]
-        if any(_canonical_file_identity(url or "") == target for url in server_urls):
-            return True
-
-        users = api_initializer.database_handler.get_all_users()
-        for user in users:
-            if _canonical_file_identity(user.avatar_url or "") == target:
-                return True
-            if _canonical_file_identity(user.banner_url or "") == target:
-                return True
-
+    Database errors propagate: callers delete on ``False``, so a failed lookup must not look like one.
+    """
+    target = _canonical_file_identity(file_url)
+    if not target:
         return False
-    except Exception as exc:
-        logger.warning(f"Failed to check protected file state: {exc}")
-        return False
+
+    server_data = api_initializer.database_handler.get_server()
+    server_urls = [server_data.avatar_url, server_data.banner_url]
+    if any(_canonical_file_identity(url or "") == target for url in server_urls):
+        return True
+
+    with api_initializer.database_handler.database_session() as session:
+        user_urls = session.execute(select(Users.avatar_url, Users.banner_url)).all()
+
+    return any(
+        _canonical_file_identity(url or "") == target
+        for urls in user_urls
+        for url in urls
+    )
 
 
 def _resolve_upload_category(directory: str) -> str | None:
@@ -154,8 +156,8 @@ def _target_directories(directory: str, existing_dirs: list[str]) -> list[str]:
     return [directory]
 
 
-def _load_referenced_paths() -> set[str]:
-    """Load all referenced relative file paths from database."""
+def _load_referenced_paths() -> set[str] | None:
+    """Load all referenced relative file paths, or None when the database cannot be read."""
     try:
         with api_initializer.database_handler.database_session() as session:
             rows = session.execute(
@@ -164,8 +166,20 @@ def _load_referenced_paths() -> set[str]:
                 .distinct()
             ).all()
         return {str(row[0]).replace("\\", "/") for row in rows if row[0]}
-    except Exception:
-        return set()
+    except Exception as exc:
+        logger.warning(f"Failed to load referenced file paths: {exc}")
+        return None
+
+
+def _find_file_object(relative_path: str) -> tuple[str, str | None] | None:
+    """Return ``(file_hash, lqip_path)`` for the registered file at a path, if there is one."""
+    with api_initializer.database_handler.database_session() as session:
+        row = session.execute(
+            select(FileObjects.file_hash, FileObjects.lqip_path).where(
+                FileObjects.file_path == relative_path
+            )
+        ).first()
+    return (row[0], row[1]) if row else None
 
 
 def _remove_file_metadata(file_hash: str) -> None:
@@ -643,7 +657,12 @@ async def delete_storage_file_route(request: StorageDeleteFileRequest) -> dict:
 async def cleanup_orphaned_storage_files_route(
     request: CleanupOrphanedRequest,
 ) -> dict:
-    """Remove unreferenced files from storage. Server Owner only."""
+    """Remove unreferenced files from storage. Server Owner only.
+
+    Files newer than ``ORPHAN_GRACE_SECONDS`` and derived previews (``lqip``) are left alone; a
+    preview is removed together with the file it was made from. Nothing is deleted when the
+    database cannot be read.
+    """
     await run_in_threadpool(require_privilege, request.auth_token, "manage_storage")
 
     storage_root = _get_storage_root()
@@ -660,41 +679,46 @@ async def cleanup_orphaned_storage_files_route(
     )
     requested = request.subdirectory or "all"
     target_dirs = [
-        d for d in _target_directories(requested, existing_dirs) if d in existing_dirs
+        d
+        for d in _target_directories(requested, existing_dirs)
+        if d in existing_dirs and d not in DERIVED_DIRECTORIES
     ]
 
     referenced_paths = _load_referenced_paths()
+    if referenced_paths is None:
+        raise exceptions.HTTPException(
+            status_code=503,
+            detail="Cannot read the file index, so nothing was deleted.",
+        )
+
+    cutoff = time.time() - ORPHAN_GRACE_SECONDS
     deleted_count = 0
 
     for directory in target_dirs:
         sub_dir = storage_root / directory
         for file_path in sub_dir.glob("*"):
-            if not file_path.is_file():
+            if not file_path.is_file() or file_path.stat().st_mtime > cutoff:
                 continue
 
             relative_path = str(file_path.relative_to(storage_root)).replace("\\", "/")
             if relative_path in referenced_paths:
                 continue
 
-            # Build a hash URL for the protection check
-            try:
-                with api_initializer.database_handler.database_session() as session:
-                    result = session.execute(
-                        select(FileObjects.file_hash).where(
-                            FileObjects.file_path == relative_path
-                        )
-                    ).scalar_one_or_none()
-                    file_hash_for_check = result
-            except Exception:
-                file_hash_for_check = None
+            file_object = _find_file_object(relative_path)
+            if file_object and await _is_file_protected(
+                _build_public_storage_url(file_object[0])
+            ):
+                continue
 
-            if file_hash_for_check:
-                public_url = _build_public_storage_url(file_hash_for_check)
-                if await _is_file_protected(public_url):
-                    continue
+            if not await api_initializer.storage_manager.delete_file(relative_path):
+                continue
+            deleted_count += 1
 
-            if await api_initializer.storage_manager.delete_file(relative_path):
-                deleted_count += 1
+            if file_object:
+                file_hash, lqip_path = file_object
+                if lqip_path:
+                    await api_initializer.storage_manager.delete_file(lqip_path)
+                _remove_file_metadata(file_hash)
 
     return {
         "status_code": 200,

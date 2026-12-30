@@ -21,6 +21,10 @@ except ImportError:
     StorageManager = None
 from pufferblow.api.database.tables.file_objects import FileObjects
 from pufferblow.api.models.config_model import Config
+from pufferblow.api.storage.path_utils import (
+    DERIVED_DIRECTORIES,
+    ORPHAN_GRACE_SECONDS,
+)
 
 
 class BackgroundTasksManager(
@@ -73,10 +77,10 @@ class BackgroundTasksManager(
             logger.warning(f"Idempotency purge failed: {exc}")
 
     #: A file younger than this is never removed: an upload writes the file before its database row.
-    ORPHAN_GRACE_SECONDS = 24 * 3600
+    ORPHAN_GRACE_SECONDS = ORPHAN_GRACE_SECONDS
 
     #: Folders whose files are derived from a registered file, not registered themselves.
-    DERIVED_DIRECTORIES = ("lqip",)
+    DERIVED_DIRECTORIES = DERIVED_DIRECTORIES
 
     async def cleanup_storage_orphaned_files(self):
         """Delete files on disk that no database row knows about.

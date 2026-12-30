@@ -1182,7 +1182,10 @@ the actual file is only removed when all references are dropped.
 ### `POST /api/v1/storage/cleanup-orphaned`
 
 Sweep files that have lost every reference. Requires
-`manage_storage`.
+`manage_storage`. Files less than 24 hours old, files in use as an
+avatar or banner, and `lqip` previews are kept; a preview is removed
+with its original. Answers 503, deleting nothing, if the file index
+cannot be read.
 
 ```json
 { "auth_token": "<token>", "subdirectory": "uploads" }
