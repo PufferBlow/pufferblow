@@ -2,13 +2,7 @@
 
 from __future__ import annotations
 
-# Avoid circular import — PingManager is resolved at runtime via TYPE_CHECKING
-from typing import TYPE_CHECKING
-
 from pufferblow.federation.peers import host_of
-
-if TYPE_CHECKING:
-    pass
 
 
 class AddressMixin:

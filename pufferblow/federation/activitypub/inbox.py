@@ -6,9 +6,6 @@ import datetime
 import json
 import uuid
 
-# Avoid circular import — PingManager is resolved at runtime via TYPE_CHECKING
-from typing import TYPE_CHECKING
-
 from loguru import logger
 
 from pufferblow.federation.activitypub.delivery import (
@@ -16,9 +13,6 @@ from pufferblow.federation.activitypub.delivery import (
     next_attempt,
 )
 from pufferblow.federation.peers import FederationRefused, host_of
-
-if TYPE_CHECKING:
-    pass
 
 
 class InboxMixin:

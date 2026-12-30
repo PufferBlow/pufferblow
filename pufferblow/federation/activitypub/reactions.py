@@ -5,13 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 
-# Avoid circular import — PingManager is resolved at runtime via TYPE_CHECKING
-from typing import TYPE_CHECKING
-
 from loguru import logger
-
-if TYPE_CHECKING:
-    pass
 
 
 class ReactionMixin:

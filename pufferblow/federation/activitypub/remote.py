@@ -6,9 +6,6 @@ import datetime
 import hashlib
 import secrets
 import uuid
-
-# Avoid circular import — PingManager is resolved at runtime via TYPE_CHECKING
-from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from fastapi.concurrency import run_in_threadpool
@@ -18,15 +15,12 @@ from pufferblow.federation.activitypub.http_signatures import (
     key_id_for_actor,
     sign_get,
 )
+from pufferblow.federation.activitypub.peer import ActivityPubPeer
 from pufferblow.federation.nodeinfo import (
     fetch_public_json,
     private_federation_allowed,
 )
 from pufferblow.federation.peers import host_of
-
-if TYPE_CHECKING:
-    pass
-from pufferblow.federation.activitypub.peer import ActivityPubPeer
 
 
 class RemoteActorMixin:

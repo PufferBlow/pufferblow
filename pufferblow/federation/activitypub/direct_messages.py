@@ -6,16 +6,11 @@ import datetime
 import json
 import uuid
 
-# Avoid circular import — PingManager is resolved at runtime via TYPE_CHECKING
-from typing import TYPE_CHECKING
-
 from loguru import logger
 
-from pufferblow.federation.peers import host_of
-
-if TYPE_CHECKING:
-    pass
 from pufferblow.federation.activitypub.peer import ActivityPubPeer
+from pufferblow.federation.activitypub.vocabulary import extended_context
+from pufferblow.federation.peers import host_of
 
 
 def _attachment_url(item) -> str | None:
@@ -201,10 +196,7 @@ class DirectMessageMixin:
                 )
         activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
         activity = {
-            "@context": [
-                self.ACTIVITYSTREAMS_CONTEXT,
-                {"pufferblow": f"{base_url}/ns#"},
-            ],
+            "@context": extended_context(),
             "id": activity_uri,
             "type": "Create",
             "actor": local_actor.actor_uri,

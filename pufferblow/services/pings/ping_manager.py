@@ -20,7 +20,7 @@ Two custom ActivityPub activity types are used:
     PingAck (receiver → sender inbox)
 
 Both are namespaced under the pufferblow extension context:
-    {"pufferblow": "<base_url>/ns#"}
+    {"pufferblow": "https://pufferblow.space/ns/v1#"}
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ import httpx
 from loguru import logger
 
 from pufferblow.database.tables.pings import DEFAULT_PING_TTL_SECONDS, Pings
+from pufferblow.federation.activitypub.vocabulary import extended_context
 from pufferblow.federation.nodeinfo import public_request
 from pufferblow.federation.peers import FederationRefused
 
@@ -49,7 +50,6 @@ class PingManager:
     Central manager for all ping operations — local, federated, and instance.
     """
 
-    ACTIVITYSTREAMS_CONTEXT = "https://www.w3.org/ns/activitystreams"
     # Maximum characters allowed in a ping message body
     MAX_MESSAGE_LENGTH = 200
     # HTTP timeout for instance pings (seconds)
@@ -262,10 +262,7 @@ class PingManager:
 
         # Build ActivityPub Ping activity
         activity = {
-            "@context": [
-                self.ACTIVITYSTREAMS_CONTEXT,
-                {"pufferblow": f"{base_url}/ns#"},
-            ],
+            "@context": extended_context(),
             "id": activity_uri,
             "type": "Ping",
             "actor": local_actor.actor_uri,
@@ -683,10 +680,7 @@ class PingManager:
         now = self._now()
         ack_activity_uri = f"{base_url}/ap/activities/pingack-{uuid.uuid4()}"
         ack_activity = {
-            "@context": [
-                self.ACTIVITYSTREAMS_CONTEXT,
-                {"pufferblow": f"{base_url}/ns#"},
-            ],
+            "@context": extended_context(),
             "id": ack_activity_uri,
             "type": "PingAck",
             "actor": local_actor.actor_uri,

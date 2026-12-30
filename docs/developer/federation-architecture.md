@@ -47,13 +47,6 @@ the server.
 
 **Activities.** `Follow`, `Accept`, `Reject`, `Undo`, `Create`, `Update`, `Delete`, `Like`, `Ping`, `PingAck`.
 
-### Known limits
-
-| Limit | Effect | Tracked in |
-|---|---|---|
-| One class of about 2,500 lines does transport, trust, handlers and DM features | hard to change one without reading all | #386 |
-| The `pufferblow:` namespace differs per server (`{base}/ns#`) | the same term has a different identifier on each server | #387 |
-
 ## Target
 
 ### Layers
@@ -96,11 +89,10 @@ conditional update, so two processes cannot take it at once, and a claim left by
 - **Inbound:** handled as it arrives, so a message is not delayed and a refusal reaches the sender. Only activities
   whose handling failed wait in the queue. Handlers make no outbound posts, so this stays quick.
 
-### Vocabulary (#387)
+### Vocabulary
 
-One namespace URL that is the same on every server, with each extension (`Ping`, `PingAck`, call records) documented.
-Standard ActivityStreams types are preferred wherever one fits. Incoming activities that use the old per-server
-namespace stay accepted for one release.
+One namespace, the same on every server. Standard ActivityStreams types are preferred wherever one fits. What is sent
+and accepted is listed in [protocol-vocabulary.md](protocol-vocabulary.md).
 
 ### Possible later: a server actor
 
@@ -120,8 +112,8 @@ let other software find a server and ask to join it, without replicating channel
 ## Order of work
 
 1. #385 queues (done).
-2. #386 split the manager, with no change in behaviour.
-3. #387 fixed namespace and vocabulary module.
+2. #386 split the manager (done).
+3. #387 fixed namespace and vocabulary (done).
 
 ## Open decisions
 
