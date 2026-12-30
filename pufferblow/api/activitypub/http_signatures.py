@@ -167,18 +167,17 @@ def verify_request(
     if not host_value:
         raise SignatureVerificationError("missing Host header")
 
-    signed_header_names = params["headers"].split()
-    line_values = {
-        "(request-target)": f"{method.lower()} {path}",
-        "host": host_value,
-        "date": date_value,
-        "digest": digest_value,
-    }
+    signed_header_names = params["headers"].lower().split()
+    unsigned = [name for name in SIGNED_HEADERS if name not in signed_header_names]
+    if unsigned:  # what is not signed can be changed on the way
+        raise SignatureVerificationError(f"signature does not cover {unsigned}")
+    # Peers may sign more than we require (Mastodon adds content-type).
+    line_values = {**lowered, "(request-target)": f"{method.lower()} {path}"}
     try:
         lines = [f"{name}: {line_values[name]}" for name in signed_header_names]
     except KeyError as exc:
         raise SignatureVerificationError(
-            f"signed an unknown pseudo-header {exc}"
+            f"signed a header that was not sent: {exc}"
         ) from exc
     signing_string = "\n".join(lines)
 

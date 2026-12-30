@@ -24,7 +24,12 @@ OUTBOUND_POST_MAX_ATTEMPTS = 3
 OUTBOUND_POST_BACKOFF_BASE_SECONDS = 1.0
 
 from pufferblow.api.database.database_handler import DatabaseHandler
-from pufferblow.api.federation.nodeinfo import fetch_peer_info
+from pufferblow.api.federation.nodeinfo import (
+    fetch_peer_info,
+    fetch_public_json,
+    private_federation_allowed,
+    public_request,
+)
 from pufferblow.api.federation.peers import FederationRefused, PeerPolicy, host_of
 from pufferblow.api.messages.messages_manager import MessagesManager
 from pufferblow.core.constants import VERSION
@@ -412,16 +417,20 @@ class ActivityPubManager:
             ],
         }
 
-    async def _http_get_json(self, url: str, timeout: float = 10.0) -> dict:
-        """Http get json."""
-        headers = {
-            "Accept": 'application/activity+json, application/ld+json; profile="https://www.w3.org/ns/activitystreams", application/json',
-            "User-Agent": _ACTIVITYPUB_USER_AGENT,
-        }
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-            response = await client.get(url, headers=headers)
-            response.raise_for_status()
-            return response.json()
+    async def _http_get_json(
+        self, url: str, timeout: float = 10.0, *, same_host_redirects: bool = True
+    ) -> dict:
+        """GET a remote ActivityPub document through the guarded client."""
+        document = await fetch_public_json(
+            url,
+            accept='application/activity+json, application/ld+json; profile="https://www.w3.org/ns/activitystreams", application/json',
+            timeout=timeout,
+            max_redirects=3,
+            same_host_redirects=same_host_redirects,
+        )
+        if not isinstance(document, dict):
+            raise ValueError("Remote document is not an object")
+        return document
 
     async def _http_post_json(
         self,
@@ -500,15 +509,15 @@ class ActivityPubManager:
 
         for attempt in range(1, OUTBOUND_POST_MAX_ATTEMPTS + 1):
             try:
-                async with httpx.AsyncClient(
-                    timeout=timeout, follow_redirects=True
-                ) as client:
-                    response = await client.post(url, headers=headers, content=body)
-                # 4xx: client/protocol error — don't retry.
-                if 400 <= response.status_code < 500:
-                    response.raise_for_status()
-                    return
-                response.raise_for_status()
+                # Public addresses only, no redirects, and the answer is not read.
+                await public_request(
+                    "POST",
+                    url,
+                    headers=headers,
+                    content=body,
+                    timeout=timeout,
+                    read=False,
+                )
                 return
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code if exc.response is not None else 0
@@ -556,15 +565,17 @@ class ActivityPubManager:
         """
         username, domain = self._parse_handle(handle)
         resource = quote(f"acct:{username}@{domain}", safe="")
-        candidates = [
-            f"https://{domain}/.well-known/webfinger?resource={resource}",
-            f"http://{domain}/.well-known/webfinger?resource={resource}",
-        ]
+        candidates = [f"https://{domain}/.well-known/webfinger?resource={resource}"]
+        if private_federation_allowed():  # a lab: instances may speak plain http
+            candidates.append(
+                f"http://{domain}/.well-known/webfinger?resource={resource}"
+            )
 
         last_error: Exception | None = None
         for candidate in candidates:
             try:
-                wf = await self._http_get_json(candidate)
+                # A domain may delegate WebFinger to another host.
+                wf = await self._http_get_json(candidate, same_host_redirects=False)
                 for link in wf.get("links", []):
                     if link.get("rel") == "self" and "href" in link:
                         return str(link["href"])
@@ -575,14 +586,12 @@ class ActivityPubManager:
             f"Failed to resolve remote actor from handle '{handle}': {last_error}"
         )
 
-    async def fetch_remote_actor(
-        self, actor_uri: str, *, guarded: bool = False
-    ) -> object:
+    async def fetch_remote_actor(self, actor_uri: str) -> object:
         """
         Fetch and cache a remote actor.
 
-        ``guarded``: the address came from a stranger (an unauthenticated request), so it is fetched only if it is
-        public, without following redirects and with a size limit.
+        The address may come from a stranger, so it goes through the guarded client; a redirect to another host is
+        refused, or an open redirect there would let someone else answer with their own key.
         """
         existing = await run_in_threadpool(
             self.database_handler.get_activitypub_actor_by_uri, actor_uri=actor_uri
@@ -593,16 +602,9 @@ class ActivityPubManager:
             if age.total_seconds() < 3600:
                 return existing
 
-        if guarded:
-            from pufferblow.api.federation.nodeinfo import fetch_public_json
-
-            actor_doc = await fetch_public_json(
-                actor_uri, accept="application/activity+json, application/json"
-            )
-            if not isinstance(actor_doc, dict):
-                raise ValueError("Remote actor document is not an object")
-        else:
-            actor_doc = await self._http_get_json(actor_uri)
+        actor_doc = await self._http_get_json(actor_uri)
+        if host_of(str(actor_doc.get("id") or actor_uri)) != host_of(actor_uri):
+            raise ValueError("Remote actor document belongs to another host")
         inbox_uri = actor_doc.get("inbox")
         outbox_uri = actor_doc.get("outbox")
         preferred_username = (

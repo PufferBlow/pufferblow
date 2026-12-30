@@ -15,7 +15,7 @@ import os
 import socket
 from collections.abc import Awaitable, Callable
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -80,76 +80,126 @@ def public_addresses(
     return addresses
 
 
+async def public_request(
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    content: bytes | str | None = None,
+    resolve: Resolver = socket.getaddrinfo,
+    allow_private: bool | None = None,
+    timeout: float = TIMEOUT_SECONDS,
+    max_redirects: int = 0,
+    same_host_redirects: bool = True,
+    read: bool = True,
+) -> tuple[httpx.Response, bytes]:
+    """One request to an address somebody else chose, without being able to be pointed anywhere else.
+
+    The name is resolved once, every address is checked, and the connection goes to the address that was checked (so
+    the name cannot resolve somewhere else a moment later). Plain ``http`` is only for a lab. Redirects are followed
+    only for a ``GET`` that asks for it, and each hop is checked the same way. The answer is size-limited (and not
+    read at all with ``read=False``), and the whole exchange has a deadline.
+    """
+    if allow_private is None:
+        allow_private = private_federation_allowed()
+
+    async with asyncio.timeout(timeout * (max_redirects + 1)):
+        for _hop in range(max_redirects + 1):
+            parts = urlsplit(url)
+            if parts.scheme not in ("https", "http") or (
+                parts.scheme == "http" and not allow_private
+            ):
+                raise UnsafeHost("only https addresses are fetched")
+            if parts.username or parts.password or not parts.hostname:
+                raise UnsafeHost("the address is not a plain host")
+            port = parts.port or (443 if parts.scheme == "https" else 80)
+            loop = asyncio.get_running_loop()
+            addresses = await loop.run_in_executor(
+                None,
+                lambda host=parts.hostname, number=port: public_addresses(
+                    host, number, resolve, allow_private
+                ),
+            )
+            ip = addresses[0]
+            pinned_host = f"[{ip}]" if ":" in ip else ip
+            pinned = urlunsplit(
+                (
+                    parts.scheme,
+                    f"{pinned_host}:{port}",
+                    parts.path or "/",
+                    parts.query,
+                    "",
+                )
+            )
+            sent = {"User-Agent": USER_AGENT, **(headers or {}), "Host": parts.netloc}
+
+            async with httpx.AsyncClient(
+                timeout=timeout, follow_redirects=False
+            ) as client:
+                async with client.stream(
+                    method,
+                    pinned,
+                    headers=sent,
+                    content=content,
+                    extensions={"sni_hostname": parts.hostname},
+                ) as response:
+                    location = response.headers.get("location")
+                    if (
+                        method == "GET"
+                        and response.is_redirect
+                        and location
+                        and _hop < max_redirects
+                    ):
+                        target = urljoin(url, location)
+                        if same_host_redirects and (
+                            urlsplit(target).netloc.lower() != parts.netloc.lower()
+                        ):
+                            raise UnsafeHost("redirected to another host")
+                        url = target
+                        continue
+                    response.raise_for_status()
+                    chunks: list[bytes] = []
+                    size = 0
+                    if read:
+                        async for chunk in response.aiter_bytes():
+                            size += len(chunk)
+                            if size > MAX_BYTES:
+                                raise ValueError("The answer is too large.")
+                            chunks.append(chunk)
+                    return response, b"".join(chunks)
+    raise UnsafeHost("too many redirects")
+
+
 async def fetch_public_json(
     url: str,
     *,
     resolve: Resolver = socket.getaddrinfo,
     allow_private: bool | None = None,
     accept: str = "application/json",
+    timeout: float = TIMEOUT_SECONDS,
+    max_redirects: int = 0,
+    same_host_redirects: bool = True,
 ) -> Any:
-    """GET a JSON document from a stranger's address without being able to be pointed anywhere else.
-
-    The name is resolved once, every address is checked, and the connection goes to the address that was checked (so
-    the name cannot resolve somewhere else a moment later). Redirects are not followed, the answer is size-limited,
-    and plain ``http`` is only for a lab.
-    """
-    if allow_private is None:
-        allow_private = private_federation_allowed()
-    parts = urlsplit(url)
-    if parts.scheme not in ("https", "http") or (
-        parts.scheme == "http" and not allow_private
-    ):
-        raise UnsafeHost("only https addresses are fetched")
-    if parts.username or parts.password or not parts.hostname:
-        raise UnsafeHost("the address is not a plain host")
-    port = parts.port or (443 if parts.scheme == "https" else 80)
-    loop = asyncio.get_running_loop()
-    addresses = await loop.run_in_executor(
-        None, lambda: public_addresses(parts.hostname, port, resolve, allow_private)
+    """GET a JSON document from a stranger's address. See :func:`public_request` for what is checked."""
+    _, body = await public_request(
+        "GET",
+        url,
+        headers={"Accept": accept},
+        resolve=resolve,
+        allow_private=allow_private,
+        timeout=timeout,
+        max_redirects=max_redirects,
+        same_host_redirects=same_host_redirects,
     )
-    ip = addresses[0]
-    pinned_host = f"[{ip}]" if ":" in ip else ip
-    pinned = urlunsplit(
-        (parts.scheme, f"{pinned_host}:{port}", parts.path or "/", parts.query, "")
-    )
-    headers = {"Accept": accept, "User-Agent": USER_AGENT, "Host": parts.netloc}
-    async with httpx.AsyncClient(
-        timeout=TIMEOUT_SECONDS, follow_redirects=False
-    ) as client:
-        async with client.stream(
-            "GET", pinned, headers=headers, extensions={"sni_hostname": parts.hostname}
-        ) as response:
-            response.raise_for_status()
-            chunks: list[bytes] = []
-            size = 0
-            async for chunk in response.aiter_bytes():
-                size += len(chunk)
-                if size > MAX_BYTES:
-                    raise ValueError("The answer is too large.")
-                chunks.append(chunk)
-    return json.loads(b"".join(chunks))
+    return json.loads(body)
 
 
 Fetcher = Callable[[str], Awaitable[Any]]
 
 
 async def default_fetch(url: str) -> Any:
-    """GET a URL and parse its JSON: no redirects, a hard size cap, a short timeout."""
-    async with httpx.AsyncClient(
-        timeout=TIMEOUT_SECONDS, follow_redirects=False
-    ) as client:
-        async with client.stream(
-            "GET", url, headers={"Accept": "application/json", "User-Agent": USER_AGENT}
-        ) as response:
-            response.raise_for_status()
-            chunks: list[bytes] = []
-            size = 0
-            async for chunk in response.aiter_bytes():
-                size += len(chunk)
-                if size > MAX_BYTES:
-                    raise ValueError("The answer is too large.")
-                chunks.append(chunk)
-    return json.loads(b"".join(chunks))
+    """GET a URL and parse its JSON: public addresses only, no redirects, a hard size cap, a short timeout."""
+    return await fetch_public_json(url)
 
 
 def _link(links: Any, *rels: str) -> str | None:

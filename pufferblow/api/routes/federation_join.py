@@ -147,9 +147,7 @@ async def _verified(token: str):
         )
 
     try:
-        actor = await activitypub.fetch_remote_actor(
-            actor_uri=claims["actor"], guarded=True
-        )
+        actor = await activitypub.fetch_remote_actor(actor_uri=claims["actor"])
     except Exception as exc:
         logger.info(
             "Could not fetch the actor {actor}: {error}",

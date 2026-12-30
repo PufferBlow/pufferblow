@@ -35,6 +35,20 @@ later.
 
 ---
 
+## Which addresses this instance will contact
+
+Everything fetched from or delivered to another server goes to a **public address over https**. The name is
+resolved once and the connection goes to the address that was checked, deliveries do not follow redirects, and a
+redirected actor document must stay on its host.
+
+An instance on a private network, or one that speaks plain `http` (the local test harness), is refused unless
+the server is started with `PUFFERBLOW_ALLOW_PRIVATE_FEDERATION=1`. That switches the protection off, so use it
+only where every peer is yours.
+
+Inbound signatures must cover `(request-target)`, `host`, `date` and `digest`.
+
+---
+
 ## Latency expectations
 
 ActivityPub-over-HTTP is asynchronous. Every cross-instance message
