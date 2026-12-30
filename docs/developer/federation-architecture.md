@@ -1,122 +1,355 @@
 # Federation architecture
 
-The design the federation work follows. **Current** describes the code as it is; **Target** describes where it is
-going. Items marked *proposed* are not final. Operating a federated instance is covered in
-[the operator guide](../operator/federation.md). Tracking: #388.
+How Pufferblow talks to other servers: what it does today, and what it is meant to do. **Today** describes the code as
+it is. **Target** is the plan; what has been decided is listed [at the end](#decisions). Operating a federated instance
+is covered in [the operator guide](../operator/federation.md), and the exact wire format in
+[the vocabulary](protocol-vocabulary.md).
 
-## Scope
+## Issues
 
+| Issue | State | What it covers |
+|---|---|---|
+| [#388](https://github.com/PufferBlow/pufferblow/issues/388) ActivityPub architecture: tracking | open | the overall work |
+| [#384](https://github.com/PufferBlow/pufferblow/issues/384) Write the ActivityPub architecture document | open | this document |
+| [#373](https://github.com/PufferBlow/pufferblow/issues/373) Cooperate with other ActivityPub Discord projects | open | interoperability, and the comparison this design starts from |
+| [#385](https://github.com/PufferBlow/pufferblow/issues/385) Persistent delivery and inbox queues | done | [Delivery](#delivery) |
+| [#386](https://github.com/PufferBlow/pufferblow/issues/386) Split `ActivityPubManager` into modules | done | [Code](#code) |
+| [#387](https://github.com/PufferBlow/pufferblow/issues/387) Vocabulary and a fixed namespace | done | [the vocabulary](protocol-vocabulary.md) |
+
+## In one page
+
+- **A server is a community.** It gets one `Group` actor, following
+  [FEP-1b12](https://codeberg.org/fediverse/fep/src/branch/main/fep/1b12/fep-1b12.md). Channels are not actors.
+- **The server that owns a channel decides everything about it.** Others send requests; the host checks them and relays
+  what it accepts.
+- **The core speaks one language, adapters speak the others.** Feature code never sees ActivityPub. Differences between
+  other software live in small *dialect* adapters that change the shape of documents and never the rules.
+- **Standard shapes first.** A peer we know nothing about gets plain ActivityStreams and FEPs. Of the FEPs used here,
+  only 1b12 is final; 7888, bebd and 5219 are drafts and may change. FEP-1b12 was written for forums, so using it for
+  chat goes beyond what it describes.
+- **Off by default.** No channel leaves the server unless its owner turns that on.
 - **Only the server federates.** The web and desktop client and the SDK talk to their own server over REST and the
   WebSocket. `media-sfu` never talks to another instance.
-- **A channel lives on one server** (*proposed*). Channels and their history are not replicated. A person from another
-  server joins with the identity they already have and then uses that server directly.
-- **What crosses servers:** direct messages, follows, pings, and joining with a home identity.
-- **Who it works with** (*proposed*): Pufferblow servers first, plus basic direct messages with Mastodon-like servers.
 
-## Two ways across servers
+# Part 1: today
 
-| | ActivityPub | Join with a home identity |
+## What crosses servers
+
+| Feature | State | How |
 |---|---|---|
-| Used for | direct messages, follows, pings | becoming a member of another server |
-| Who talks | server to server | the person's client talks to both servers |
-| Proof | HTTP Signature from the sending actor | 60-second assertion signed by the home server for one audience |
-| After that | each server keeps its own copy of a conversation | the member holds a normal session on the joined server |
-| Code | `federation/activitypub/` | `federation/identity_assertion.py`, `api/routes/federation_join.py` |
+| Finding a person | works | WebFinger `acct:name@host`, then the actor document |
+| Describing a server | works | NodeInfo 2.0, and `/ap/actor` |
+| Follow and unfollow | works, follows are accepted automatically | `Follow`, `Accept`, `Undo`; an incoming `Reject` is honoured |
+| Direct messages: send, edit, delete | works | `Create`, `Update`, `Delete` of a `Note` |
+| Replies, forwards, attachments | works | `inReplyTo`, `pufferblow:forwardedFrom`, `Document` |
+| Reactions on direct messages | works | `Like` with the emoji in `content`, and `Undo` |
+| Pings | works, Pufferblow only | `Ping`, `PingAck` |
+| Joining a server with a home identity | works, Pufferblow only | signed assertion, [below](#joining-with-a-home-identity) |
+| Channels and channel messages | not federated | |
+| Voice and calls | not federated | calls work between people on one server |
+| Profile changes, account deletion or move | not sent or handled | a cached actor is refetched after an hour |
+| Block and report between servers | not implemented | no `Block` or `Flag` |
 
-Both obey the same peer rules (`federation/peers.py`): a mode (`open`, `allowlist`, `closed`), a status per server
-(`federating`, `pending`, `limited`, `blocked`) and three switches (`media`, `voice`, `discover`), of which only
-`media` is enforced today.
+## Actors, discovery and endpoints
 
-## Current
+| Actor | Type | Address | Key |
+|---|---|---|---|
+| A user | `Person` | `/ap/users/{user_id}` | RSA 2048, made when first needed |
+| The server | `Application` | `/ap/actor` | its own; signs what the server fetches |
 
-**Actors.** Every local user can have one `Person` actor with its own RSA key. Remote actors are cached, and each gets a
-local placeholder ("shadow") user so that messages can refer to them. There is no server or group actor.
+A person from elsewhere is cached as a remote actor and gets a local placeholder ("shadow") user, so that messages,
+reactions and membership can refer to them like anyone else.
 
-**Inbound.** `POST /ap/inbox` or `/ap/users/{id}/inbox` → check the signature → apply the peer rules → check that the
-actor is not one of ours and the activity id is on the actor's host → claim the id → handle. An activity counts as seen
-only once it has been handled. If handling fails on this server, the sender gets `202` and the queue retries it.
-
-**Outbound.** A handler builds the activity, records it in the outbox table and queues one delivery per inbox. The
-queue (`federation/activitypub/delivery.py`) signs and posts it, and retries for about three days.
-
-**Code.** `ActivityPubManager` is put together from one module per concern: `actors`, `remote`, `inbox`, and one for
-each kind of activity (`follows`, `direct_messages`, `reactions`, `calls`, `pings`). Its docstring lists them.
-
-**Fetches** are signed by the server's actor (`/ap/actor`). **Stored activities** are encrypted, with the key held by
-the server.
-
-**Activities.** `Follow`, `Accept`, `Reject`, `Undo`, `Create`, `Update`, `Delete`, `Like`, `Ping`, `PingAck`.
-
-## Target
-
-### Layers
-
-Each layer only calls the ones below it.
-
-| Layer | Owns | Does not |
+| Endpoint | Purpose | Who may read |
 |---|---|---|
-| Handlers | what one activity type means: validate, authorise, change data | open connections |
-| Delivery | queues, retries, ordering per destination, recording outcomes | understand activity types |
-| Trust | signatures, peer rules, who may act on what | touch feature data |
-| Transport | guarded HTTP (public addresses only, size and time limits) | decide who is trusted |
-| Vocabulary | contexts, types, building and parsing documents | do input or output |
+| `/.well-known/webfinger`, `/.well-known/nodeinfo`, `/nodeinfo/2.0` | discovery | anyone |
+| `/ap/users/{id}`, `/followers`, `/following`, `/outbox` | actor and collections; the outbox is always empty | anyone |
+| `/ap/actor`, `/ap/actor/outbox` | the server's actor | anyone |
+| `/ap/objects/{id}`, `/ap/activities/{id}` | what was sent | a signed `GET` by someone it was sent to |
+| `/ap/inbox`, `/ap/users/{id}/inbox` | delivery | signed `POST` |
 
-### Proposed layout (#386)
+The public address comes from the instance's own name (`public_host`, `public_scheme`), never from a request.
+
+## Receiving
 
 ```text
-federation/
-  peers.py  identity_assertion.py  nodeinfo.py
-  activitypub/
-    vocabulary.py     # namespace, contexts, builders and parsers
-    transport.py      # fetch and post, WebFinger
-    signatures.py     # HTTP Signatures
-    trust.py          # sender and ownership checks
-    actors.py         # local actors, remote actor cache, shadow users
-    delivery.py       # queue and retry (in place)
-    inbox.py          # dispatch to handlers
-    handlers/         # follow.py, note.py, reaction.py, ping.py
+POST inbox ▸ signature ▸ peer rules ▸ actor is not ours, activity id is on the actor's host
+           ▸ claim the id (a repeat stops here) ▸ handler for the type ▸ record the outcome
 ```
 
-Direct message features that are not federation (history, pins, settings, search) move to `services/messages/`.
+An activity counts as seen only once it has been handled. A refusal is passed back to the sender. If handling fails on
+this server, the sender gets `202` and the activity is retried from the database. Types without a handler are stored and
+ignored.
 
-### Queues
+## Delivery
 
-Queues are database tables, so no new service is needed. Every server process runs a worker; a row is claimed with a
-conditional update, so two processes cannot take it at once, and a claim left by a crashed process expires.
+A handler records the activity in the outbox table and queues one delivery per inbox, using the shared inbox when there
+is one. A worker signs and posts it. Order is kept per sender and inbox. Failures are retried after 30 s, 2 min,
+10 min, 1 h, 6 h, 12 h and twice more a day apart, about three days in all; a `4xx` other than `408` and `429` is
+final. A claimed row has a two-minute lease, so several server processes can run workers. Finished rows are removed
+after 30 days.
 
-- **Outbound:** one row per activity and inbox. Order is kept per sender and inbox, so an edit cannot overtake the
-  message it edits. A `4xx` other than `408` and `429` is final.
-- **Inbound:** handled as it arrives, so a message is not delayed and a refusal reaches the sender. Only activities
-  whose handling failed wait in the queue. Handlers make no outbound posts, so this stays quick.
+## Trust and privacy
 
-### Vocabulary
+- **Signatures:** draft-cavage, `rsa-sha256`. A delivery must cover `(request-target)`, `host`, `date` and `digest`,
+  within 12 hours. Every fetch is signed by the server's actor. `[activitypub] require_http_signatures` can turn off
+  the inbox check; fetching sent messages always requires a signature.
+- **Peer rules:** a mode (`open`, `allowlist`, `closed`), a status per server (`federating`, `pending`, `limited`,
+  `blocked`) and three switches (`media`, `voice`, `discover`), of which only `media` is enforced. They apply in both
+  directions. The server owner manages them under `/api/v1/federation/peers`.
+- **Outgoing requests** go only to public addresses over `https`, with limits on time and size. Deliveries do not
+  follow redirects. `PUFFERBLOW_ALLOW_PRIVATE_FEDERATION=1` lifts this for local testing.
+- **Ownership:** a sender may only edit, delete or react to what is theirs or was sent to them, and a conversation is
+  derived from its two people, never taken from the sender.
+- **Storage:** stored activities and messages are encrypted with keys the server holds. This is not end-to-end
+  encryption: both servers can read a direct message.
 
-One namespace, the same on every server. Standard ActivityStreams types are preferred wherever one fits. What is sent
-and accepted is listed in [protocol-vocabulary.md](protocol-vocabulary.md).
+## Joining with a home identity
 
-### Possible later: a server actor
+Membership across Pufferblow servers does not use ActivityPub activities. The person's client asks their home server for
+an assertion (60 seconds, one use, one audience), signed with their actor's key, and presents it to the server being
+joined, which checks it against the actor document. The join policy (open, invite or approval) applies, and the person
+then holds a normal session there. Code: `federation/identity_assertion.py`, `api/routes/federation_join.py`.
 
-A `Group` actor per server ([FEP-1b12](https://codeberg.org/fediverse/fep/src/branch/main/fep/1b12/fep-1b12.md)) could
-let other software find a server and ask to join it, without replicating channels. It is not part of the current plan;
-#373 has a comparison with how Shoot and Harmony model servers.
+## Code
 
-## Rules for new federation code
+| Where | What |
+|---|---|
+| `federation/peers.py`, `federation/nodeinfo.py` | peer rules; guarded requests and NodeInfo |
+| `federation/activitypub/activitypub_manager.py` | `ActivityPubManager`, assembled from the modules below |
+| `addresses`, `actors`, `remote` | our addresses and actors; other people's |
+| `inbox`, `delivery`, `http_signatures` | receiving, sending, signing |
+| `follows`, `direct_messages`, `conversations`, `reactions`, `calls`, `pings` | one per feature |
+| `content`, `vocabulary`, `published` | text as HTML and back; the namespace; serving what was sent |
+| `database/tables/activitypub.py` | actors, follows, inbox, outbox, deliveries |
 
-1. The sender must be allowed to do what the activity asks: check ownership against the signed actor, never against
-   fields the sender chose.
-2. Every outbound request goes through the guarded transport.
-3. Peer rules apply in both directions, before anything is stored or sent.
-4. Handling the same activity twice changes nothing.
-5. A server never accepts claims about another server's users or about its own.
+**Tests:** `pufferblow/tests/federation/` for each rule, and `scripts/run_federation_test.py`, which runs two real
+servers and is part of CI. Nothing has yet been tested against other software running live.
+
+## Known gaps
+
+| Gap | Effect | Step |
+|---|---|---|
+| Follows are accepted automatically | no way to approve or refuse a follower | 3 |
+| Remote profiles are not copied to the shadow user | people from elsewhere appear as `fedi_name_…` with default art | 3 |
+| Profile changes, deletion and account moves are not federated | other servers keep stale or orphaned accounts | 3 |
+| Mentions of others inside a message are not turned into `Mention` tags | they are plain text to the receiver | 3 |
+| WebFinger ignores the host asked for | a lookup for `name@elsewhere` here answers for our `name` | 3 |
+| Only draft-cavage with RSA | newer signature schemes are refused | 6 |
+| No group direct messages between servers | a direct message has two people | later |
+| Peer switches `voice` and `discover` do nothing | they are only recorded | 4 |
+| No `Block` or `Flag` | moderation stops at each server's edge | 4 |
+
+# Part 2: target
+
+## Ways to take part
+
+| | Who | How | Gets | Copy of messages on their server |
+|---|---|---|---|---|
+| **Member** | Pufferblow users | join with their home identity; the client talks to the host | everything, including voice | no |
+| **Federated member** | users of other software | follow or join the `Group`; their server talks to ours | the channels marked for federation | yes |
+| **Correspondent** | anyone | follow a person, send a direct message | direct messages | yes |
+
+Pufferblow servers never replicate channels between each other: the first row is better in every way. Replication
+exists only for software that has no other way in. A person who is both is one member, matched by actor ID.
+
+## Actors and objects
+
+| Thing | ActivityPub form | ID |
+|---|---|---|
+| Person | `Person` | `/ap/users/{user_id}` |
+| Server software | `Application` | `/ap/actor` |
+| Community | `Group` | `/ap/community` |
+| Channel | `OrderedCollection` with `name`, `attributedTo` the community | `/ap/community/channels/{channel_id}` |
+| Message | `Note`; `audience` = community, `context` = channel ([FEP-7888](https://codeberg.org/fediverse/fep/src/branch/main/fep/7888/fep-7888.md)) | `{author's server}/ap/objects/{message_id}` |
+| Members | `followers` collection of the community | `/ap/community/followers` |
+| Moderators | `attributedTo` collection of the community (FEP-1b12) | `/ap/community/moderators` |
+| Invite | [FEP-bebd](https://codeberg.org/fediverse/fep/src/branch/main/fep/bebd/fep-bebd.md), an `InviteCode` object, found by `invite:{code}@host` over WebFinger | `/ap/community/invites/{code}` |
+| Roles and permissions | [FEP-5219](https://codeberg.org/fediverse/fep/src/branch/main/fep/5219/fep-5219.md) `affiliations`: owner is `admin`, `moderator`, user is `member`, banned is `outcast` | `/ap/community/affiliations` |
+
+FEP-5219 describes permissions for a whole group (`canView`, `canCreate`), not per channel. Per-channel rules stay on
+the host, which simply refuses what is not allowed.
+
+**Why channels are not actors.** One actor per server means one key, one inbox, one membership list and one follow. It
+is what FEP-1b12 software and Harmony do. Shoot makes each channel a `Group` and the server an `Organization`; see
+*Compatibility*.
+
+## Layers
+
+```text
+ services/          messages, channels, roles, members        knows nothing about ActivityPub
+     │  events (message posted, member joined)     ▲  requests (post, edit, react, join)
+     ▼                                             │
+ federation/
+   community/       what the rules are: who may post, who receives, what is relayed
+   dialects/        what it looks like: standard | mastodon | harmony
+   vocabulary       building and parsing documents, no input or output
+   delivery         queue, retries, ordering
+   trust            signatures, peer rules, ownership checks
+   transport        guarded HTTP
+```
+
+Each layer calls only the ones below it. Two interfaces make it adaptable:
+
+```python
+class Dialect:
+    name: str
+    def outbound(self, event, peer) -> list[dict]: ...   # one event, as activities this peer understands
+    def inbound(self, activity, peer) -> Request | None: ...   # an activity, as a request the core understands
+    def decorate(self, document) -> dict: ...            # extra properties on an actor or object
+```
+
+- **Choosing.** The dialect for a server comes from the software name in its NodeInfo, already cached per peer.
+  Unknown software gets `standard`.
+- **Reading is liberal, writing is specific.** Inbound parsing goes by the shape of the activity, so a wrong or missing
+  software name does not lose messages.
+- **Dialects cannot grant anything.** They return a request; the same trust and permission checks then run for all.
+- **Extra properties are additive.** Harmony's channel list on the `Group` document is ignored by everyone else.
+- **Signatures are pluggable** in `trust`: draft-cavage RSA now, RFC 9421 next, Ed25519 when a target needs it (also what
+  FEP-8b32 object proofs use, which would let a relayed activity be verified on its own).
+
+## Flows
+
+**Join.** `Follow` or `Join` sent to the community becomes one *join request*. An invite arrives in `instrument` as the
+ID of an `InviteCode` (FEP-bebd) or as `harmony:inviteCode`; Shoot puts `code@host` there, which its adapter would
+translate. The existing join policy answers: `Accept`, `Reject`, or wait for a moderator. `Undo` or `Leave` ends the
+membership. A community that needs approval says so (`manuallyApprovesFollowers`, and FEP-5219 `canView` when private).
+
+**Post from outside.**
+
+```text
+their server ── Create<Note> ──▶ community inbox
+                                   signature ▸ peer rules ▸ author owns the note ▸ member ▸ may post in channel
+                                   store ▸ deliver to local clients
+community ── Announce ──▶ every other server with a member who can see the channel
+```
+
+**Post from inside** follows the last line only. **Edit, delete, reaction** follow the same path, with an ownership
+check in place of the posting check. A moderator's deletion is a `Delete` announced by the community.
+
+FEP-1b12 requires the activity inside an `Announce` to be exactly what was received. The host therefore keeps the
+original document (encrypted, as stored activities are now) and relays it untouched; it does not rebuild it.
+
+**What is announced** depends on the dialect:
+
+| Peer | Relay shape |
+|---|---|
+| `standard`, `harmony` | `Announce` with the whole activity inside (FEP-1b12) |
+| `mastodon` | `Announce` of the message ID, public channels only; edits and deletions are sent by the author's actor |
+
+Delivery is one request per server through the shared inbox. The community is the sender, so the queue already keeps
+each server's relays in order.
+
+## Membership, moderation and history
+
+| Event | What happens | What members on other servers receive |
+|---|---|---|
+| Join | the join policy answers the request | `Accept`, then the channels they may see |
+| Leave | `Undo` of the `Follow`, or `Leave` | nothing more |
+| Kick or ban | membership ends; a banned actor cannot rejoin | `Reject` of their follow, or `Block`, from the community |
+| Removed message | deleted on the host | `Delete`, announced by the community |
+| Report | a `Flag` sent to the community reaches its moderators | a `Flag` from here goes to the author's server without naming the reporter |
+| Role change | enforced on the host at once | `affiliations` updated, with `Grant` or `Revoke` |
+| Channel added, changed or removed | the channel collection changes | `Add`, `Update`, `Remove` from the community |
+| History | served to a signed fetch by a member's server, only from when the channel was federated | nothing is pushed |
+
+Members from other servers have the same roles and rate limits as anyone, plus a limit per server, so one server cannot
+flood a community. Blocking a server removes its members' access as well as its deliveries.
+
+## Scale and failure
+
+- A channel message costs one delivery per *server* with a member who may see it, not per member.
+- A server that is down gets its relays later, in order, for about three days. After that it has missed them and can
+  read them from the channel collection.
+- If the host is down, its channels are unavailable to everyone, as today. Other servers hold copies but cannot accept
+  messages for it.
+- Relays are queued, so a slow server never delays a person's own message.
+
+## Channel visibility
+
+| Setting | Meaning |
+|---|---|
+| `local` (default) | never leaves the server |
+| `federated` | relayed to servers of federated members who may view it; fetched only with their signature |
+| `public` | also addressed to the public collection, so Mastodon-like software can show it |
+
+Private channels are always `local` in the first version. Turning federation on sends nothing from before. Turning it
+off stops relays but cannot recall copies, and a `Delete` is only a request that other servers may ignore. The setting
+and each federated member must be visible in the client, so people know who can read what they write. This is not
+end-to-end encryption.
+
+## Compatibility
+
+From each project's documentation and source, read in December 2026; the comparison started in [#373](https://github.com/PufferBlow/pufferblow/issues/373). **Nothing here has been tested against a live
+server.**
+
+| Software | Their model | What we aim for | Adapter work |
+|---|---|---|---|
+| Mitra, Friendica, Hubzilla, [Matrix bridge](https://github.com/Haven-Organization/matrix-appservice-activitypub) | flat `Group` chat: `Note`, join by `Follow` | full text chat in one channel at a time | `standard` |
+| Mastodon and relatives | follows accounts, boosts | direct messages; read and reply in `public` channels | `mastodon` |
+| [Harmony](https://github.com/y4my4my4m/harmony) | server is a `Group` with `harmony:channels`; join by `Join` | full text chat | `harmony`, **to be proven**: its docs say only Harmony can join its servers |
+| [Shoot](https://github.com/MaddyUnderstars/shoot) | server `Organization`, channel `Group` | direct messages and invites only | not planned until a FEP settles the server model |
+| [Pīna'i](https://github.com/Pina-i/pinai) | federates identity; Ed25519; encrypted DMs | none yet | needs Ed25519 and MLS; revisit with our own encryption |
+
+Lemmy-style communities are forums of titled posts, not chat, and are not a target. Voice does not federate: members
+use the host directly.
+
+## Security rules
+
+1. Check ownership against the signed sender, never against fields the sender chose.
+2. The host is the only authority on membership and permissions. A remote role claim means nothing.
+3. A relayed activity is trusted from the community only for its own channels, and only if the author is on the
+   author's server. This applies when we follow other communities.
+4. Every outbound request goes through the guarded transport, and peer rules apply both ways.
+5. Handling the same activity twice changes nothing.
+6. A channel message is served only to a signed fetch from a server that may see it, unless the channel is `public`.
+7. Remote content is sanitised before it is stored or shown.
+8. Federated members have their own rate limits and can be removed or banned like anyone.
+
+## Data
+
+Existing tables carry most of it. A federated member is the shadow user that already stands for a remote person, with
+the ordinary membership status and roles, so permissions need no second system.
+
+| Change | For |
+|---|---|
+| community actor row (local, no user) | the `Group` and its key |
+| `channels.federation`: `local`, `federated`, `public` | visibility |
+| membership records how it was made (identity, `Follow`, `Join`) | leaving and relaying |
+| `peer_instances.software` picks the dialect | already stored |
+
+## Beyond ActivityPub
+
+- **Voice** does not federate. Members who joined with a home identity use the host's voice channels directly.
+- **End-to-end encryption** is on the [roadmap](../roadmap.md), not built. When it is, encrypted channels stay `local`
+  until there is an agreed way to share keys between servers.
+- **Versioning:** the namespace is `https://pufferblow.space/ns/v1#` and changes only if a term changes meaning. New
+  behaviour toward a given peer goes in its dialect.
 
 ## Order of work
 
-1. #385 queues (done).
-2. #386 split the manager (done).
-3. #387 fixed namespace and vocabulary (done).
+Each step is useful on its own and ends with something that can be shown.
 
-## Open decisions
+| Step | Work | Done when | State |
+|---|---|---|---|
+| 1 | Direct messages that other software reads: HTML, mentions, attachments, fetchable IDs, profiles, content type | a round trip with Mastodon looks right both ways | code merged; **not yet tried against a live Mastodon** |
+| 2 | Split into core and dialects, no behaviour change | the two-server test passes unchanged | next |
+| 3 | `Group` actor, discovery, join, leave, member list, and the account gaps above | Mitra or the Matrix bridge can join | |
+| 4 | Channel visibility, posting, relays, edits, deletions, reactions, moderation | the five checks from [#373](https://github.com/PufferBlow/pufferblow/issues/373): join, post, receive, member list, leave | |
+| 5 | Invites (FEP-bebd), permissions (FEP-5219), public channels, `mastodon` dialect | a Mastodon user reads and replies in a public channel | |
+| 6 | `harmony` dialect, newer signatures; propose a FEP for chat channels | a Harmony user joins and chats | |
 
-- [ ] What federates: the list under *Scope*, or also replicated channels?
-- [ ] Compatibility: Pufferblow plus basic Mastodon-like direct messages, full fediverse compatibility, or Pufferblow
-      only?
+## Decisions
+
+Made:
+
+- **People who join from another server can use the channels.** Pufferblow users do so directly, as today. For people on
+  other software, copies of a channel's messages go to their server, only for channels the owner turns this on for. The
+  channel itself stays on its own server.
+- **One community per server.**
+- **Group-chat software comes first** (Mitra, the Matrix bridge and others with flat `Group` chat).
+
+Open:
+
+- **Public channels,** readable by anyone on the fediverse without joining. Only Mastodon-like software needs this, so
+  it can wait until step 5. Proposed: allowed then, never the default.
