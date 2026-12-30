@@ -18,6 +18,7 @@ from pufferblow.core.config.config_model import Config
 from pufferblow.core.logger.msgs import debug, info
 from pufferblow.core.security.encrypt import Encrypt
 from pufferblow.core.utils.current_date import date_in_gmt
+from pufferblow.database.mixins.audit_mixin import DatabaseAuditMixin
 from pufferblow.database.mixins.channel_org_mixin import DatabaseChannelOrgMixin
 from pufferblow.database.mixins.delivery_mixin import DatabaseDeliveryMixin
 from pufferblow.database.mixins.dm_members_mixin import DatabaseDmMembersMixin
@@ -128,6 +129,7 @@ class DatabaseHandler(
     DatabaseRealtimeBusMixin,
     DatabaseRuntimeConfigMixin,
     DatabaseMetricsFilesMixin,
+    DatabaseAuditMixin,
     DatabaseProtocolMixin,
     DatabaseHealthMixin,
     DatabaseChannelOrgMixin,

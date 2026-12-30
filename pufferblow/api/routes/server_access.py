@@ -6,8 +6,6 @@ with the other server settings (``PUT /api/v1/system/server-info``, ``join_mode`
 
 from __future__ import annotations
 
-import json
-import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Body
@@ -16,7 +14,7 @@ from fastapi.concurrency import run_in_threadpool
 from pufferblow.api.dependencies import require_privilege
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.errors import ApiError, ErrorCode
-from pufferblow.database.tables.activity_audit import ActivityAudit
+from pufferblow.services.audit.recorder import record
 from pufferblow.services.instance.join_announce import announce_decision
 
 router = APIRouter(prefix="/api/v1/server")
@@ -25,19 +23,6 @@ MAX_NOTE = 120
 #: Holding any of these makes someone staff for the purpose of who may remove whom.
 STAFF_PRIVILEGES = ("kick_users", "ban_users", "manage_join_requests")
 STATUSES = ("pending", "approved", "denied")
-
-
-def _audit(user_id: str, title: str, description: str, **meta) -> None:
-    api_initializer.database_handler.create_activity_audit_entry(
-        ActivityAudit(
-            activity_id=str(uuid.uuid4()),
-            activity_type="join_access_changed",
-            user_id=str(user_id),
-            title=title,
-            description=description,
-            metadata_json=json.dumps(meta),
-        )
-    )
 
 
 # ── removing someone ──────────────────────────────────────────
@@ -81,11 +66,14 @@ async def kick_member_route(
         )
     database.set_membership_status(user_id, "kicked")
     await api_initializer.websockets_manager.disconnect_user(user_id)
-    _audit(
+    record(
+        database,
+        "member_removed",
         actor_id,
         f"{target.username} was removed",
         "A moderator removed this person from the server.",
         target_user_id=str(user_id),
+        target_username=target.username,
         reason=reason,
     )
     return {"status_code": 200, "removed": True, "user_id": str(user_id)}
@@ -100,11 +88,14 @@ def reinstate_member_route(user_id: str, auth_token: str = Body(..., embed=True)
     if target is None or getattr(target, "membership_status", "active") != "kicked":
         raise ApiError(ErrorCode.RESOURCE_NOT_FOUND)
     database.set_membership_status(user_id, "active")
-    _audit(
+    record(
+        api_initializer.database_handler,
+        "member_reinstated",
         actor_id,
         f"{target.username} was let back in",
         "A moderator reinstated this person.",
         target_user_id=str(user_id),
+        target_username=target.username,
     )
     return {"status_code": 200, "reinstated": True, "user_id": str(user_id)}
 
@@ -142,11 +133,14 @@ def create_invite_route(
         created_by=user_id, note=note, max_uses=max_uses, expires_at=expires_at
     )
     label = f" ({invite['note']})" if invite["note"] else ""
-    _audit(
+    record(
+        api_initializer.database_handler,
+        "invite_created",
         user_id,
         "Invitation code created",
         f"A code was made{label}",
         code_tail=invite["code"][-4:],
+        note=invite["note"],
         max_uses=max_uses,
         expires_in_hours=expires_in_hours,
     )
@@ -161,8 +155,13 @@ def revoke_invite_route(code: str, auth_token: str):
         raise ApiError(
             ErrorCode.RESOURCE_NOT_FOUND, message="No such active invitation code."
         )
-    _audit(
-        user_id, "Invitation code revoked", "A code was revoked", code_tail=code[-4:]
+    record(
+        api_initializer.database_handler,
+        "invite_revoked",
+        user_id,
+        "Invitation code revoked",
+        "A code was revoked",
+        code_tail=code.strip().upper()[-4:],
     )
     return {"status_code": 200, "revoked": True}
 
@@ -206,12 +205,17 @@ async def _decide(auth_token: str, request_id: str, status: str) -> dict:
         database.set_membership_status(
             decided["user_id"], "active" if status == "approved" else "denied"
         )
-    _audit(
+    record(
+        database,
+        "join_request_decided",
         user_id,
         f"Request to join {status}",
         f"{decided['handle']}'s request to join was {status}",
         request_id=request_id,
         handle=decided["handle"],
+        decision=status,
+        target_user_id=decided["user_id"],
+        target_username=decided["handle"],
         kind=decided["kind"],
     )
     await announce_decision(decided)

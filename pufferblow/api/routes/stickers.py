@@ -32,6 +32,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.dependencies import get_current_user, require_privilege
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.audit.recorder import changes_between, record
 from pufferblow.services.stickers.stickers_manager import StickersError
 
 router = APIRouter(prefix="/api/v1/stickers")
@@ -40,6 +41,22 @@ router = APIRouter(prefix="/api/v1/stickers")
 def _raise_from_stickers_error(exc: StickersError) -> None:
     """Translate a manager exception into the FastAPI exception."""
     raise exceptions.HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+def _record(action: str, user_id: str, sticker: dict, **more) -> None:
+    kind = sticker.get("kind") or "sticker"
+    name = sticker.get("alias") if kind == "emoji" else None
+    name = name or sticker.get("display_name")
+    record(
+        api_initializer.database_handler,
+        action,
+        user_id,
+        f"{kind.capitalize()} {name} {action.removeprefix('sticker_')}",
+        sticker_id=str(sticker["sticker_id"]),
+        sticker_name=name,
+        kind=kind,
+        **more,
+    )
 
 
 @router.get("", status_code=200)
@@ -101,6 +118,7 @@ async def upload_sticker_route(
         )
     except StickersError as exc:
         _raise_from_stickers_error(exc)
+    _record("sticker_created", user_id, sticker)
     return {"status_code": 201, "sticker": sticker}
 
 
@@ -124,7 +142,8 @@ def update_sticker_route(
 
     Returns the refreshed sticker.
     """
-    require_privilege(auth_token, "manage_stickers")
+    user_id = require_privilege(auth_token, "manage_stickers")
+    before = api_initializer.stickers_manager.get(sticker_id) or {}
     try:
         sticker = api_initializer.stickers_manager.update(
             sticker_id=sticker_id,
@@ -134,6 +153,9 @@ def update_sticker_route(
         )
     except StickersError as exc:
         _raise_from_stickers_error(exc)
+    changes = changes_between(before, sticker, ("display_name", "alias", "is_active"))
+    if changes:
+        _record("sticker_updated", user_id, sticker, changes=changes)
     return {"status_code": 200, "sticker": sticker}
 
 
@@ -146,8 +168,11 @@ def delete_sticker_route(sticker_id: str, auth_token: str):
     orphan-cleanup background task — it'll be removed once no
     other reference holds it.
     """
-    require_privilege(auth_token, "manage_stickers")
+    user_id = require_privilege(auth_token, "manage_stickers")
+    sticker = api_initializer.stickers_manager.get(sticker_id)
     removed = api_initializer.stickers_manager.delete(sticker_id)
     if not removed:
         raise exceptions.HTTPException(status_code=404, detail="Sticker not found.")
+    if sticker is not None:
+        _record("sticker_deleted", user_id, sticker)
     return {"status_code": 200, "deleted": True}
