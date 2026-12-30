@@ -40,7 +40,7 @@ class ActorMixin:
             user_id=user_id
         )
         user = self.database_handler.get_user(user_id=user_id)
-        if user is None:
+        if user is None or self._stands_for_someone_elsewhere(user):
             raise ValueError("User not found")
 
         actor_uri = self._actor_uri_for_user(
@@ -80,6 +80,18 @@ class ActorMixin:
             user_id=str(user.user_id),
         )
 
+    def _stands_for_someone_elsewhere(self, user) -> bool:
+        """Whether this account is only our record of a person on another server.
+
+        Such a person has no actor of ours: giving them one would present them to the world as one of our users.
+        Someone from elsewhere who has joined this server is a member, and does, because what they send from here
+        is signed with it.
+        """
+        actor = self.database_handler.get_dm_actor(str(user.user_id))
+        if actor is None or actor.is_local:
+            return False
+        return (getattr(user, "membership_status", None) or "active") != "active"
+
     def ensure_local_actor_by_username(
         self, username: str, base_url: str
     ) -> object | None:
@@ -87,7 +99,7 @@ class ActorMixin:
         Ensure local actor exists and resolve by local username.
         """
         user = self.database_handler.get_user(username=username)
-        if user is None:
+        if user is None or self._stands_for_someone_elsewhere(user):
             return None
         return self.ensure_local_actor(user_id=str(user.user_id), base_url=base_url)
 
