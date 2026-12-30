@@ -392,7 +392,7 @@ always the complete object.
 | `tone` | `brass`, `coral`, `rose`, `violet`, `sky`, `sage`, or `null` (derive it from the handle) | `null` |
 | `tone2` | same as `tone`; the second colour of a `duo` card or banner | `null` |
 | `card_theme` | `mono` (no tint), `tinted` (the colour mixed into the card), `duo` (fading into `tone2`) | `mono` |
-| `banner_pattern` | `ripple`, `burst`, `halftone`, `crowd`, `duo` (a gradient from `tone` to `tone2`), or `null` (derive it from the handle). An uploaded banner is `banner_kind: "image"`. | `null` |
+| `banner_pattern` | `ripple`, `burst`, `halftone`, `crowd`, `duo` (a gradient from `tone` to `tone2`), `bubbles`, `school`, `peek`, `fish`, `rings`, `plain`, or `null` (derive it from the handle). An uploaded banner is `banner_kind: "image"`. | `null` |
 | `name_font` | `marcellus`, `barlow`, `condensed` | `barlow` |
 | `motion` | `puff`, `still` (whether the avatar moves on hover) | `puff` |
 | `sections` | `{ play, mains, accounts, badges }`, each `true`/`false` | play, mains, badges on |
@@ -1299,10 +1299,18 @@ from a short list (nothing else is accepted, and an update is all or nothing):
 | --- | --- |
 | `icon_style` | `initials`, `crop`, `bubble`, `school` |
 | `tone`, `tone2` | `brass`, `coral`, `rose`, `violet`, `sky`, `sage` |
-| `banner_pattern` | `ripple`, `burst`, `halftone`, `crowd`, `duo` |
+| `icon_face` | `default`, `happy`, `wink`, `sleepy`, `surprised`, `grumpy`; drawn in place of `icon_style` |
+| `banner_pattern` | `ripple`, `burst`, `halftone`, `crowd`, `duo`, `bubbles`, `school`, `peek`, `fish`, `rings`, `plain` |
+| `banner_fill` | `solid`, `gradient` (`tone` running into `tone2` under the pattern) |
+| `banner_height` | `compact`, `regular`, `tall` |
+| `banner_focus` | `top`, `center`, `bottom`: the part of an uploaded banner kept in view |
+| `banner_line` | `address`, `members`, `none`: the line under the server's name |
+| `name_font` | `marcellus`, `barlow`, `condensed` |
+| `theme` | `mono`, `tinted`, `duo`: how much of the colour the channel list takes |
 
-`null` puts a setting back to the one derived from the server's id, which is what
-clients draw until the owner chooses. The reply and `GET /system/server-info` carry
+`null` puts a setting back to its default, which is what clients draw until the
+owner chooses; for the icon style, colours and pattern that is the one derived from
+the server's id. The reply and `GET /system/server-info` carry
 the whole `look` object. A bad value is a 400 whose `details.field` names it.
 
 ### `GET /api/v1/system/instance-health`
