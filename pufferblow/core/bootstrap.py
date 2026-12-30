@@ -238,6 +238,7 @@ class APIInitializer:
         self.dm_call_manager = DmCallManager(
             friends_manager=self.friends_manager,
             voice_session_manager=self.voice_session_manager,
+            database_handler=self.database_handler,
         )
         # So a dropped connection ends the calls it was in.
         self.websockets_manager.dm_call_manager = self.dm_call_manager

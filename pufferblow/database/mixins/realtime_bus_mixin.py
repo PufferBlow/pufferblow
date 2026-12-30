@@ -9,9 +9,13 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, func, select, text, update
 
-from pufferblow.database.tables.realtime_bus import RealtimeMeta, RealtimeSpool
+from pufferblow.database.tables.realtime_bus import (
+    RealtimeConnection,
+    RealtimeMeta,
+    RealtimeSpool,
+)
 
 #: How long a parked frame is kept. The workers read it within moments of it being sent.
 SPOOL_KEEP_SECONDS = 60
@@ -106,3 +110,77 @@ class DatabaseRealtimeBusMixin:
             )
             session.commit()
             return int(result.rowcount or 0)
+
+    # ── who is connected, on which worker ──────────────────────────────────────
+
+    def registry_connection_opened(self, worker_id: str, user_id: str) -> None:
+        """This worker holds one more socket of this person."""
+        now = datetime.now(UTC)
+        with self.database_session() as session:
+            row = session.get(RealtimeConnection, (worker_id, str(user_id)))
+            if row is None:
+                session.add(
+                    RealtimeConnection(
+                        worker_id=worker_id,
+                        user_id=str(user_id),
+                        connections=1,
+                        beat_at=now,
+                    )
+                )
+            else:
+                row.connections = int(row.connections) + 1
+                row.beat_at = now
+            session.commit()
+
+    def registry_connection_closed(self, worker_id: str, user_id: str) -> None:
+        with self.database_session() as session:
+            row = session.get(RealtimeConnection, (worker_id, str(user_id)))
+            if row is not None:
+                if int(row.connections) <= 1:
+                    session.delete(row)
+                else:
+                    row.connections = int(row.connections) - 1
+            session.commit()
+
+    def registry_user_elsewhere(
+        self, user_id: str, worker_id: str, fresh_seconds: int = 90
+    ) -> bool:
+        """Does a worker other than this one hold a socket of this person (and was it heard from lately)?"""
+        since = datetime.now(UTC) - timedelta(seconds=fresh_seconds)
+        with self.database_session() as session:
+            found = session.execute(
+                select(func.count())
+                .select_from(RealtimeConnection)
+                .where(
+                    RealtimeConnection.user_id == str(user_id),
+                    RealtimeConnection.worker_id != worker_id,
+                    RealtimeConnection.connections > 0,
+                    RealtimeConnection.beat_at >= since,
+                )
+            ).scalar_one()
+        return bool(found)
+
+    def registry_beat(self, worker_id: str) -> None:
+        """Say this worker is alive, and forget what workers that stopped answering held."""
+        now = datetime.now(UTC)
+        with self.database_session() as session:
+            session.execute(
+                update(RealtimeConnection)
+                .where(RealtimeConnection.worker_id == worker_id)
+                .values(beat_at=now)
+            )
+            session.execute(
+                delete(RealtimeConnection).where(
+                    RealtimeConnection.beat_at < now - timedelta(minutes=5)
+                )
+            )
+            session.commit()
+
+    def registry_clear(self, worker_id: str) -> None:
+        with self.database_session() as session:
+            session.execute(
+                delete(RealtimeConnection).where(
+                    RealtimeConnection.worker_id == worker_id
+                )
+            )
+            session.commit()

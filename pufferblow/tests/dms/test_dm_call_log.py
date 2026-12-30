@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.tests.dms.dm_call_helpers import age_call, forget_cooldowns
 from pufferblow.voice.dm_call_manager import DmCallManager
 
 CALLS = "/api/v1/dm-calls"
@@ -73,9 +74,11 @@ def test_a_call_that_was_picked_up_keeps_how_long_it_lasted(client: TestClient):
     bob_id, bob_name, bob = _user("bob")
     call_id = _ring(client, alice, bob_id)
     assert _act(client, "accept", call_id, bob).status_code == 200
-    api_initializer.dm_call_manager._calls[call_id][
-        "accepted_at"
-    ] -= datetime.timedelta(minutes=4, seconds=30)
+    age_call(
+        api_initializer.dm_call_manager,
+        call_id,
+        accepted=datetime.timedelta(minutes=4, seconds=30),
+    )
 
     assert _act(client, "end", call_id, alice).status_code == 200
 
@@ -125,8 +128,8 @@ def test_a_call_nobody_answered_is_kept_as_missed_even_if_only_noticed_later(
     alice_id, alice_name, alice = _user("alice")
     bob_id, bob_name, bob = _user("bob")
     call_id = _ring(client, alice, bob_id)
-    api_initializer.dm_call_manager._calls[call_id]["created_at"] -= datetime.timedelta(
-        minutes=2
+    age_call(
+        api_initializer.dm_call_manager, call_id, created=datetime.timedelta(minutes=2)
     )  # it rang out
 
     # The caller's app then hangs up on its own; the call is already gone, but its line is not lost.
@@ -176,9 +179,11 @@ def test_a_call_ended_because_someone_went_offline_is_kept_too(client: TestClien
     bob_id, bob_name, bob = _user("bob")
     call_id = _ring(client, alice, bob_id)
     assert _act(client, "accept", call_id, bob).status_code == 200
-    api_initializer.dm_call_manager._calls[call_id][
-        "accepted_at"
-    ] -= datetime.timedelta(seconds=90)
+    age_call(
+        api_initializer.dm_call_manager,
+        call_id,
+        accepted=datetime.timedelta(seconds=90),
+    )
 
     asyncio.run(
         api_initializer.websockets_manager._end_calls_if_offline(bob_id)
@@ -195,9 +200,11 @@ def test_the_conversation_list_words_a_call_line_and_the_line_names_both_people(
     bob_id, bob_name, bob = _user("bob")
     call_id = _ring(client, alice, bob_id)
     assert _act(client, "accept", call_id, bob).status_code == 200
-    api_initializer.dm_call_manager._calls[call_id][
-        "accepted_at"
-    ] -= datetime.timedelta(hours=1, minutes=12)
+    age_call(
+        api_initializer.dm_call_manager,
+        call_id,
+        accepted=datetime.timedelta(hours=1, minutes=12),
+    )
     assert _act(client, "end", call_id, bob).status_code == 200
 
     listed = client.get("/api/v1/dms/conversations", params={"auth_token": bob}).json()[
@@ -313,26 +320,26 @@ def test_the_manager_names_each_way_a_call_can_end():
         outcome_of(lambda c: manager.reject(call_id=c, user_id="a"))["outcome"]
         == "cancelled"
     )
-    manager._recent.clear()
+    forget_cooldowns(manager)
     assert (
         outcome_of(lambda c: manager.reject(call_id=c, user_id="b"))["outcome"]
         == "declined"
     )
-    manager._recent.clear()
+    forget_cooldowns(manager)
     assert (
         outcome_of(lambda c: manager.end(call_id=c, user_id="a"))["outcome"]
         == "cancelled"
     )
-    manager._recent.clear()
+    forget_cooldowns(manager)
     assert (
         outcome_of(lambda c: manager.end_all_for_user("b"))["outcome"] == "declined"
     )  # the callee's connection went away
-    manager._recent.clear()
+    forget_cooldowns(manager)
 
     def answered_then_over(call_id: str) -> None:
         manager.accept(call_id=call_id, user_id="b")
-        manager._calls[call_id]["accepted_at"] -= datetime.timedelta(
-            hours=1, minutes=2, seconds=3
+        age_call(
+            manager, call_id, accepted=datetime.timedelta(hours=1, minutes=2, seconds=3)
         )
         manager.end(call_id=call_id, user_id="b")
 
