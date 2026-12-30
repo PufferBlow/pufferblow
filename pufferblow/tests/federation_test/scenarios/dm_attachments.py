@@ -57,7 +57,10 @@ def run(reporter: Reporter) -> None:
         "bob received the attachment-bearing DM", sent is not None, str(bob_messages)
     )
     if sent is not None:
-        urls = [a.get("url") for a in (sent.get("attachments") or [])]
+        urls = [
+            a if isinstance(a, str) else a.get("url")
+            for a in (sent.get("attachments") or [])
+        ]
         reporter.check(
             "the attachment URL round-tripped to bob",
             _ATTACHMENT_URL in urls,
