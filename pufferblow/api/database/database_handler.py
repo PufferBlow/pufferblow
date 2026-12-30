@@ -6082,8 +6082,11 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                     Pings.is_sender == False,
                 )
             else:
-                where_clause = (
-                    (Pings.sender_id == user_uuid) | (Pings.target_user_id == str(user_uuid))
+                # Each ping is stored twice (a sender-side and a receiver-side row), and both rows name both
+                # people, so match only the row that belongs to this user's side or every ping appears twice.
+                where_clause = or_(
+                    and_(Pings.sender_id == user_uuid, Pings.is_sender == True),
+                    and_(Pings.target_user_id == str(user_uuid), Pings.is_sender == False),
                 )
 
             stmt = (

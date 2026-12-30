@@ -381,6 +381,11 @@ class PingManager:
                 base_url=base_url,
             )
 
+        # Anything else must be a remote handle (user@domain) or an actor URI; a bare unknown name is just
+        # a user that does not exist here.
+        if "@" not in target and not target.lower().startswith(("http://", "https://")):
+            raise ValueError(f"No user named '{target}' on this instance.")
+
         # Remote handle or actor URI → federated
         return await self.send_federated_ping(
             sender_id=sender_id,
@@ -519,11 +524,18 @@ class PingManager:
         if ping.target_user_id != user_id:
             raise PermissionError("You are not the recipient of this ping.")
 
+        if ping.is_sender:
+            # The sender's own copy of a ping names the recipient too, but only the received copy can be acknowledged.
+            raise ValueError("Only a received ping can be acknowledged.")
+
         if ping.status in ("acked", "timeout", "failed"):
             raise ValueError(f"Ping is already in terminal state: {ping.status!r}.")
 
         now = self._now()
-        latency_ms = int((now - ping.sent_at).total_seconds() * 1000)
+        sent_at = ping.sent_at
+        if sent_at.tzinfo is None:  # SQLite hands datetimes back without their zone; they were stored as UTC
+            sent_at = sent_at.replace(tzinfo=datetime.timezone.utc)
+        latency_ms = int((now - sent_at).total_seconds() * 1000)
 
         self.database_handler.update_ping_status(
             ping_id=ping_id,

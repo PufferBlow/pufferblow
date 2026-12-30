@@ -20,6 +20,9 @@ other or on run order.
 | `storage/` | Uploads and storage path handling |
 | `security/` | SQL-injection detection, log redaction, CORS, private-network access |
 | `instance/` | Health, analytics, server look, bots, seed data |
+| `friends/` | Friend requests, friendships and request blocks |
+| `admin/` | Blocked IPs and background-task controls |
+| `pings/` | Pings between people on this instance |
 | `core/` | Database/session rules, caching, request plumbing |
 | `cli/` | CLI commands and logging |
 

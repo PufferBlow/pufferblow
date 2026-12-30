@@ -962,6 +962,23 @@ the sender or anyone with `delete_messages` may delete it.
 
 ---
 
+## Friends
+
+All routes under `/api/v1/friends`, with `auth_token` as a query parameter. Friendships are between
+two accounts; each request is a row that goes from `pending` to `accepted`.
+
+| Route | Purpose |
+|---|---|
+| `POST /requests` | Send a request. Body: `{ "target_user_id" }` or `{ "target_username", "target_origin_server"? }` (exactly one form; unknown name `404`, neither `400`, yourself `400`). Returns `201` with the `friendship`. |
+| `GET /requests` | `{ incoming, outgoing }` pending requests. |
+| `POST /requests/{friendship_id}/accept` | Accept. Only the addressee can. |
+| `DELETE /requests/{friendship_id}` | The sender cancels, or the addressee rejects. |
+| `GET /` | Accepted friends, each with `other_user_id`. |
+| `DELETE /{other_user_id}` | Unfriend. Idempotent: `{ "removed": false }` for a stranger. |
+| `POST /blocks` | Block requests from `{ "target_user_id" }`. Drops any pending request from them. Accepted friendships stay. |
+| `GET /blocks` | Who you have blocked. |
+| `DELETE /blocks/{blocked_user_id}` | Lift a block. Idempotent. |
+
 ## Notifications
 
 All routes under `/api/v1/notifications`. Notifications are the
@@ -1619,7 +1636,9 @@ Returns the instance's `server-info` if reachable, plus latency.
 
 ### `POST /api/v1/ping/ack/{ping_id}`
 
-Acknowledge a received ping.
+Acknowledge a received ping. Use the `ping_id` from `GET /api/v1/ping/pending` (the received copy).
+Only the recipient can acknowledge, and the sender's own copy of a ping (the id `send` returns) is
+refused.
 
 ```json
 { "auth_token": "<token>" }
@@ -1723,14 +1742,18 @@ Block an IP. Requires `manage_blocked_ips`.
 }
 ```
 
+`ip` must be a valid IPv4 or IPv6 address (anything else is a `400`) and is stored in its
+canonical short form (`2001:0db8::0001` becomes `2001:db8::1`). Blocking an address that is
+already blocked is a `400`.
+
 ### `POST /api/v1/blocked-ips/unblock`
 
-Unblock. Same body without `reason`.
+Unblock. Same body without `reason`. Unblocking an address that is not blocked is a `400`.
 
 ### `POST /api/v1/background-tasks/status`
 
 List background tasks and their state (enabled, last run, next
-run, success count). Requires `manage_server_settings`.
+run, success count). Requires `manage_background_tasks`.
 
 ```json
 { "auth_token": "<token>" }
@@ -1738,7 +1761,7 @@ run, success count). Requires `manage_server_settings`.
 
 ### `POST /api/v1/background-tasks/run`
 
-Run a background task on demand. Requires `manage_server_settings`.
+Run a background task on demand. Requires `manage_background_tasks`.
 
 ```json
 { "auth_token": "<token>", "task_id": "optimize_unprocessed_images" }
@@ -1759,7 +1782,7 @@ Enable or disable a task.
 ### `POST /api/v1/background-tasks/backup-config`
 
 Update the database-backup task's configuration. Requires
-`manage_server_settings`.
+`manage_background_tasks`.
 
 ```json
 {

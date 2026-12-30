@@ -27,7 +27,7 @@ class Pings(Base):
     __allow_unmapped__ = True
 
     ping_id: Mapped[UUID] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         primary_key=True,
         default=uuid4,
         nullable=False,
@@ -40,7 +40,7 @@ class Pings(Base):
 
     # Who sent the ping (always a local user)
     sender_id: Mapped[UUID] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
