@@ -1,4 +1,4 @@
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from loguru import logger
 
 # Utils
@@ -45,7 +45,7 @@ class SecurityChecksHandler:
             None.
         """
         if not self.user_manager.check_user(user_id=user_id):
-            return ORJSONResponse(
+            return JSONResponse(
                 status_code=404,
                 content={
                     "error": f"The target user's user_id='{user_id}' not found. Please make sure to pass the correct one"
@@ -87,7 +87,7 @@ class SecurityChecksHandler:
                 logger.warning(
                     f"Authentication failed: invalid token for user_id={user_id}"
                 )
-                return ORJSONResponse(
+                return JSONResponse(
                     status_code=404,
                     content={
                         "error": "'auth_token' expired/unvalid or 'user_id' doesn't exists. Please try again."
@@ -97,7 +97,7 @@ class SecurityChecksHandler:
             # A token is not enough: someone waiting, declined, or who left is not a member.
             refused = self.user_manager.membership_error(user_id)
             if refused:
-                return ORJSONResponse(status_code=403, content={"error": refused})
+                return JSONResponse(status_code=403, content={"error": refused})
 
         # Then check if the user_id exists
         if user_id is not None:
@@ -110,7 +110,7 @@ class SecurityChecksHandler:
                 logger.warning(
                     f"Authentication failed: user_id does not exist: {user_id}"
                 )
-                return ORJSONResponse(
+                return JSONResponse(
                     status_code=404,
                     content={
                         "error": f"The target user's user_id='{user_id}' not found. Please make sure to pass the correct one"
@@ -133,7 +133,7 @@ class SecurityChecksHandler:
             None.
         """
         if not self.auth_token_manager.check_auth_token_format(auth_token=auth_token):
-            return ORJSONResponse(
+            return JSONResponse(
                 content={
                     "error": "Bad auth_token format. Please check your auth_token and try again."
                 },
@@ -152,7 +152,7 @@ class SecurityChecksHandler:
             None.
         """
         if self.user_manager.check_username(username=username):
-            return ORJSONResponse(
+            return JSONResponse(
                 content={
                     "error": "username already exists. Please change it and try again later"
                 },
@@ -180,7 +180,7 @@ class SecurityChecksHandler:
             #     )
             # )
 
-            return ORJSONResponse(
+            return JSONResponse(
                 content={
                     "error": (
                         f"status value status='{status}' not found. Accepted values "
@@ -216,7 +216,7 @@ class SecurityChecksHandler:
             #     )
             # )
 
-            return ORJSONResponse(
+            return JSONResponse(
                 content={"error": "Invalid password. Please try again later."},
                 status_code=401,
             )
@@ -241,7 +241,7 @@ class SecurityChecksHandler:
             #     )
             # )
 
-            return ORJSONResponse(
+            return JSONResponse(
                 content={
                     "error": "Cannot reset authentication token. Suspension time has not elapsed."
                 },
@@ -269,7 +269,7 @@ class SecurityChecksHandler:
             if not self.user_manager.has_privilege(
                 user_id=user_id, privilege_id=privilege_id
             ):
-                return ORJSONResponse(
+                return JSONResponse(
                     status_code=403,
                     content={
                         "error": f"Access forbidden. Missing required privilege: {privilege_id}"
@@ -280,7 +280,7 @@ class SecurityChecksHandler:
         is_server_owner = self.user_manager.is_server_owner(user_id=user_id)
         is_allowed = check_if_server_owner and is_server_owner
         if not is_allowed:
-            return ORJSONResponse(
+            return JSONResponse(
                 status_code=403,
                 content={
                     "error": "Access forbidden. Only the server owner can access this route"
@@ -306,7 +306,7 @@ class SecurityChecksHandler:
             #     )
             # )
 
-            return ORJSONResponse(
+            return JSONResponse(
                 status_code=404,
                 content={
                     "error": "The provided channel ID does not exist or could not be found. Please make sure you have entered a valid channel ID and try again."
@@ -327,7 +327,7 @@ class SecurityChecksHandler:
         channels_names = self.database_handler.get_channels_names()
 
         if channel_name in channels_names:
-            return ORJSONResponse(
+            return JSONResponse(
                 status_code=409,
                 content={
                     "error": "Channel name already exists, please change it and try again."
@@ -346,7 +346,7 @@ class SecurityChecksHandler:
             None.
         """
         if not self.messages_manager.check_message(message_id=message_id):
-            return ORJSONResponse(
+            return JSONResponse(
                 content={
                     "error": "The provided `message_id` is not valid or it doesn't exists, please change it and try again."
                 },

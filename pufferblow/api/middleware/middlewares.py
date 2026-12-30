@@ -5,7 +5,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timedelta
 
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import BaseModel, Field, ValidationError
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -185,7 +185,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             api_initializer.database_handler.increment_blocked_ip_attempt(ip=client_ip)
         except Exception:
             pass
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=403,
             content={
                 "message": "Malicious activities detected, you have been blocked. To get unblocked you can try reaching out to the server owner to manually unblock you."
@@ -251,7 +251,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
                 cooldown_until = 0
             if cooldown_until > now_epoch:
                 retry_after_seconds = max(cooldown_until - now_epoch, 1)
-                return ORJSONResponse(
+                return JSONResponse(
                     status_code=429,
                     headers={"Retry-After": str(retry_after_seconds)},
                     content={
@@ -317,7 +317,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             api_initializer.database_handler.save_blocked_ip_to_blocked_ips(
                 blocked_ip=blocked_ip
             )
-            return ORJSONResponse(
+            return JSONResponse(
                 status_code=403,
                 content={
                     "message": "Malicious activities detected, you have been blocked. To get unblocked you can try reaching out to the server owner to manually unblock you."
@@ -331,7 +331,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
                 now_epoch + cooldown_seconds,
                 ttl=cooldown_seconds,
             )
-            return ORJSONResponse(
+            return JSONResponse(
                 status_code=429,
                 headers={"Retry-After": str(cooldown_seconds)},
                 content={
@@ -340,7 +340,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
                 },
             )
 
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=429,
             content={"message": "Rate limit exceeded. Please try again later."},
         )
@@ -392,7 +392,7 @@ class _FallbackInProcessRateLimit:
             cooldown_until = self.cooldowns_per_ip.get(client_ip)
             if cooldown_until and now < cooldown_until:
                 retry_after_seconds = int((cooldown_until - now).total_seconds())
-                return ORJSONResponse(
+                return JSONResponse(
                     status_code=429,
                     headers={"Retry-After": str(max(retry_after_seconds, 1))},
                     content={
@@ -434,7 +434,7 @@ class _FallbackInProcessRateLimit:
                     api_initializer.database_handler.save_blocked_ip_to_blocked_ips(
                         blocked_ip=blocked_ip
                     )
-                    return ORJSONResponse(
+                    return JSONResponse(
                         status_code=403,
                         content={
                             "message": "Malicious activities detected, you have been blocked. To get unblocked you can try reaching out to the server owner to manually unblock you."
@@ -446,7 +446,7 @@ class _FallbackInProcessRateLimit:
                     self.cooldowns_per_ip[client_ip] = now + timedelta(
                         seconds=cooldown_seconds
                     )
-                    return ORJSONResponse(
+                    return JSONResponse(
                         status_code=429,
                         headers={"Retry-After": str(cooldown_seconds)},
                         content={
@@ -455,7 +455,7 @@ class _FallbackInProcessRateLimit:
                         },
                     )
 
-                return ORJSONResponse(
+                return JSONResponse(
                     status_code=429,
                     content={"message": "Rate limit exceeded. Please try again later."},
                 )
@@ -570,7 +570,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         try:
             model(**dict(query_params))
         except ValidationError as e:
-            return ORJSONResponse(
+            return JSONResponse(
                 status_code=422, content={"message": f"Validation error: {e}"}
             )
         return None
@@ -680,14 +680,14 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                     "after SQL injection threshold"
                 )
 
-            return ORJSONResponse(
+            return JSONResponse(
                 status_code=403,
                 content={
                     "message": "Malicious activities detected, you have been blocked. To get unblocked you can try reaching out to the server owner to manually unblock you."
                 },
             )
 
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=400,
             content={
                 "error": "Request rejected: query parameter contains a disallowed pattern."
