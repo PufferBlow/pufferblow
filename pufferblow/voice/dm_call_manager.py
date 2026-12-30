@@ -238,6 +238,8 @@ class DmCallManager:
                     DmCallFinished.logged.is_(True),
                     DmCallFinished.ended_at < self._now() - datetime.timedelta(days=1),
                 )
+                # Compared by the database: SQLite's dates come back without a zone, which Python won't compare.
+                .execution_options(synchronize_session=False)
             )
             return done
 
@@ -293,6 +295,12 @@ class DmCallManager:
             self._expire(session)
             if self._in_call(session, caller_id):
                 self._fail(session, CallBusy("You are already on a call"))
+            # Before the pair's own row is read, so that one is never deleted and then updated.
+            session.execute(
+                delete(DmCallRecent)
+                .where(DmCallRecent.started_at < now - datetime.timedelta(seconds=60))
+                .execution_options(synchronize_session=False)
+            )
             recent = session.get(DmCallRecent, (str(caller_id), str(callee_id)))
             if (
                 recent is not None
@@ -302,11 +310,6 @@ class DmCallManager:
                 self._fail(
                     session, CallBusy("Please wait a moment before calling them again")
                 )
-            session.execute(
-                delete(DmCallRecent).where(
-                    DmCallRecent.started_at < now - datetime.timedelta(seconds=60)
-                )
-            )
             if recent is None:
                 session.add(
                     DmCallRecent(
