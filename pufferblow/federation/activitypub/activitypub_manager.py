@@ -6,6 +6,8 @@
 - ``inbox``: Receiving activities: handling each once, and handing it to the module for its type.
 - ``follows``: Follow, Accept, Reject and Undo.
 - ``direct_messages``: Direct messages: sending, editing, deleting, forwarding and receiving them.
+- ``published``: What was sent, served back at its ID to those it was sent to.
+- ``content``: Message text as HTML and back.
 - ``conversations``: Reading conversations back: their ids, their messages and the list of them.
 - ``reactions``: Reactions on direct messages (Like, and undoing it).
 - ``calls``: The record of a direct call in its conversation.
@@ -45,6 +47,7 @@ from pufferblow.federation.activitypub.direct_messages import DirectMessageMixin
 from pufferblow.federation.activitypub.follows import FollowMixin
 from pufferblow.federation.activitypub.inbox import InboxMixin
 from pufferblow.federation.activitypub.pings import PingMixin
+from pufferblow.federation.activitypub.published import PublishedMixin
 from pufferblow.federation.activitypub.reactions import ReactionMixin
 from pufferblow.federation.activitypub.remote import RemoteActorMixin
 
@@ -56,6 +59,7 @@ class ActivityPubManager(
     InboxMixin,
     FollowMixin,
     DirectMessageMixin,
+    PublishedMixin,
     ConversationMixin,
     ReactionMixin,
     CallMixin,
