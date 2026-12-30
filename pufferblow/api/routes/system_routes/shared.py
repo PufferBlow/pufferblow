@@ -11,10 +11,9 @@ from fastapi import Form, HTTPException
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from pufferblow.api.dependencies import get_current_user
 from pufferblow.api.schemas import UploadAuthForm
 from pufferblow.core.bootstrap import api_initializer
-from pufferblow.core.errors import ApiError
-from pufferblow.core.utils.extract_user_id import extract_user_id
 from pufferblow.database.tables.activity_audit import ActivityAudit
 from pufferblow.storage.path_utils import (
     extract_local_media_path,
@@ -81,12 +80,8 @@ async def parse_upload_auth_form(
 
 
 def extract_user(auth_token: str) -> str:
-    """Extract current user id from auth token (and refuse someone who is not an active member)."""
-    user_id = extract_user_id(auth_token=auth_token)
-    refused = api_initializer.user_manager.membership_error(user_id)
-    if refused:
-        raise ApiError(refused)
-    return user_id
+    """The current user's id. A bad token, a ban and a lost membership are refused as on every other route."""
+    return get_current_user(auth_token)
 
 
 def require_component(component: str):

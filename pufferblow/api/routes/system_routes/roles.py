@@ -12,7 +12,7 @@ from pufferblow.api.routes.system_routes.shared import (
     log_activity,
     parse_upload_auth_form,
     require_component,
-    require_server_owner,
+    require_privilege,
 )
 from pufferblow.api.schemas import (
     PrivilegeListRequest,
@@ -31,7 +31,11 @@ from pufferblow.services.appearance.role_badges import (
     check_badge_image,
     effective_badge,
 )
-from pufferblow.services.roles.constants import DEFAULT_ROLE_ID, RESERVED_ROLE_IDS
+from pufferblow.services.roles.constants import (
+    DEFAULT_ROLE_ID,
+    OWNER_ROLE_ID,
+    RESERVED_ROLE_IDS,
+)
 
 router = APIRouter(prefix="/api/v1/system")
 
@@ -41,6 +45,29 @@ async def _refresh_channel_access() -> None:
     manager = api_initializer.websockets_manager
     if manager is not None and api_initializer.authorizer is not None:
         await manager.refresh_channel_access(api_initializer.authorizer)
+
+
+MANAGE_ROLES = "manage_server_privileges"
+
+
+def _require_role_manager(auth_token: str) -> tuple[str, set[str] | None]:
+    """Who is asking, and the privileges they may hand out (None for the owner: all of them)."""
+    user_manager = require_component("user_manager")
+    user_id = require_privilege(auth_token, MANAGE_ROLES)
+    if user_manager.is_server_owner(user_id=user_id):
+        return user_id, None
+    return user_id, user_manager.get_user_privileges(user_id=user_id)
+
+
+def _check_reach(reach: set[str] | None, privileges_ids) -> None:
+    """Refuse to touch or hand out a privilege the person asking does not hold themselves."""
+    beyond = sorted(set(privileges_ids or []) - reach) if reach is not None else []
+    if beyond:
+        raise ApiError(
+            ErrorCode.AUTH_PRIVILEGE_DENIED,
+            user_message="You can only manage roles that allow no more than you can do yourself.",
+            details={"privileges": beyond},
+        )
 
 
 def _slugify_role_name(role_name: str) -> str:
@@ -57,7 +84,11 @@ def _serialize_role(database_handler, role) -> dict:
         "privileges_ids": list(role.privileges_ids or []),
         "is_system": database_handler.is_system_role(role.role_id),
         "user_count": database_handler.count_users_for_role(role.role_id),
-        "badge": effective_badge(role.role_id, getattr(role, "badge", None)),
+        "can_edit": role.role_id != OWNER_ROLE_ID,
+        "can_delete": not database_handler.is_system_role(role.role_id),
+        "badge": effective_badge(
+            role.role_id, getattr(role, "badge", None), role.privileges_ids or []
+        ),
     }
 
 
@@ -90,7 +121,7 @@ def list_roles_route(request: RoleListRequest):
 @router.post("/privileges/list", status_code=200)
 def list_privileges_route(request: PrivilegeListRequest):
     """List privileges that can be attached to custom roles."""
-    require_server_owner(request.auth_token)
+    _require_role_manager(request.auth_token)
     database_handler = require_component("database_handler")
     return {
         "status_code": 200,
@@ -108,7 +139,7 @@ def list_privileges_route(request: PrivilegeListRequest):
 @router.post("/roles", status_code=201)
 def create_role_route(request: RoleCreateRequest):
     """Create a custom instance role."""
-    owner_user_id = require_server_owner(request.auth_token)
+    actor_id, reach = _require_role_manager(request.auth_token)
     database_handler = require_component("database_handler")
     role_name = request.role_name.strip()
     if not role_name:
@@ -121,6 +152,8 @@ def create_role_route(request: RoleCreateRequest):
             status_code=422,
             detail=f"Unknown privileges: {', '.join(unknown_privileges)}",
         )
+
+    _check_reach(reach, request.privileges_ids)
 
     badge = (
         _checked_badge(request.badge, request.privileges_ids)
@@ -154,7 +187,7 @@ def create_role_route(request: RoleCreateRequest):
     )
     log_activity(
         activity_type="role_created",
-        user_id=owner_user_id,
+        user_id=actor_id,
         title=f"Role {role.role_name} created",
         description=f"Custom role '{role.role_name}' was created.",
         metadata={"role_id": role.role_id, "privileges_ids": role.privileges_ids},
@@ -168,18 +201,26 @@ def create_role_route(request: RoleCreateRequest):
 
 @router.put("/roles/{role_id}", status_code=200)
 async def update_role_route(role_id: str, request: RoleUpdateRequest):
-    """Update a custom instance role."""
-    owner_user_id = await run_in_threadpool(require_server_owner, request.auth_token)
+    """Update a role. Every role but the owner's can be changed, the built-in ones included."""
+    reply = await run_in_threadpool(_update_role, role_id, request)
+    # Everyone holding this role may have gained or lost private channels.
+    await _refresh_channel_access()
+    return reply
+
+
+def _update_role(role_id: str, request: RoleUpdateRequest) -> dict:
+    actor_id, reach = _require_role_manager(request.auth_token)
     database_handler = require_component("database_handler")
     role_name = request.role_name.strip()
     if not role_name:
         raise HTTPException(status_code=422, detail="Role name cannot be empty.")
 
-    if database_handler.is_system_role(role_id):
-        raise HTTPException(
-            status_code=403,
-            detail="Built-in instance roles cannot be edited.",
-        )
+    if role_id == OWNER_ROLE_ID:
+        raise HTTPException(status_code=403, detail="The owner role cannot be edited.")
+
+    current = database_handler.get_role(role_id)
+    if current is None:
+        raise HTTPException(status_code=404, detail="Role not found.")
 
     valid_privileges = database_handler.get_privilege_ids()
     unknown_privileges = sorted(set(request.privileges_ids) - valid_privileges)
@@ -189,27 +230,14 @@ async def update_role_route(role_id: str, request: RoleUpdateRequest):
             detail=f"Unknown privileges: {', '.join(unknown_privileges)}",
         )
 
+    _check_reach(reach, current.privileges_ids)
+    _check_reach(reach, request.privileges_ids)
+
     badge = None
     if request.badge is not None and not request.remove_badge:
         badge = _checked_badge(request.badge, request.privileges_ids)
-    else:
-        # The role keeps its badge, so it must still be allowed to have it: a staff badge needs a moderation privilege.
-        current = database_handler.get_role(role_id)
-        kept = getattr(current, "badge", None) if current is not None else None
-        if kept and not request.remove_badge:
-            _checked_badge(
-                {
-                    key: kept.get(key)
-                    for key in ("tier", "tone", "glyph", "image_url")
-                    if kept.get(key) is not None
-                },
-                request.privileges_ids,
-            )
-    if badge is not None:
-        current = database_handler.get_role(role_id)
         if (
-            current is not None
-            and not getattr(current, "badge", None)
+            not getattr(current, "badge", None)
             and database_handler.count_badged_roles() >= MAX_BADGED_ROLES
         ):
             raise ApiError(
@@ -228,19 +256,18 @@ async def update_role_route(role_id: str, request: RoleUpdateRequest):
     if updated_role is None:
         raise HTTPException(status_code=404, detail="Role not found.")
 
-    # Everyone holding this role may have gained or lost private channels.
-    await _refresh_channel_access()
-
     log_activity(
         activity_type="role_updated",
-        user_id=owner_user_id,
+        user_id=actor_id,
         title=f"Role {updated_role.role_name} updated",
-        description=f"Custom role '{updated_role.role_name}' was updated.",
+        description=f"Role '{updated_role.role_name}' was updated.",
         metadata={
             "role_id": updated_role.role_id,
             "privileges_ids": updated_role.privileges_ids,
             "badge": effective_badge(
-                updated_role.role_id, getattr(updated_role, "badge", None)
+                updated_role.role_id,
+                getattr(updated_role, "badge", None),
+                updated_role.privileges_ids or [],
             ),
         },
     )
@@ -252,9 +279,15 @@ async def update_role_route(role_id: str, request: RoleUpdateRequest):
 
 
 @router.delete("/roles/{role_id}", status_code=200)
-def delete_role_route(role_id: str, auth_token: str):
-    """Delete a custom instance role."""
-    owner_user_id = require_server_owner(auth_token)
+async def delete_role_route(role_id: str, auth_token: str):
+    """Delete a custom role. Whoever holds it loses it and keeps their other roles."""
+    reply = await run_in_threadpool(_delete_role, role_id, auth_token)
+    await _refresh_channel_access()
+    return reply
+
+
+def _delete_role(role_id: str, auth_token: str) -> dict:
+    actor_id, reach = _require_role_manager(auth_token)
     database_handler = require_component("database_handler")
 
     if database_handler.is_system_role(role_id):
@@ -263,21 +296,20 @@ def delete_role_route(role_id: str, auth_token: str):
             detail="Built-in instance roles cannot be deleted.",
         )
 
-    if database_handler.count_users_for_role(role_id) > 0:
-        raise HTTPException(
-            status_code=409,
-            detail="This role is still assigned to one or more users.",
-        )
-
+    role = database_handler.get_role(role_id)
+    if role is None:
+        raise HTTPException(status_code=404, detail="Role not found.")
+    _check_reach(reach, role.privileges_ids)
+    holders = database_handler.count_users_for_role(role_id)
     if not database_handler.delete_role(role_id):
         raise HTTPException(status_code=404, detail="Role not found.")
 
     log_activity(
         activity_type="role_deleted",
-        user_id=owner_user_id,
-        title=f"Role {role_id} deleted",
-        description=f"Custom role '{role_id}' was deleted.",
-        metadata={"role_id": role_id},
+        user_id=actor_id,
+        title=f"Role {role.role_name} deleted",
+        description=f"Custom role '{role.role_name}' was deleted.",
+        metadata={"role_id": role_id, "holders": holders},
     )
     return {"status_code": 200, "message": "Role deleted successfully."}
 
@@ -285,7 +317,13 @@ def delete_role_route(role_id: str, auth_token: str):
 @router.put("/users/{target_user_id}/roles", status_code=200)
 async def update_user_roles_route(target_user_id: str, request: UserRolesUpdateRequest):
     """Replace a user's assigned role ids on this instance."""
-    owner_user_id = await run_in_threadpool(require_server_owner, request.auth_token)
+    reply = await run_in_threadpool(_update_user_roles, target_user_id, request)
+    await _refresh_channel_access()
+    return reply
+
+
+def _update_user_roles(target_user_id: str, request: UserRolesUpdateRequest) -> dict:
+    actor_id, reach = _require_role_manager(request.auth_token)
     database_handler = require_component("database_handler")
     user_manager = require_component("user_manager")
 
@@ -304,6 +342,17 @@ async def update_user_roles_route(target_user_id: str, request: UserRolesUpdateR
             detail=f"Unknown roles: {', '.join(sorted(missing_role_ids))}",
         )
 
+    if reach is not None:
+        held = set(user_manager.get_user_role_ids(user_id=target_user_id))
+        if OWNER_ROLE_ID in held:
+            raise ApiError(
+                ErrorCode.AUTH_PRIVILEGE_DENIED,
+                user_message="Only the owner can change the owner's roles.",
+            )
+        for role_id in held ^ set(normalized_role_ids):
+            role = database_handler.get_role(role_id)
+            _check_reach(reach, role.privileges_ids if role is not None else [])
+
     try:
         updated_user = user_manager.update_user_roles(
             target_user_id=target_user_id,
@@ -312,11 +361,9 @@ async def update_user_roles_route(target_user_id: str, request: UserRolesUpdateR
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    await _refresh_channel_access()
-
     log_activity(
         activity_type="user_roles_updated",
-        user_id=owner_user_id,
+        user_id=actor_id,
         title=f"Roles updated for {updated_user.username}",
         description=f"Updated instance roles for user '{updated_user.username}'.",
         metadata={
@@ -341,7 +388,7 @@ async def upload_role_badge_image_route(
     file: UploadFile = Form(..., description="A 128 x 128 PNG under 256 KB"),
 ):
     """Upload the picture for an image badge; the role's badge then points at the returned `url`."""
-    owner_user_id = await run_in_threadpool(require_server_owner, form_data.auth_token)
+    actor_id, _ = await run_in_threadpool(_require_role_manager, form_data.auth_token)
     storage_manager = require_component("storage_manager")
 
     content = await file.read(IMAGE_MAX_BYTES + 1)
@@ -357,7 +404,7 @@ async def upload_role_badge_image_route(
 
     storage_url, _, _, _, _ = await storage_manager.upload_file(
         file=file,
-        user_id=owner_user_id,
+        user_id=actor_id,
         reference_type="role_badge",
         force_category="badges",
         check_duplicates=True,

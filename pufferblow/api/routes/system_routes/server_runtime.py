@@ -13,7 +13,6 @@ from urllib.request import Request, urlopen
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from pufferblow.api.dependencies import require_server_owner
 from pufferblow.api.schemas import (
     AuthTokenQuery,
     RuntimeConfigRequest,
@@ -282,13 +281,13 @@ def build_instance_health_details() -> dict:
 
 @router.get("/api/v1/system/health", status_code=200)
 async def instance_health_details_route(auth_token: str):
-    """The detailed health of this instance, for its admins (the status page).
+    """The detailed health of this instance, for whoever may see server stats (the status page).
 
     ``/healthz`` stays the small answer anyone can ask. This one adds the version, how long the process
     has been up, per-check timings, request latency over the last day, resource use, 90 days of uptime,
     recent incidents and the instances this one is linked to.
     """
-    await run_in_threadpool(require_server_owner, auth_token)
+    await run_in_threadpool(require_privilege, auth_token, "view_server_stats")
     import asyncio
 
     return {
