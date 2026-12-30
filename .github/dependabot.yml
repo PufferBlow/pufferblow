@@ -29,6 +29,12 @@ updates:
           - "minor"
           - "patch"
       # Security fixes for any package are grouped per update so one review covers them.
+      # Major bumps may break things, so they arrive together in their own pull request, separate from
+      # the routine minor/patch group above.
+      python-major:
+        applies-to: version-updates
+        update-types:
+          - "major"
       python-security:
         applies-to: security-updates
         patterns:
@@ -44,6 +50,10 @@ updates:
       - "docker"
     commit-message:
       prefix: "build(docker)"
+    groups:
+      docker:
+        patterns:
+          - "*"
 
   # Images named in the compose file.
   - package-ecosystem: "docker-compose"
@@ -55,6 +65,10 @@ updates:
       - "docker"
     commit-message:
       prefix: "build(docker)"
+    groups:
+      docker:
+        patterns:
+          - "*"
 
   # Actions used by the workflows (pinned versions go stale and actions run with repository access).
   - package-ecosystem: "github-actions"

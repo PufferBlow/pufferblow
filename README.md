@@ -1,20 +1,12 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/PufferBlow/client/main/public/pufferblow-logo.svg" width="120" alt="Pufferblow logo" />
+<img src="pufferblow/assets/default-art/avatars/pb-avatar-default-graphite.svg" width="120" alt="Pufferblow logo" />
 
 # Pufferblow
 
 **A self-hosted, open-source community platform built for privacy and control.**
 
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Lint](https://img.shields.io/github/actions/workflow/status/PufferBlow/pufferblow/lint.yaml?branch=main&style=flat-square&label=lint)](https://github.com/PufferBlow/pufferblow/actions/workflows/lint.yaml)
-[![GitHub Stars](https://img.shields.io/github/stars/PufferBlow/pufferblow?style=flat-square&color=yellow)](https://github.com/PufferBlow/pufferblow/stargazers)
-[![GitHub Issues](https://img.shields.io/github/issues/PufferBlow/pufferblow?style=flat-square)](https://github.com/PufferBlow/pufferblow/issues)
-[![Version](https://img.shields.io/badge/version-0.0.1--beta-orange?style=flat-square)](https://github.com/PufferBlow/pufferblow/releases)
-
-> **Note:** The project is currently in beta. Breaking changes may occur before v1.0. Read [What v1.0 Does and Doesn't Do](V1_0_CAVEATS.md) before deploying — it spells out which features are real today (search, voice, federation) and which (E2EE, simulcast, FTS) are explicitly deferred.
+> **Note:** The project is currently in beta. Breaking changes may occur before v1.0. Read [What v1.0 Does and Doesn't Do](docs/operator/release-notes-v1.0.md) before deploying — it spells out which features are real today (search, voice, federation) and which (E2EE, simulcast, group DMs, persistent federation retries) are explicitly deferred.
 
 </div>
 
@@ -29,10 +21,10 @@ You host the server on your own machine or VPS. You control the data, the rules,
 Key properties:
 
 - **Self-hosted** — runs on any Linux machine or VPS; no cloud dependency
-- **Encrypted at rest** — messages are AES-encrypted in the database; passwords hashed with bcrypt. (Transport is TLS; end-to-end encryption is on the roadmap, not in v1.0 — see [`V1_0_CAVEATS.md`](V1_0_CAVEATS.md).)
+- **Encrypted at rest** — messages are AES-encrypted in the database; passwords hashed with bcrypt. (Transport is TLS; end-to-end encryption is on the roadmap, not in v1.0 — see the [v1.0 release notes](docs/operator/release-notes-v1.0.md).)
 - **Federated** — instances can connect to each other via ActivityPub, so communities on separate servers can interact
 - **Role-based** — a fine-grained privilege system lets you delegate moderation, file management, channel control, and more
-- **Voice-capable** — integrated WebRTC voice channels through the companion `media-sfu` service
+- **Voice-capable** — integrated WebRTC voice and screen share through the companion `media-sfu` service
 - **Extensible** — a REST API and official Python SDK (`pypufferblow`) let you build bots and integrations
 
 ---
@@ -52,7 +44,7 @@ Pufferblow is made up of four repositories that work together:
 
 ## Requirements
 
-- Python 3.10 or later
+- Python 3.11 or later
 - PostgreSQL 14 or later
 - A Linux or macOS host (Windows via WSL is supported for development)
 
@@ -178,8 +170,8 @@ The REST API is available at `/api/v1/`. Interactive documentation (Swagger UI) 
 
 | Endpoint | Description |
 |---|---|
-| `GET /healthz` | Control-plane health |
-| `GET /readyz` | Readiness check |
+| `GET /healthz` | Instance health (database, managers, media-sfu) |
+| `GET /readyz` | Alias of `/healthz`, same payload |
 | `GET /api/v1/system/instance-health` | Full health including media-sfu |
 
 ### Core Resources
@@ -228,14 +220,6 @@ The REST API is available at `/api/v1/`. Interactive documentation (Swagger UI) 
 
 ---
 
-## Role & Privilege System
-
-Every instance ships with four built-in roles: `owner`, `admin`, `moderator`, and `user`. Custom roles can be created from a catalogue of granular privileges:
-
-`create_channels` · `delete_channels` · `edit_channels` · `manage_channel_users` · `view_private_channels` · `send_messages` · `delete_messages` · `edit_messages` · `ban_users` · `mute_users` · `moderate_content` · `view_audit_logs` · `manage_storage` · `upload_files` · `delete_files` · `view_files` · `manage_server_settings` · `manage_server_privileges` · `view_server_stats` · `manage_background_tasks` · `manage_blocked_ips` · `view_users` · `edit_users` · `reset_user_tokens`
-
----
-
 ## Federation
 
 Pufferblow implements a subset of ActivityPub so instances can talk to each other:
@@ -243,6 +227,11 @@ Pufferblow implements a subset of ActivityPub so instances can talk to each othe
 - Follow remote users (`user@other-instance.org`)
 - Send and receive cross-instance direct messages
 - Resolve remote actor profiles via WebFinger
+- Sign outbound activities and verify inbound ones (HTTP Signatures)
+- Allow, limit or block specific instances (`/api/v1/federation/peers`)
+
+Channels do not federate in real time, and a failed delivery is retried
+only 3 times in-process (no persistent queue).
 
 Relevant endpoints: `/.well-known/webfinger`, `/ap/users/{id}`, `/api/v1/federation/*`
 
@@ -255,7 +244,7 @@ debugging stuck deliveries — see [Federation](docs/operator/federation.md).
 
 | Doc                                          | Purpose                                                            |
 | -------------------------------------------- | ------------------------------------------------------------------ |
-| [V1_0_CAVEATS.md](V1_0_CAVEATS.md)           | What ships in v1.0 and what's deferred.                            |
+| [v1.0 release notes](docs/operator/release-notes-v1.0.md) | What ships in v1.0 and what's deferred.                            |
 | [Docker](docs/operator/docker.md)            | One-command Compose stack: services, ports, env vars.              |
 | [Operations & CLI](docs/operator/operations.md) | CLI reference, secret rotation, storage, audit log, blocked IPs. |
 | [Backup & Restore](docs/operator/backup.md)  | What to back up, how often, and how to restore on a fresh host.    |
@@ -278,32 +267,6 @@ Contributions are welcome. Please open an issue before starting work on a non-tr
 2. Create a branch: `git checkout -b feature/your-feature`
 3. Commit your changes: `git commit -m "feat: describe the change"`
 4. Open a pull request against `main`
-
----
-
-## Contributors
-
-<!-- ALL-CONTRIBUTORS-BADGE:START -->
-[![All Contributors](https://img.shields.io/badge/all_contributors-1-orange.svg?style=flat-square)](#contributors-)
-<!-- ALL-CONTRIBUTORS-BADGE:END -->
-
-<!-- ALL-CONTRIBUTORS-LIST:START -->
-<table>
-  <tbody>
-    <tr>
-      <td align="center" valign="top" width="14.28%">
-        <a href="http://ramsy0dev.github.io">
-          <img src="https://avatars.githubusercontent.com/u/86024158?v=4" width="80px;" alt="ramsy0dev" /><br />
-          <sub><b>ramsy0dev</b></sub>
-        </a><br />
-        <a href="https://github.com/PufferBlow/pufferblow/commits?author=ramsy0dev" title="Code">💻</a>
-        <a href="#maintenance-ramsy0dev" title="Maintenance">🚧</a>
-        <a href="https://github.com/PufferBlow/pufferblow/commits?author=ramsy0dev" title="Documentation">📖</a>
-      </td>
-    </tr>
-  </tbody>
-</table>
-<!-- ALL-CONTRIBUTORS-LIST:END -->
 
 ---
 

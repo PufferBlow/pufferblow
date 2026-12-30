@@ -4,7 +4,7 @@ Day-to-day operations for someone running a Pufferblow instance. Covers the
 CLI tool, runtime config, secret rotation, the IP blocklist, audit logs, and
 the storage backend. For first-time setup see
 [Docker](docker.md); for what v1.0 actually
-ships see [V1_0_CAVEATS.md](../../V1_0_CAVEATS.md).
+ships see [the v1.0 release notes](release-notes-v1.0.md).
 
 ---
 
@@ -169,7 +169,7 @@ docker compose -f docker-compose.prod.server.yml up -d
 | TURN long-term password | Existing TURN allocations. Voice mid-call drops briefly.            |
 
 There is no per-actor RSA key rotation today (federation). That's a v1.1
-hardening item — see [V1_0_CAVEATS.md](V1_0_CAVEATS.md).
+hardening item — see [the v1.0 release notes](release-notes-v1.0.md).
 
 ---
 
@@ -210,9 +210,10 @@ Migration is non-destructive on success: source files are kept until you
 explicitly remove them. Failed objects stay on the source so a re-run
 picks them up.
 
-S3 paths are SSE-encrypted at rest (server-side). The decryption key
-material lives in `config.toml`, NOT in S3 — losing the toml means the
-on-disk ciphertext is unrecoverable. Back it up (see
+When server-side encryption is enabled (`sse_enabled`; it is off by
+default), stored files are encrypted with AES-256-GCM on both the local
+and S3 backends. The key lives in `config.toml`, NOT in the bucket —
+losing the toml means the stored ciphertext is unrecoverable. Back it up (see
 [Backup & Restore](backup.md)).
 
 ---

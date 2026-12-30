@@ -31,6 +31,6 @@ You're building against the API or hacking on the server.
 
 ## Status
 
-Pufferblow is in `0.x` beta. Read
+Pufferblow is at version `0.0.1-beta`. Read
 [the v1.0 release notes](operator/release-notes-v1.0.md) before
 deploying — they spell out what ships in v1.0 and what's deferred.

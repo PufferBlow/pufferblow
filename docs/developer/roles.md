@@ -8,12 +8,15 @@ rather than relying on a hardcoded list.
 
 ## Role model
 
-Every instance is seeded with four immutable **system roles**:
+Every instance is seeded with three immutable **system roles**:
 
 - `owner`
-- `admin`
 - `moderator`
 - `user`
+
+There is no built-in `admin` role: it was retired, and existing
+holders were converted to `moderator`. The id `admin` is reserved, so
+a custom role cannot take it.
 
 System roles can't be deleted or edited through the instance
 role-management API. Owners can create additional **custom
@@ -28,7 +31,7 @@ Roles are composed from these privilege identifiers:
 
 - `create_users` · `delete_users` · `edit_users` · `view_users`
 - `reset_user_tokens`
-- `ban_users` · `mute_users`
+- `ban_users` · `mute_users` · `kick_users`
 
 ### Channels
 
@@ -52,6 +55,12 @@ Roles are composed from these privilege identifiers:
 - `view_server_stats` · `view_audit_logs`
 - `manage_blocked_ips`
 - `manage_background_tasks`
+- `manage_stickers`
+- `manage_invites` · `manage_join_requests`
+
+That is 31 privileges in total. Privileges are granted server-wide;
+private channels use a per-channel member list rather than per-channel
+privilege overrides.
 
 ## How privileges resolve
 

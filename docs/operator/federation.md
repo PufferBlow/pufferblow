@@ -6,7 +6,7 @@ cross-instance DMs and the follow/accept social graph. It does NOT do
 real-time channel federation at scale — see "Latency expectations"
 below for the honest version of what users will see.
 
-For the user-facing contract see [V1_0_CAVEATS.md](../../V1_0_CAVEATS.md).
+For the user-facing contract see the [v1.0 release notes](release-notes-v1.0.md).
 For deployment basics see [Docker](docker.md).
 
 ---
@@ -20,18 +20,18 @@ For deployment basics see [Docker](docker.md).
 | Inbox / shared inbox                           | ✅      | `/ap/users/{id}/inbox` + `/ap/inbox`.                      |
 | Follow / Accept flow                           | ✅      | Auto-accepts incoming follows (no approval UI in v1.0).    |
 | Direct messages across instances               | ✅      | Wraps DM payloads as ActivityPub Create+Note.              |
-| Outbound delivery retry                        | ✅      | Exponential backoff on 5xx / network errors.               |
+| Outbound delivery retry                        | 🟡      | 3 in-process attempts, backoff 1s then 2s, on 5xx / network errors. No persistent retry queue. |
 | Inbound replay dedup                           | ✅      | UNIQUE constraint on remote activity URIs.                 |
-| HTTP Signatures (inbound verification)         | ⚠️      | **Not enforced in v1.0.** Hardening item for v1.1.         |
-| HTTP Signatures (outbound signing)             | ⚠️      | **Not yet sent.** Some strict remotes will 401 you.        |
-| Instance blocklist / allowlist                 | ⬜      | Not in v1.0. Manual DB-level blocking only.                |
+| HTTP Signatures (inbound verification)         | ✅      | Enforced by default. `[activitypub] require_http_signatures = false` disables it (escape hatch for a misbehaving peer). |
+| HTTP Signatures (outbound signing)             | ✅      | Activities are signed with the sending actor's RSA key.    |
+| Instance mode + per-peer status                | 🟡      | `open` / `allowlist` / `closed` mode and `federating` / `pending` / `limited` / `blocked` per peer, via `/api/v1/federation/peers`. Only the `media` switch is enforced; `voice` and `discover` are recorded only. |
 | Cross-instance moderation (Flag, Block)        | ⬜      | Not in v1.0.                                               |
 | Real-time channel federation                   | ⬜      | Not attempted — see "Latency expectations."                |
 
-If the `⚠️` items are blockers for your threat model, defer running a
-publicly-federated instance until v1.1. The unsigned outbound case in
-particular means a future Mastodon/Misskey can decide to drop your
-activities without notice.
+If the `🟡` / `⬜` items are blockers for your threat model, defer
+running a publicly-federated instance until v1.1. In particular, a
+delivery that fails all of its attempts is dropped, not queued for
+later.
 
 ---
 
@@ -41,21 +41,22 @@ ActivityPub-over-HTTP is asynchronous. Every cross-instance message
 delivery is:
 
 ```
-local user → local API → outbox row → background delivery worker
-                                    → HTTP POST to remote inbox
+local user → local API → outbox row (log) → HTTP POST to remote inbox
+                                    (3 attempts, in-request)
                                     → remote API processes → remote user
 ```
 
-Practical numbers an operator should plan for:
+Rough numbers an operator should plan for (typical expectations, not
+measured guarantees):
 
 - **Same continent, both instances healthy:** 1–4 seconds end-to-end.
 - **Different continents:** 2–8 seconds.
-- **Remote instance slow / overloaded:** seconds to minutes; the
-  outbox queue handles retries automatically.
-- **Remote instance offline:** the delivery worker retries with
-  exponential backoff (30s → 2m → 10m → 1h → 6h, up to 5 attempts).
-  After that, the row sits in `dead_letter_federation` for manual
-  inspection.
+- **Remote instance slow / overloaded:** the POST is retried up to 3
+  times (1s, then 2s apart) and then given up on.
+- **Remote instance offline:** same 3 attempts, then the delivery
+  fails. There is no background worker, dead-letter table or
+  scheduled re-send, so the sender will not re-deliver it later. The
+  outbox table records what was sent, not delivery state.
 
 This is qualitatively different from local channel chat (which goes
 through the WebSocket gateway and lands in milliseconds). Users will
@@ -100,10 +101,11 @@ Both endpoints return JSON; both are safe to hit unauthenticated.
 
 | Endpoint    | Tells you                                                              |
 | ----------- | ---------------------------------------------------------------------- |
-| `/healthz`  | API process is alive.                                                  |
-| `/readyz`   | Database connected, managers wired, SFU bootstrap reachable.           |
+| `/healthz`  | Overall status, database, loaded managers and media-sfu health.       |
+| `/readyz`   | Alias of `/healthz` — same payload.                                   |
 
-There is no dedicated `/federation/healthz` in v1.0. To get a "remote
+There is no dedicated `/federation/healthz` in v1.0 (and `/readyz` is
+an alias of `/healthz`: both return the same payload). To get a "remote
 peer reachable" signal:
 
 ```bash
@@ -178,13 +180,14 @@ known, documented gaps rather than bugs (see the relevant
   * An inbound Update/Delete/Like can only ever target a message that WE
     (this instance) originally sent — never something the peer authored.
     `scenarios/dm_reactions.py` only exercises the direction that resolves.
-  * Forwarding and replies both work end-to-end — including the trickier
-    "reply to something the peer sent you" direction, now that
-    `remote_object_uri` is tracked on inbound Creates.
   * `voice_channel.py`/`voice_calls_p2p.py` only exercise the control-plane
     REST surface — no real WebRTC/SFU connection or WebSocket client is
     opened, so signal relay is checked by the control plane accepting the
     request, not by independently verified delivery.
+
+Forwarding and replies both work end-to-end — including the trickier
+"reply to something the peer sent you" direction, now that
+`remote_object_uri` is tracked on inbound Creates.
 
 To point the harness at a real third-party server instead of your own
 second instance, skip `devp.federation.toml` and follow the "resolve a
@@ -192,39 +195,26 @@ remote actor" smoke test above against that server's handle directly.
 
 ---
 
-## Debugging a stuck outbox
+## Debugging a failed outbound delivery
 
-Cross-instance delivery state lives in `activitypub_outbox_activities`.
-The row shape includes `delivery_status`, `attempts`, `last_attempt_at`,
-`next_attempt_at`, and the full payload.
+`activitypub_outbox_activities` is an append-only log of what this
+instance sent: `activity_uri`, `activity_type`, `actor_uri`,
+`object_uri`, `payload_json`, `created_at`. It does **not** track
+delivery status, attempt counts or next-attempt times, and nothing
+re-sends a row automatically.
 
 ```sql
--- 20 most recent outbound activities, with status:
-SELECT activity_uri, target_inbox, delivery_status, attempts,
-       last_attempt_at, next_attempt_at
+-- 20 most recent outbound activities:
+SELECT activity_uri, activity_type, object_uri, created_at
 FROM activitypub_outbox_activities
 ORDER BY created_at DESC LIMIT 20;
-
--- Stuck (multiple failures, still pending):
-SELECT activity_uri, target_inbox, attempts, last_attempt_at
-FROM activitypub_outbox_activities
-WHERE delivery_status = 'pending' AND attempts >= 3
-ORDER BY last_attempt_at;
-
--- Dead-lettered (gave up):
-SELECT * FROM activitypub_outbox_activities
-WHERE delivery_status = 'failed';
 ```
 
-Manually retry a dead-lettered row by resetting it:
-
-```sql
-UPDATE activitypub_outbox_activities
-SET delivery_status = 'pending', attempts = 0, next_attempt_at = NOW()
-WHERE activity_uri = 'https://your-instance.tld/ap/activities/<uuid>';
-```
-
-The background worker picks it up on its next sweep (default every 60s).
+Delivery failures show up in the API logs (`ActivityPub POST attempt
+N/3 failed` and `ActivityPub POST failed after 3 attempts`). A 4xx from
+the remote is not retried, since it signals a protocol error such as a
+rejected signature. If the remote was down, resend the user-level
+action (the DM, the follow) once it is back.
 
 ---
 
@@ -253,25 +243,30 @@ SELECT * FROM activitypub_inbox_activities WHERE NOT processed;
 If a remote keeps re-sending a `Follow` and we keep accepting:
 remember v1.0 auto-accepts every follow. The approval-UI flow is
 v1.1. To block a specific follower today, delete their row from
-`activitypub_follows` AND add a domain-level block.
+`activitypub_follows` AND set their instance to `blocked` (see below).
 
 ---
 
-## Domain-level blocking (the manual fallback)
+## Blocking an instance
 
-v1.0 has no admin UI for instance blocklists. To block a hostile
-instance until v1.1 ships the proper feature, do it at the network
-layer:
+The instance owner manages federation policy under
+`/api/v1/federation`:
 
-```bash
-# On the API host, drop traffic from a domain you've blocklisted at
-# the application layer:
-iptables -A INPUT -s $(dig +short bad-instance.tld | head -1) -j DROP
-```
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /peers` | List known peers and their status |
+| `PUT /mode` | `open`, `allowlist` or `closed` |
+| `POST /peers` | Add a peer |
+| `PUT /peers/{host}/status` | `federating`, `pending`, `limited` or `blocked` |
+| `PUT /peers/{host}/policy` | Set the `media`, `voice`, `discover` switches |
+| `DELETE /peers/{host}` | Forget a peer |
+| `POST /peers/import` | Import a list of hosts with one status (up to 500) |
 
-For finer control, run the API behind a reverse proxy (nginx, Caddy)
-and add a domain blocklist there — easier to manage across IPs and
-survives instance restarts.
+A `blocked` peer (or any peer in `closed` mode, or an unapproved one in
+`allowlist` mode) is refused. Only the `media` switch changes behaviour
+today: attachments from a peer with it off are dropped on the way in.
+`voice` and `discover` are stored for later use. Firewall or
+reverse-proxy rules remain a valid extra layer.
 
 ---
 
