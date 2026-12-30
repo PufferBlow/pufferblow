@@ -2944,6 +2944,25 @@ class DatabaseHandler(
             session.refresh(activity)
             return activity
 
+    def get_outbox_activity(
+        self, activity_uri: str
+    ) -> ActivityPubOutboxActivity | None:
+        stmt = select(ActivityPubOutboxActivity).where(
+            ActivityPubOutboxActivity.activity_uri == activity_uri
+        )
+        with self.database_session() as session:
+            return session.execute(stmt).scalars().first()
+
+    def get_outbox_activity_for_object(
+        self, object_uri: str, activity_type: str
+    ) -> ActivityPubOutboxActivity | None:
+        stmt = select(ActivityPubOutboxActivity).where(
+            ActivityPubOutboxActivity.object_uri == object_uri,
+            ActivityPubOutboxActivity.activity_type == activity_type,
+        )
+        with self.database_session() as session:
+            return session.execute(stmt).scalars().first()
+
     def get_activitypub_outbox_activities(
         self, actor_uri: str, limit: int = 20, offset: int = 0
     ) -> list[ActivityPubOutboxActivity]:

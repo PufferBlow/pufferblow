@@ -5,6 +5,8 @@ from __future__ import annotations
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from pufferblow.federation.activitypub.content import text_to_html
+
 
 class ActorMixin:
     """Part of ``ActivityPubManager``."""
@@ -119,7 +121,7 @@ class ActorMixin:
         Build an ActivityPub actor document.
         """
         key_id = f"{actor.actor_uri}#main-key"
-        return {
+        document = {
             "@context": [self.ACTIVITYSTREAMS_CONTEXT, "https://w3id.org/security/v1"],
             "id": actor.actor_uri,
             "type": "Person",
@@ -137,6 +139,34 @@ class ActorMixin:
                 "sharedInbox": actor.shared_inbox_uri,
             },
         }
+        if actor.user_id:
+            document.update(self._profile_fields(str(actor.user_id)))
+        return document
+
+    def _profile_fields(self, user_id: str) -> dict:
+        """What other software shows about a person. Only what anyone on this server can already see."""
+        user = self.database_handler.get_user(user_id=user_id)
+        if user is None:
+            return {}
+        fields: dict = {
+            "name": user.username,
+            # Follows are accepted as they arrive.
+            "manuallyApprovesFollowers": False,
+        }
+        if user.about:
+            fields["summary"] = text_to_html(user.about)
+        if user.created_at:
+            fields["published"] = user.created_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+        picture = self._attachment_document(
+            user.avatar_url or "", self.canonical_base_url()
+        )
+        if picture:
+            fields["icon"] = {
+                "type": "Image",
+                "mediaType": picture["mediaType"],
+                "url": picture["url"],
+            }
+        return fields
 
     def build_webfinger_response(
         self, username: str, domain: str, actor_uri: str
