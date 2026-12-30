@@ -1936,6 +1936,11 @@ Returns the actor descriptor. No auth required.
 Actor document for a local user. Includes the federation public
 key, inbox URI, outbox URI, and the `endpoints` block. No auth.
 
+### `GET /ap/actor`
+
+The server's own actor (`Application`), whose key signs the server's fetches. No auth. WebFinger finds it as
+`acct:{host}@{host}`.
+
 ### `GET /ap/users/{user_id}/outbox`
 
 Local user's federated outbox (their public ActivityPub

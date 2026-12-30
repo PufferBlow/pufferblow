@@ -80,6 +80,10 @@ def public_addresses(
     return addresses
 
 
+#: The headers that sign a request for one address.
+Signer = Callable[[str], dict[str, str]]
+
+
 async def public_request(
     method: str,
     url: str,
@@ -92,13 +96,15 @@ async def public_request(
     max_redirects: int = 0,
     same_host_redirects: bool = True,
     read: bool = True,
+    signer: Signer | None = None,
 ) -> tuple[httpx.Response, bytes]:
     """One request to an address somebody else chose, without being able to be pointed anywhere else.
 
     The name is resolved once, every address is checked, and the connection goes to the address that was checked (so
     the name cannot resolve somewhere else a moment later). Plain ``http`` is only for a lab. Redirects are followed
     only for a ``GET`` that asks for it, and each hop is checked the same way. The answer is size-limited (and not
-    read at all with ``read=False``), and the whole exchange has a deadline.
+    read at all with ``read=False``), and the whole exchange has a deadline. ``signer`` gives the headers that sign a
+    request for an address; it is asked again after a redirect.
     """
     if allow_private is None:
         allow_private = private_federation_allowed()
@@ -131,7 +137,12 @@ async def public_request(
                     "",
                 )
             )
-            sent = {"User-Agent": USER_AGENT, **(headers or {}), "Host": parts.netloc}
+            sent = {
+                "User-Agent": USER_AGENT,
+                **(headers or {}),
+                **(signer(url) if signer else {}),
+                "Host": parts.netloc,
+            }
 
             async with httpx.AsyncClient(
                 timeout=timeout, follow_redirects=False
@@ -179,6 +190,7 @@ async def fetch_public_json(
     timeout: float = TIMEOUT_SECONDS,
     max_redirects: int = 0,
     same_host_redirects: bool = True,
+    signer: Signer | None = None,
 ) -> Any:
     """GET a JSON document from a stranger's address. See :func:`public_request` for what is checked."""
     _, body = await public_request(
@@ -190,6 +202,7 @@ async def fetch_public_json(
         timeout=timeout,
         max_redirects=max_redirects,
         same_host_redirects=same_host_redirects,
+        signer=signer,
     )
     return json.loads(body)
 

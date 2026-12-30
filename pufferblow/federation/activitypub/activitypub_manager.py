@@ -23,6 +23,10 @@ from pufferblow.federation.activitypub.delivery import (
     DeliveryQueue,
     next_attempt,
 )
+from pufferblow.federation.activitypub.http_signatures import (
+    key_id_for_actor,
+    sign_get,
+)
 from pufferblow.federation.nodeinfo import (
     fetch_peer_info,
     fetch_public_json,
@@ -364,6 +368,44 @@ class ActivityPubManager:
             return None
         return self.ensure_local_actor(user_id=str(user.user_id), base_url=base_url)
 
+    def instance_actor(self) -> object:
+        """The actor this server speaks as when no particular person does: it signs what the server fetches."""
+        base_url = self.canonical_base_url()
+        actor_uri = f"{base_url}/ap/actor"
+        existing = self.database_handler.get_activitypub_actor_by_uri(actor_uri)
+        if existing is not None:
+            return existing
+        public_key_pem, private_key_pem = self._generate_keypair()
+        return self.database_handler.upsert_activitypub_actor(
+            actor_uri=actor_uri,
+            # Mastodon's convention: the server's actor is named after its host.
+            preferred_username=base_url.split("://", 1)[-1],
+            inbox_uri=f"{base_url}/ap/inbox",
+            outbox_uri=f"{actor_uri}/outbox",
+            shared_inbox_uri=f"{base_url}/ap/inbox",
+            public_key_pem=public_key_pem,
+            private_key_pem=private_key_pem,
+            is_local=True,
+        )
+
+    def build_instance_actor_document(self) -> dict:
+        document = self.build_actor_document(self.instance_actor())
+        del document["followers"], document["following"]
+        return {**document, "type": "Application"}
+
+    def _fetch_signer(self):
+        """Signs a fetch as the server. None, leaving it unsigned, if the server's actor cannot be had."""
+        try:
+            actor = self.instance_actor()
+        except Exception as exc:
+            logger.warning("Fetching unsigned, no server actor: {error}", error=exc)
+            return None
+        return lambda url: sign_get(
+            url=url,
+            private_key_pem=actor.private_key_pem,
+            key_id=key_id_for_actor(actor.actor_uri),
+        )
+
     def build_actor_document(self, actor: object) -> dict:
         """
         Build an ActivityPub actor document.
@@ -417,6 +459,7 @@ class ActivityPubManager:
             timeout=timeout,
             max_redirects=3,
             same_host_redirects=same_host_redirects,
+            signer=self._fetch_signer(),
         )
         if not isinstance(document, dict):
             raise ValueError("Remote document is not an object")
@@ -1631,7 +1674,7 @@ class ActivityPubManager:
             if not decision.allowed:
                 raise FederationRefused(actor_host, decision.reason)
             await self._handle_claimed(
-                json.loads(row.payload_json),
+                json.loads(self.database_handler.open_payload(row.payload_json)),
                 row.activity_uri,
                 row.base_url or self.canonical_base_url(),
                 row.target_actor_uri,
@@ -1751,7 +1794,7 @@ class ActivityPubManager:
         local_actor = self.database_handler.get_activitypub_actor_by_uri(
             object_actor_uri
         )
-        if local_actor is None or not local_actor.is_local:
+        if local_actor is None or not local_actor.is_local or not local_actor.user_id:
             raise ValueError("Target actor not found on this instance")
 
         remote_actor = await self.fetch_remote_actor(actor_uri=remote_actor_uri)

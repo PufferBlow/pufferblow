@@ -98,6 +98,13 @@ def webfinger(resource: str, request: Request):
 
     username, _domain = value.split("@", 1)
     base_url = _request_base_url(request)
+    manager = api_initializer.activitypub_manager
+    server_host = manager.canonical_base_url().split("://", 1)[-1]
+    if username.lower() == server_host.lower():
+        actor = manager.instance_actor()
+        return manager.build_webfinger_response(
+            username=username, domain=server_host, actor_uri=actor.actor_uri
+        )
     actor = api_initializer.activitypub_manager.ensure_local_actor_by_username(
         username=username, base_url=base_url
     )
@@ -109,6 +116,24 @@ def webfinger(resource: str, request: Request):
         username=username, domain=domain, actor_uri=actor.actor_uri
     )
     return response
+
+
+@router.get("/ap/actor", status_code=200)
+def get_instance_actor():
+    """The server's own actor. Anyone may read it: its key is what signed fetches are checked against."""
+    return api_initializer.activitypub_manager.build_instance_actor_document()
+
+
+@router.get("/ap/actor/outbox", status_code=200)
+def get_instance_actor_outbox():
+    outbox = api_initializer.activitypub_manager.instance_actor().outbox_uri
+    return {
+        "@context": "https://www.w3.org/ns/activitystreams",
+        "id": outbox,
+        "type": "OrderedCollection",
+        "totalItems": 0,
+        "orderedItems": [],
+    }
 
 
 @router.get("/ap/users/{user_id}", status_code=200)

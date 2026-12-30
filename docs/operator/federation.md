@@ -203,6 +203,17 @@ remote actor" smoke test above against that server's handle directly.
 
 ---
 
+## What is stored, and how fetches are signed
+
+The `payload_json` of the inbox, outbox and delivery tables is encrypted (AES-256-GCM), because it holds the text of
+direct messages. As with messages, the key is kept by the server in the `keys` table: this protects what is read off
+those tables, not against someone who has the whole database.
+
+Every ActivityPub `GET` is signed by the server's own actor, `/ap/actor`, so that servers which require signed fetches
+(Mastodon's secure mode, for one) answer. That actor and its WebFinger entry must stay readable without signing.
+
+---
+
 ## Debugging a failed outbound delivery
 
 The server owner can list deliveries, with counts by status, the number of attempts and the last error:

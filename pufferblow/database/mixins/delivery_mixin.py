@@ -47,7 +47,7 @@ class DatabaseDeliveryMixin:
                     activity_type=activity_type,
                     actor_uri=actor_uri,
                     inbox_url=inbox_url,
-                    payload_json=payload_json,
+                    payload_json=self.seal_payload(payload_json),
                     next_attempt_at=now,
                 )
             )
@@ -163,7 +163,7 @@ class DatabaseDeliveryMixin:
             activity_uri=activity_uri,
             activity_type=activity_type,
             actor_uri=actor_uri,
-            payload_json=payload_json,
+            payload_json=self.seal_payload(payload_json),
             target_actor_uri=target_actor_uri,
             base_url=base_url,
             status="pending",
@@ -187,7 +187,7 @@ class DatabaseDeliveryMixin:
                 .values(
                     status="pending",
                     next_attempt_at=until,
-                    payload_json=payload_json,
+                    payload_json=self.seal_payload(payload_json),
                     actor_uri=actor_uri,
                     activity_type=activity_type,
                     target_actor_uri=target_actor_uri,

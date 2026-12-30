@@ -151,7 +151,8 @@ class DeliveryQueue:
             if not decision.allowed:
                 raise FederationRefused(host, decision.reason)
             actor = self.database.get_activitypub_actor_by_uri(row.actor_uri)
-            await post_activity(row.inbox_url, json.loads(row.payload_json), actor)
+            payload = json.loads(self.database.open_payload(row.payload_json))
+            await post_activity(row.inbox_url, payload, actor)
         except Exception as exc:
             if not isinstance(exc, FederationRefused):
                 self.manager.peer_policy.record_delivery(host, False)

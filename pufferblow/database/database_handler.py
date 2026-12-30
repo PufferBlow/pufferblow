@@ -25,6 +25,7 @@ from pufferblow.database.mixins.federation_mixin import DatabaseFederationMixin
 from pufferblow.database.mixins.health_mixin import DatabaseHealthMixin
 from pufferblow.database.mixins.identity_keys_mixin import DatabaseIdentityKeysMixin
 from pufferblow.database.mixins.metrics_files_mixin import DatabaseMetricsFilesMixin
+from pufferblow.database.mixins.payload_mixin import DatabasePayloadMixin
 from pufferblow.database.mixins.protocol_mixin import DatabaseProtocolMixin
 from pufferblow.database.mixins.realtime_bus_mixin import DatabaseRealtimeBusMixin
 from pufferblow.database.mixins.runtime_config_mixin import DatabaseRuntimeConfigMixin
@@ -133,6 +134,7 @@ class DatabaseHandler(
     DatabaseFederationMixin,
     DatabaseIdentityKeysMixin,
     DatabaseDeliveryMixin,
+    DatabasePayloadMixin,
     DatabaseDmMembersMixin,
     DatabaseServerAccessMixin,
 ):
@@ -2921,7 +2923,7 @@ class DatabaseHandler(
                 activity_uri=activity_uri,
                 activity_type=activity_type,
                 actor_uri=actor_uri,
-                payload_json=payload_json,
+                payload_json=self.seal_payload(payload_json),
                 object_uri=object_uri,
             )
             session.add(activity)

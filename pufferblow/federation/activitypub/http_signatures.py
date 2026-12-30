@@ -50,6 +50,34 @@ def key_id_for_actor(actor_uri: str) -> str:
     return f"{actor_uri}#main-key"
 
 
+def sign_get(*, url: str, private_key_pem: str, key_id: str) -> dict[str, str]:
+    """The headers for a signed ``GET`` (no body, so no digest). Some servers answer nothing else."""
+    parsed = urlsplit(url)
+    path = parsed.path or "/"
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
+    date = format_datetime(datetime.now(UTC), usegmt=True)
+    signing_string = (
+        f"(request-target): get {path}\nhost: {parsed.netloc}\ndate: {date}"
+    )
+    private_key = serialization.load_pem_private_key(
+        private_key_pem.encode("utf-8"), password=None
+    )
+    signature = base64.b64encode(
+        private_key.sign(
+            signing_string.encode("utf-8"), padding.PKCS1v15(), hashes.SHA256()
+        )
+    ).decode("ascii")
+    return {
+        "Date": date,
+        "Host": parsed.netloc,
+        "Signature": (
+            f'keyId="{key_id}",algorithm="rsa-sha256",'
+            f'headers="(request-target) host date",signature="{signature}"'
+        ),
+    }
+
+
 def _signing_string(method: str, path: str, host: str, date: str, digest: str) -> str:
     return (
         f"(request-target): {method.lower()} {path}\n"
