@@ -422,11 +422,26 @@ def test_handle_undo_ignores_non_follow_non_like_objects():
     assert handler.deleted == []
 
 
+def _own_dm(manager, handler, message_id: str, *, to: str) -> None:
+    """A direct message one of our people (``local-1``) sent to the remote actor ``to``."""
+    me = "https://local.test/ap/users/local-1"
+    handler._local_messages = {
+        message_id: SimpleNamespace(
+            message_id=message_id,
+            sender_id="local-1",
+            conversation_id=manager._conversation_id(me, to),
+        )
+    }
+    handler.get_activitypub_actor_by_user_id = lambda user_id: SimpleNamespace(
+        actor_uri=me, is_local=True
+    )
+
+
 def test_handle_undo_like_removes_the_reaction():
     manager, handler = _make_manager_with_fake_follow_db()
-    handler._local_messages = {"msg1": SimpleNamespace(message_id="msg1")}
+    _own_dm(manager, handler, "msg1", to="https://remote.test/users/alice")
     handler.actor_by_uri["https://remote.test/users/alice"] = SimpleNamespace(
-        user_id="alice-user-id"
+        user_id="alice-user-id", is_local=False
     )
     removed_calls = []
     manager.messages_manager.remove_reaction = lambda message_id, user_id, emoji: (
@@ -487,11 +502,18 @@ def test_handle_reject_reports_not_found_when_no_row_existed():
 
 def test_handle_delete_resolves_via_remote_object_uri_and_deletes():
     manager, handler = _make_manager_with_fake_follow_db()
-    row = SimpleNamespace(message_id="msg1", channel_id=None)
+    row = SimpleNamespace(message_id="msg1", channel_id=None, sender_id="alice-user-id")
+    handler.actor_by_uri["https://remote.test/users/alice"] = SimpleNamespace(
+        user_id="alice-user-id", is_local=False
+    )
     handler.message_by_remote_uri["https://remote.test/objects/123"] = row
 
     result = manager._handle_delete(
-        activity={"type": "Delete", "object": "https://remote.test/objects/123"}
+        activity={
+            "type": "Delete",
+            "actor": "https://remote.test/users/alice",
+            "object": "https://remote.test/objects/123",
+        }
     )
     assert result["action"] == "message_deleted"
     assert handler.deleted_messages == [("msg1", None)]
@@ -509,10 +531,14 @@ def test_handle_update_note_resolves_and_edits():
     manager, handler = _make_manager_with_fake_follow_db()
     row = SimpleNamespace(message_id="msg1", channel_id=None, sender_id="alice-user-id")
     handler.message_by_remote_uri["https://remote.test/objects/123"] = row
+    handler.actor_by_uri["https://remote.test/users/alice"] = SimpleNamespace(
+        user_id="alice-user-id", is_local=False
+    )
 
     result = manager._handle_update(
         activity={
             "type": "Update",
+            "actor": "https://remote.test/users/alice",
             "object": {
                 "type": "Note",
                 "id": "https://remote.test/objects/123",
@@ -563,7 +589,7 @@ def test_process_inbox_activity_dispatches_undo_delete_update_reject(monkeypatch
 
 def test_handle_like_adds_a_reaction_to_our_own_message():
     manager, handler = _make_manager_with_fake_follow_db()
-    handler._local_messages = {"msg1": SimpleNamespace(message_id="msg1")}
+    _own_dm(manager, handler, "msg1", to="https://remote.test/users/alice")
     added_calls = []
     manager.messages_manager.add_reaction = (
         lambda message_id, user_id, emoji: added_calls.append(
