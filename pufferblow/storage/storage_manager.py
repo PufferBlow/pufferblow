@@ -292,6 +292,18 @@ class StorageManager:
         except Exception:
             pass  # Use defaults
 
+    def refresh_space_limit(self) -> None:
+        """Take the space limit from the saved settings: another worker process may have changed it."""
+        if not isinstance(self.backend, LocalStorageBackend):
+            return
+        try:
+            saved = self.database_handler.get_runtime_config(include_secrets=False)
+            limit = float(saved["STORAGE_ALLOCATED_GB"])
+        except Exception:
+            return  # keep the limit we have
+        if limit > 0 and limit != self.backend.allocated_space_gb:
+            self.backend.set_limit(limit)
+
     # ── LQIP generation ─────────────────────────────────────────────
     # Low-quality image placeholder: a tiny (~32px on the long edge)
     # WebP-encoded version of an uploaded image, generated at upload
@@ -396,6 +408,7 @@ class StorageManager:
             (public_url, is_duplicate, original_filename, mime_type, file_size_bytes)
         """
         self.update_server_limits()
+        self.refresh_space_limit()
 
         # Read content exactly once
         content = file.file.read()

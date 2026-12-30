@@ -340,8 +340,16 @@ async def upload_storage_file(
 
 @router.post("/api/v1/storage/files", status_code=200)
 def list_storage_files_route(request: StorageFilesRequest) -> dict:
-    """List files in storage directories. Server Owner only."""
-    require_privilege(request.auth_token, "view_files")
+    """List files in storage directories, for the SDK; the client pages through ``/storage/library``.
+
+    Files that are only in a direct message or a private channel the caller cannot see are left out.
+    """
+    from pufferblow.api.routes.storage_library import (
+        get_library,
+        sees_private_channels,
+    )
+
+    user_id = require_privilege(request.auth_token, "view_files")
 
     storage_root = _get_storage_root()
     if not storage_root.exists():
@@ -519,12 +527,18 @@ def list_storage_files_route(request: StorageFilesRequest) -> dict:
             # without sender/channel context). Log so it's noticed.
             logger.warning(f"Storage list provenance enrichment failed: {exc}")
 
+    withheld = (
+        get_library().withheld_hashes(sees_private_channels(user_id))
+        if all_file_paths
+        else set()
+    )
     files: list[dict[str, Any]] = []
     for directory, file_path, relative_path in all_file_paths:
-        stat = file_path.stat()
-
         file_obj = file_objects_by_path.get(relative_path)
         file_hash = file_obj.file_hash if file_obj else None
+        if file_hash in withheld:
+            continue
+        stat = file_path.stat()
         mime_type = file_obj.mime_type if file_obj else "application/octet-stream"
         original_filename = file_obj.filename if file_obj else file_path.name
         provenance = provenance_by_hash.get(file_hash, {}) if file_hash else {}

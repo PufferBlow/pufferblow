@@ -213,6 +213,25 @@ class S3StorageBackend(StorageBackend):
                 "error": f"Failed to get storage info: {e.response['Error']['Message']}",
             }
 
+    def space(self) -> dict[str, Any]:
+        """The bucket. Adding it up means listing every object, so what is used is left to the caller"""
+        return {
+            "provider": "s3",
+            "location": self.bucket_name,
+            "used_bytes": None,
+            "limit_bytes": None,
+            "disk_free_bytes": None,
+            "disk_total_bytes": None,
+        }
+
+    def check_ready(self) -> str | None:
+        """What stops files being saved right now, or None when nothing does"""
+        try:
+            self.s3_client.head_bucket(Bucket=self.bucket_name)
+        except Exception:
+            return "The storage bucket is not answering"
+        return None
+
     async def check_space_available(self, size_bytes: int) -> bool:
         """S3 doesn't have strict space limits like local storage"""
         # AWS S3 has very high limits, so we consider space always available

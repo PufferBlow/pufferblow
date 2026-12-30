@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import time
 from datetime import datetime, timedelta
 from urllib.error import HTTPError, URLError
@@ -36,7 +35,13 @@ from pufferblow.services.appearance.server_look import (
     merge_server_look,
 )
 from pufferblow.services.audit.recorder import changes_between, record
-from pufferblow.services.health.monitor import UPTIME_DAYS, monitor, uptime_percent
+from pufferblow.services.health import details, workers
+from pufferblow.services.health.monitor import (
+    UPTIME_DAYS,
+    combine_latency,
+    monitor,
+    uptime_percent,
+)
 from pufferblow.services.users.user_manager import _resolve_storage_lqip_url
 
 from .shared import (
@@ -172,6 +177,9 @@ def build_instance_health_payload() -> dict:
         overall_status = "degraded"
     if media_sfu["enabled"] and media_sfu["status"] != "ok":
         overall_status = "degraded"
+    storage_error = details.storage_error(api_initializer.storage_manager)
+    if storage_error:
+        overall_status = "degraded"
 
     return {
         "status": overall_status,
@@ -180,6 +188,7 @@ def build_instance_health_payload() -> dict:
         "components": components,
         "database": database,
         "media_sfu": media_sfu,
+        "storage": {"error": storage_error},
         "realtime": {
             "protocol_versions": [1],
             "connections": (
@@ -199,36 +208,50 @@ def _timed(probe):
     return result, round((time.perf_counter() - started) * 1000, 1)
 
 
-def _resources() -> dict | None:
-    """CPU, memory and disk use as percentages, or None where psutil is not available."""
-    try:
-        import psutil
+def _instance_tag() -> str:
+    return str(getattr(api_initializer.config, "API_PORT", ""))
 
-        return {
-            "cpu": round(psutil.cpu_percent(interval=None), 1),
-            "memory": round(psutil.virtual_memory().percent, 1),
-            "disk": round(psutil.disk_usage(os.path.abspath(os.sep)).percent, 1),
-        }
-    except Exception:
-        return None
+
+def _worker_part(connections: int | None = None) -> dict:
+    """What only this worker process knows about the instance's health."""
+    if connections is None:
+        connections = (
+            len(api_initializer.websockets_manager.active_connections)
+            if api_initializer.is_ready("websockets_manager")
+            else 0
+        )
+    return {
+        "connections": connections,
+        "latency": monitor.latency.export(),
+        "jobs": details.part(
+            "jobs",
+            lambda: details.jobs(
+                getattr(api_initializer, "background_tasks_manager", None)
+            ),
+            [],
+        ),
+    }
+
+
+def share_worker_health() -> None:
+    """Leave this worker's part where the others can read it."""
+    workers.publish(_instance_tag(), _worker_part())
 
 
 def build_instance_health_details() -> dict:
     """Everything the status page shows. Only for admins: it carries the version, timings and peers."""
     health = build_instance_health_payload()
-    database, database_ms = _timed(_check_database_health)
-    sfu, sfu_ms = _timed(_fetch_media_sfu_health)
+    database, sfu = health["database"], health["media_sfu"]
+    database_ms = _timed(_check_database_health)[1] if database["connected"] else 0
+    storage_manager = api_initializer.storage_manager
+    storage_problem = health["storage"]["error"]
 
-    storage_path = getattr(
-        getattr(api_initializer, "config", None), "STORAGE_PATH", None
-    )
-    storage_ok = (
-        bool(storage_path)
-        and os.path.isdir(storage_path)
-        and os.access(storage_path, os.W_OK)
-    )
-
-    connections = health["realtime"]["connections"]
+    parts = [
+        _worker_part(health["realtime"]["connections"]),
+        *workers.others(_instance_tag()),
+    ]
+    connections = sum(part["connections"] for part in parts)
+    health["realtime"]["connections"] = connections
     checks = {
         "database": {
             "status": "ok" if database["connected"] else "down",
@@ -236,13 +259,10 @@ def build_instance_health_details() -> dict:
             "note": database["error"] or "Answering queries",
         },
         "storage": {
-            "status": "ok" if storage_ok else "down",
+            "status": "down" if storage_problem else "ok",
             "ms": 0,
-            "note": (
-                "Writable"
-                if storage_ok
-                else "The storage folder is missing or not writable"
-            ),
+            "note": storage_problem
+            or ("Writable" if storage_manager else "Uploads are turned off"),
         },
         "realtime": {
             "status": (
@@ -255,27 +275,43 @@ def build_instance_health_details() -> dict:
     if sfu["enabled"]:
         checks["voice"] = {
             "status": "ok" if sfu["status"] == "ok" else "down",
-            "ms": sfu_ms,
+            "ms": 0,
             "note": sfu["error"] or "Media server answering",
         }
 
-    state = get_server_state()
-    days = monitor.uptime_days(api_initializer.database_handler, UPTIME_DAYS)
     database_handler = api_initializer.database_handler
+    config = getattr(api_initializer, "config", None)
+    state = get_server_state()
+    days = details.part(
+        "uptime", lambda: monitor.uptime_days(database_handler, UPTIME_DAYS), []
+    )
+    jobs = workers.merge_jobs([part["jobs"] for part in parts])
     return {
         **health,
-        "version": getattr(
-            getattr(api_initializer, "config", None), "VERSION", "0.0.1-beta"
-        ),
+        "version": getattr(config, "VERSION", "0.0.1-beta"),
         "instance": getattr(state.server, "server_name", None),
         "uptime_s": monitor.uptime_seconds,
         "checks": checks,
-        "latency": {**monitor.latency.summary(), "series": monitor.latency.series()},
-        "resources": _resources(),
+        "latency": combine_latency([part["latency"] for part in parts], time.time()),
+        "resources": details.resources(getattr(config, "STORAGE_PATH", None)),
         "uptime_days": days,
         "uptime_percent": uptime_percent(days),
-        "incidents": database_handler.list_health_incidents(20),
-        "peers": database_handler.list_federation_hosts(),
+        "incidents": details.part(
+            "incidents",
+            lambda: details.distinct_incidents(
+                database_handler.list_health_incidents(40)
+            )[:20],
+            [],
+        ),
+        "peers": details.part("peers", database_handler.list_federation_hosts, []),
+        "storage_use": details.part(
+            "storage", lambda: details.storage_use(database_handler, storage_manager)
+        ),
+        "jobs": jobs,
+        "backup": details.part("backup", lambda: details.backup(config, jobs)),
+        "deliveries": details.part(
+            "deliveries", lambda: details.deliveries(database_handler)
+        ),
     }
 
 

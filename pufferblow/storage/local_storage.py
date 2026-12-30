@@ -4,6 +4,7 @@ Local Storage Backend for Pufferblow
 Provides local file system storage with space allocation and monitoring.
 """
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -136,6 +137,31 @@ class LocalStorageBackend(StorageBackend):
             "files_count": await self._count_files(),
         }
 
+    def space(self) -> dict[str, Any]:
+        """What is used, the limit, and what the disk under it has left"""
+        disk = psutil.disk_usage(str(self.storage_path))
+        return {
+            "provider": "local",
+            "location": str(self.storage_path),
+            "used_bytes": self._measure_used_bytes(),
+            "limit_bytes": int(self.allocated_bytes),
+            "disk_free_bytes": disk.free,
+            "disk_total_bytes": disk.total,
+        }
+
+    def check_ready(self) -> str | None:
+        """What stops files being saved right now, or None when nothing does"""
+        if not self.storage_path.is_dir():
+            return "The storage folder is missing"
+        if not os.access(self.storage_path, os.W_OK):
+            return "The storage folder is not writable"
+        return None
+
+    def set_limit(self, gigabytes: float) -> None:
+        """Change how much may be stored, from the next upload on"""
+        self.allocated_space_gb = gigabytes
+        self.allocated_bytes = gigabytes * 1024 * 1024 * 1024
+
     async def check_space_available(self, size_bytes: int) -> bool:
         """Check if space is available for file"""
         current_used = await self._get_used_space_bytes()
@@ -143,10 +169,17 @@ class LocalStorageBackend(StorageBackend):
 
     async def _get_used_space_bytes(self) -> int:
         """Get total used space in bytes"""
+        return self._measure_used_bytes()
+
+    def _measure_used_bytes(self) -> int:
+        """Add up every file under the storage folder"""
         total_size = 0
         for file_path in self.storage_path.rglob("*"):
-            if file_path.is_file():
-                total_size += file_path.stat().st_size
+            try:
+                if file_path.is_file():
+                    total_size += file_path.stat().st_size
+            except FileNotFoundError:
+                continue  # deleted while we were counting
         return total_size
 
     async def _get_used_space_gb(self) -> float:

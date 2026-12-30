@@ -20,6 +20,7 @@ from pufferblow.api.middleware.request_cache import RequestCacheMiddleware
 from pufferblow.api.routes.register import register_routers
 from pufferblow.api.routes.system_routes.server_runtime import (
     build_instance_health_payload,
+    share_worker_health,
 )
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.config.config_handler import ConfigHandler
@@ -81,6 +82,7 @@ async def lifespan(app: FastAPI):
         health_sampling(
             build_instance_health_payload,
             lambda: getattr(api_initializer, "database_handler", None),
+            share=share_worker_health,
         ),
     ):
         logger.success("Server ready — accepting requests")
@@ -230,7 +232,8 @@ async def request_logging_middleware(request: Request, call_next):
     elapsed_ms = int((perf_counter() - started_at) * 1000)
     status_code = response.status_code
     response.headers["X-Request-ID"] = request_id
-    if not path.startswith(("/healthz", "/readyz", "/assets/")):
+    # A browser's preflight is answered without doing any work, so it would only flatter the figures.
+    if method != "OPTIONS" and not path.startswith(("/healthz", "/readyz", "/assets/")):
         monitor.latency.record(
             elapsed_ms
         )  # the chart is about real requests, not the checks themselves

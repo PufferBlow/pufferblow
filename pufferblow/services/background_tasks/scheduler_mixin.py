@@ -52,6 +52,7 @@ class BackgroundTaskSchedulerMixin:
             "errors": 0,
             "last_run": None,
             "last_error": None,
+            "last_failed_at": None,
             "total_runtime": 0.0,
         }
 
@@ -140,6 +141,7 @@ class BackgroundTaskSchedulerMixin:
             logger.error(f"Background task {task_id} failed: {str(e)}")
             self.task_stats[task_id]["errors"] += 1
             self.task_stats[task_id]["last_error"] = str(e)
+            self.task_stats[task_id]["last_failed_at"] = datetime.now()
             return False
 
         finally:

@@ -53,6 +53,7 @@ ACTION_GROUPS: dict[str, tuple[str, ...]] = {
         "background_task_toggled",
         "file_deleted",
         "storage_cleaned",
+        "storage_limit_changed",
         "bot_created",
         "bot_revoked",
     ),
