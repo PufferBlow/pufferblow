@@ -45,7 +45,7 @@ class VoiceSessionManager:
 
         cfg = self.database_handler.config
 
-        self.voice_backend = getattr(cfg, "VOICE_BACKEND", "sfu_v2").lower()
+        self.voice_backend = getattr(cfg, "VOICE_BACKEND", "sfu").lower()
         self.join_token_ttl_seconds = int(
             getattr(cfg, "RTC_JOIN_TOKEN_TTL_SECONDS", 60)
         )
@@ -484,7 +484,7 @@ class VoiceSessionManager:
             scope_id=channel_id,
             quality_profile=quality_profile,
             region_hint=region_hint,
-            backend="sfu_v2",
+            backend="sfu",
         )
 
     def create_or_join_dm_fallback_session(
@@ -508,7 +508,7 @@ class VoiceSessionManager:
             scope_id=call_id,
             quality_profile=quality_profile,
             region_hint=region_hint,
-            backend="sfu_v2_dm_fallback",
+            backend="sfu_dm_fallback",
         )
 
     def _create_or_join_session_core(

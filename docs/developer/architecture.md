@@ -263,7 +263,7 @@ Voice is a split architecture:
   `GET /rtc/v1/ws?join_token=<token>`, RTP forwarding, and
   participant lifecycle.
 
-Public voice APIs live under `/api/v2/voice/*`. Instance health
+Public voice APIs live under `/api/v1/voice/*`. Instance health
 mirrors SFU state into:
 
 - `GET /healthz`

@@ -39,8 +39,8 @@ WebFinger and ActivityPub actors (see [Federation](#federation)).
 
 ### Versioning
 
-- HTTP routes are mounted under `/api/v1/...` for everything
-  except voice, which is at `/api/v2/voice/*`.
+- HTTP routes are mounted under `/api/v1/...`, voice included
+  (`/api/v1/voice/*`).
 - The `1.0` line is the current stable contract. Breaking changes
   between 1.x point releases get an explicit note in the release
   notes.
@@ -1757,13 +1757,12 @@ Read the current backup config.
 
 ---
 
-## Voice (v2)
+## Voice
 
-All routes under `/api/v2/voice`. The v1 voice path is no longer
-served. Audio frames don't traverse the Pufferblow API — they go
+All routes under `/api/v1/voice`. Audio frames don't traverse the Pufferblow API — they go
 to the media-sfu peer the join token grants access to.
 
-### `POST /api/v2/voice/channels/{channel_id}/sessions`
+### `POST /api/v1/voice/channels/{channel_id}/sessions`
 
 Provision a voice session in a voice/mixed channel.
 
@@ -1787,12 +1786,12 @@ Returns the SFU join credentials + WebRTC config:
 }
 ```
 
-### `GET /api/v2/voice/channels/{channel_id}/participants`
+### `GET /api/v1/voice/channels/{channel_id}/participants`
 
 List who's currently in the voice session for a channel.
 
 ```
-GET /api/v2/voice/channels/{channel_id}/participants?auth_token=<token>
+GET /api/v1/voice/channels/{channel_id}/participants?auth_token=<token>
 ```
 
 The response also carries `started_at`: when the current session began (the
@@ -1800,7 +1799,7 @@ first person joining an empty channel), or `null` when nobody is in the
 channel. A session ends when the last person leaves, so the value resets by
 itself; clients use it for one shared "in call for" timer.
 
-### `POST /api/v2/voice/sessions/{session_id}/leave`
+### `POST /api/v1/voice/sessions/{session_id}/leave`
 
 Leave the voice session.
 
@@ -1808,16 +1807,16 @@ Leave the voice session.
 { "auth_token": "<token>" }
 ```
 
-### `GET /api/v2/voice/sessions/{session_id}`
+### `GET /api/v1/voice/sessions/{session_id}`
 
 Snapshot of a session's state (participants, mute states,
 codec / bitrate hints).
 
 ```
-GET /api/v2/voice/sessions/<session_id>?auth_token=<token>
+GET /api/v1/voice/sessions/<session_id>?auth_token=<token>
 ```
 
-### `POST /api/v2/voice/sessions/{session_id}/actions`
+### `POST /api/v1/voice/sessions/{session_id}/actions`
 
 Apply a participant-level action. The `action` field is a string
 verb, the `payload` carries action-specific args.

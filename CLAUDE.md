@@ -149,10 +149,8 @@ instance they signed up on (enforced via `users.origin_server` + JWT
 
 Python server = control plane only (authz, join-token issuance, session
 state, internal callback handling). The actual WebRTC media forwarding lives
-in the separate Go `media-sfu` repo. Public voice routes are versioned
-differently from the rest of the API (`/api/v2/voice/*` vs `/api/v1/*`
-elsewhere) because voice was redesigned after v1 shipped — don't "fix" that
-inconsistency without checking `docs/operator/federation.md`/`docs/operator/release-notes-v1.0.md` first.
+in the separate Go `media-sfu` repo. Public voice routes live at
+`/api/v1/voice/*` like the rest of the API (the older per-channel `join-audio` routes were removed).
 
 ### Encryption model — server-at-rest, not E2EE
 

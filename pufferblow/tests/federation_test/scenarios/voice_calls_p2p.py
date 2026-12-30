@@ -128,7 +128,7 @@ def _sfu_fallback_flow(reporter: Reporter) -> None:
     )
     reporter.check("alice requests the SFU fallback session", alice_fallback.status_code == 200, alice_fallback.text)
     alice_payload = alice_fallback.json()
-    reporter.check("fallback is tagged with the dm_fallback backend", alice_payload.get("backend") == "sfu_v2_dm_fallback", str(alice_payload))
+    reporter.check("fallback is tagged with the dm_fallback backend", alice_payload.get("backend") == "sfu_dm_fallback", str(alice_payload))
     reporter.check("fallback returns ice_servers", len(alice_payload.get("ice_servers", [])) > 0, str(alice_payload))
 
     carol_fallback = httpx.post(

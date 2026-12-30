@@ -7,7 +7,7 @@ same-instance pair, against a voice channel created by admin_a (public
 signup never grants `create_channels`).
 
 This only exercises the control-plane REST surface
-(`/api/v2/voice/*`) — no real WebRTC/SFU connection is made, so it
+(`/api/v1/voice/*`) — no real WebRTC/SFU connection is made, so it
 doesn't touch `media-sfu` at all. That's the same boundary `media-sfu`'s
 own `stress_test.go` harness draws (signaling path, not real RTP media).
 """
@@ -60,7 +60,7 @@ def run(reporter: Reporter) -> None:
         return
 
     alice_join = httpx.post(
-        f"{ALICE.base_url}/api/v2/voice/channels/{channel_id}/sessions",
+        f"{ALICE.base_url}/api/v1/voice/channels/{channel_id}/sessions",
         json={"auth_token": ALICE.auth_token, "quality_profile": "balanced"},
         timeout=15.0,
     )
@@ -72,7 +72,7 @@ def run(reporter: Reporter) -> None:
     reporter.check("participant_count is 1 with only alice connected", alice_payload.get("participant_count") == 1, str(alice_payload))
 
     carol_join = httpx.post(
-        f"{CAROL.base_url}/api/v2/voice/channels/{channel_id}/sessions",
+        f"{CAROL.base_url}/api/v1/voice/channels/{channel_id}/sessions",
         json={"auth_token": CAROL.auth_token, "quality_profile": "balanced"},
         timeout=15.0,
     )
@@ -82,7 +82,7 @@ def run(reporter: Reporter) -> None:
     reporter.check("participant_count is 2 once carol joins", carol_payload.get("participant_count") == 2, str(carol_payload))
 
     participants_resp = httpx.get(
-        f"{ALICE.base_url}/api/v2/voice/channels/{channel_id}/participants",
+        f"{ALICE.base_url}/api/v1/voice/channels/{channel_id}/participants",
         params={"auth_token": ALICE.auth_token},
         timeout=10.0,
     )
@@ -96,14 +96,14 @@ def run(reporter: Reporter) -> None:
     )
 
     mute_resp = httpx.post(
-        f"{ALICE.base_url}/api/v2/voice/sessions/{session_id}/actions",
+        f"{ALICE.base_url}/api/v1/voice/sessions/{session_id}/actions",
         json={"auth_token": ALICE.auth_token, "action": "mute_self", "payload": {"value": True}},
         timeout=10.0,
     )
     reporter.check("alice mutes herself", mute_resp.status_code == 200, mute_resp.text)
 
     participants_after_mute = httpx.get(
-        f"{CAROL.base_url}/api/v2/voice/channels/{channel_id}/participants",
+        f"{CAROL.base_url}/api/v1/voice/channels/{channel_id}/participants",
         params={"auth_token": CAROL.auth_token},
         timeout=10.0,
     ).json().get("participants", [])
@@ -111,7 +111,7 @@ def run(reporter: Reporter) -> None:
     reporter.check("carol can see alice's mute state change", bool(alice_state and alice_state.get("is_muted") is True), str(participants_after_mute))
 
     carol_leave = httpx.post(
-        f"{CAROL.base_url}/api/v2/voice/sessions/{session_id}/leave",
+        f"{CAROL.base_url}/api/v1/voice/sessions/{session_id}/leave",
         json={"auth_token": CAROL.auth_token},
         timeout=10.0,
     )
@@ -120,7 +120,7 @@ def run(reporter: Reporter) -> None:
     reporter.check("session isn't ended while alice is still connected", carol_leave.json().get("session_ended") is False, carol_leave.text)
 
     alice_leave = httpx.post(
-        f"{ALICE.base_url}/api/v2/voice/sessions/{session_id}/leave",
+        f"{ALICE.base_url}/api/v1/voice/sessions/{session_id}/leave",
         json={"auth_token": ALICE.auth_token},
         timeout=10.0,
     )

@@ -39,7 +39,7 @@ class Config:
     CORS_ALLOW_CREDENTIALS: bool = True
 
     # RTC/voice related parameters
-    VOICE_BACKEND: str = "sfu_v2"
+    VOICE_BACKEND: str = "sfu"
     RTC_SIGNALING_URL: str = "ws://127.0.0.1:8787/rtc/v1/ws"
     RTC_JOIN_TOKEN_TTL_SECONDS: int = 60
     RTC_JOIN_SECRET: str = "change-this-rtc-join-secret"
@@ -189,7 +189,9 @@ class Config:
         )
 
         rtc_section = config.get("rtc", {})
-        self.VOICE_BACKEND = rtc_section.get("voice_backend", "sfu_v2")
+        # "sfu_v2" is the old name of the (only) backend; configs written before the rename still say it.
+        backend = rtc_section.get("voice_backend", "sfu")
+        self.VOICE_BACKEND = "sfu" if backend == "sfu_v2" else backend
         self.RTC_SIGNALING_URL = rtc_section.get(
             "signaling_url", "ws://127.0.0.1:8787/rtc/v1/ws"
         )

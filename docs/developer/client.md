@@ -24,8 +24,8 @@ and uses standard REST + WebSocket endpoints. There's nothing
 proprietary in the wire protocol — anything that speaks the
 documented API is a valid client.
 
-- **REST API** at `http://<host>:7575/api/v1/*` plus
-  `/api/v2/voice/*`. See the
+- **REST API** at `http://<host>:7575/api/v1/*` (voice
+  included). See the
   [API reference](api-reference.md).
 - **WebSocket session** at `ws://<host>:7575/ws?protocol=1` (all channels
   you can read, plus commands).

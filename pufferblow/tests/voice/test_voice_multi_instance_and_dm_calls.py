@@ -158,7 +158,7 @@ def test_dm_fallback_session_uses_instance_selection_and_is_shared(db, vsm):
     user1, user2 = _new_user_id(), _new_user_id()
     result1 = vsm.create_or_join_dm_fallback_session(user_id=user1, call_id="call-xyz")
     assert "sfu-b.example.com" in result1["signaling_url"]
-    assert result1["backend"] == "sfu_v2_dm_fallback"
+    assert result1["backend"] == "sfu_dm_fallback"
 
     result2 = vsm.create_or_join_dm_fallback_session(user_id=user2, call_id="call-xyz")
     assert result2["session_id"] == result1["session_id"]
@@ -277,7 +277,7 @@ def test_dm_call_sfu_fallback_requires_participant(dm_calls):
         dm_calls.request_sfu_fallback(call_id=call["call_id"], user_id=eve)
 
     payload = dm_calls.request_sfu_fallback(call_id=call["call_id"], user_id=alice)
-    assert payload["backend"] == "sfu_v2_dm_fallback"
+    assert payload["backend"] == "sfu_dm_fallback"
 
 
 # ── ringing out, busy lines, dropped connections, signal size ────────────

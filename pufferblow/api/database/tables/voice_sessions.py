@@ -22,7 +22,7 @@ class VoiceSession(Base):
     # on Users.origin_server, keeping the format consistent everywhere
     # an instance is referenced by string.
     server_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
-    backend: Mapped[str] = mapped_column(String(24), default="sfu_v2", nullable=False)
+    backend: Mapped[str] = mapped_column(String(24), default="sfu", nullable=False)
     quality_profile: Mapped[str] = mapped_column(String(24), default="balanced", nullable=False)
     signaling_url: Mapped[str] = mapped_column(String(512), nullable=False)
     # Which MediaSFUInstance.instance_id this session was placed on, so a

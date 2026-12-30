@@ -184,7 +184,7 @@ The REST API is available at `/api/v1/`. Interactive documentation (Swagger UI) 
 | Storage | `/api/v1/storage` |
 | Roles & Privileges | `/api/v1/system` |
 | Federation | `/api/v1/federation` |
-| Voice | `/api/v2/voice` |
+| Voice | `/api/v1/voice` |
 | Direct Messages | `/api/v1/dms` |
 
 ---

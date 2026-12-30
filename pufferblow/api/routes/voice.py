@@ -17,7 +17,7 @@ from pufferblow.api.schemas import (
 )
 from pufferblow.core.bootstrap import api_initializer
 
-router = APIRouter(prefix="/api/v2/voice")
+router = APIRouter(prefix="/api/v1/voice")
 
 
 @router.post("/channels/{channel_id}/sessions", status_code=200)
