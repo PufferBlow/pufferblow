@@ -87,9 +87,7 @@ class TestStorageUploads:
             data = {"auth_token": self.auth_token}
             files = {"file": ("large_image.png", image_buffer, "image/png")}
 
-            response = client.post(
-                "/api/v1/users/profile/avatar", data=data, files=files
-            )
+            client.post("/api/v1/users/profile/avatar", data=data, files=files)
 
             # This might not trigger the limit check since PIL compresses well,
             # but the infrastructure is in place for when files exceed limits

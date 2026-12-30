@@ -185,7 +185,7 @@ def doctor_command() -> None:
     )
 
     configure_cli_logging()
-    config = load_config_or_exit()
+    load_config_or_exit()
 
     database_uri = ConfigHandler().resolve_database_uri()
     if not database_uri:

@@ -1401,7 +1401,7 @@ class DatabaseHandler(
 
             message_read_history = MessageReadHistory(
                 user_id=str(user_data.user_id) if is_sqlite else user_data.user_id,
-                viewed_messages_ids=list(),
+                viewed_messages_ids=[],
             )
             session.add(message_read_history)
 
@@ -1914,7 +1914,7 @@ class DatabaseHandler(
         Returns:
             list[str]: A list containing all the usernames in the database.
         """
-        usernames = list()
+        usernames = []
 
         with self.database_session() as session:
             stmt = select(Users.username)
@@ -4957,7 +4957,7 @@ class DatabaseHandler(
         Returns:
             list[dict]: A list of dictionaries containing blocked IP data.
         """
-        blocked_ips: list[dict] = list()
+        blocked_ips: list[dict] = []
 
         with self.database_session() as session:
             stmt = select(BlockedIPS)

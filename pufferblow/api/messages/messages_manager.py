@@ -712,7 +712,7 @@ class MessagesManager:
         message_metadata.message_id = self._generate_message_id(
             user_id=user_id,
             message=(
-                message[: random.choice([i for i in range(len(message))])]
+                message[: random.choice(list(range(len(message))))]
                 if message
                 else "attachment"
             ),

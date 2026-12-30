@@ -79,7 +79,7 @@ class BackgroundTasksManager(
                 logger.info("Storage manager not available, skipping cleanup task")
                 return
 
-            referenced_urls = await self._get_referenced_file_urls()
+            await self._get_referenced_file_urls()
             all_categories = [
                 "files",
                 "images",

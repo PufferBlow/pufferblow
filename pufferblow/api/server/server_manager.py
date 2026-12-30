@@ -139,7 +139,9 @@ class ServerManager:
         Returns:
             str: The generated id.
         """
-        server_name = f"{server_name}{''.join([char for char in random.choices(string.ascii_letters)])}"
+        server_name = (
+            f"{server_name}{''.join(list(random.choices(string.ascii_letters)))}"
+        )
 
         hashed_username_salt = hashlib.md5(server_name.encode()).hexdigest()
         generated_uuid = uuid.uuid5(uuid.NAMESPACE_DNS, hashed_username_salt)

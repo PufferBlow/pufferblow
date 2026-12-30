@@ -224,12 +224,9 @@ def test_the_privilege_to_remove_people_is_given_to_moderators_on_existing_serve
             )
         )
         join_access.apply(conn)
-        held = {
-            role: row
-            for role, row in conn.execute(
-                sa.text("SELECT role_id, privileges_ids FROM roles")
-            )
-        }
+        held = dict(
+            conn.execute(sa.text("SELECT role_id, privileges_ids FROM roles")).all()
+        )
         assert (
             "kick_users" in held["owner"]
             and "kick_users" in held["moderator"]

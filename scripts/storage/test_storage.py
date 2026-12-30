@@ -18,10 +18,15 @@ def test_storage_imports():
         # Import storage modules directly
         sys.path.insert(0, str(_REPO_ROOT / "pufferblow" / "api" / "storage"))
 
-        from pufferblow.api.storage.local_storage import LocalStorageBackend
-        from pufferblow.api.storage.s3_storage import S3StorageBackend
-        from pufferblow.api.storage.storage_backend import StorageBackend
-        from pufferblow.api.storage.storage_manager import StorageManager
+        import importlib
+
+        for module in (
+            "local_storage",
+            "s3_storage",
+            "storage_backend",
+            "storage_manager",
+        ):
+            importlib.import_module(f"pufferblow.api.storage.{module}")
 
         print("✓ All storage modules imported successfully")
         return True

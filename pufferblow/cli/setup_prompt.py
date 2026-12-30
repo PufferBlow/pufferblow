@@ -12,7 +12,7 @@ from __future__ import annotations
 import getpass
 from collections.abc import Callable
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from typing import Any, TypeVar
 
 from loguru import logger
@@ -78,7 +78,7 @@ def _confirm(message: str, *, default: bool = False) -> bool:
         logger.error("Please answer y or n.")
 
 
-class SetupMode(str, Enum):
+class SetupMode(StrEnum):
     """Setup mode options."""
 
     FULL = "full"

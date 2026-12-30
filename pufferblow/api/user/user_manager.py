@@ -1355,7 +1355,7 @@ class UserManager:
 
             # Decode the base64 hash back and return it (for testing purposes)
             try:
-                hashed_data = base64.b64decode(data)
+                base64.b64decode(data)
                 # Since SHA256 was used in encryption, we'll just return this as the "decrypted" form
                 logger.debug(f"DEBUG_{associated_to.upper()}_SIMULATED_DECRYPTED")
                 return data  # Return as-is for simplicity in tests
@@ -1391,7 +1391,7 @@ class UserManager:
         Returns:
             str: The generated `user_id`.
         """
-        username = f"{username}{''.join([char for char in random.choices(string.ascii_letters, k=10)])}"  # Adding random charachters to the username
+        username = f"{username}{''.join(list(random.choices(string.ascii_letters, k=10)))}"  # Adding random charachters to the username
 
         hashed_username_salt = hashlib.md5(username.encode()).hexdigest()
         generated_uuid = uuid.uuid5(uuid.NAMESPACE_DNS, hashed_username_salt)

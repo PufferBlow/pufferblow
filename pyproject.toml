@@ -128,6 +128,8 @@ ensure_newline_before_comments = true
 [tool.ruff]
 target-version = "py311"
 line-length = 88
+
+[tool.ruff.lint]
 select = [
     "E",  # pycodestyle errors
     "W",  # pycodestyle warnings
@@ -141,11 +143,18 @@ ignore = [
     "E501", # line too long, handled by black
     "B008", # do not perform function calls in argument defaults
     "C901", # too complex
+    "B904", # `raise ... from err` inside except: the handlers translate errors into HTTP responses
+    "B905", # zip() without strict=: the iterables are always the same length by construction
+    "E712", # `== True/False`: SQLAlchemy column expressions need the operator, `is True` would not build SQL
 ]
 
-[tool.ruff.per-file-ignores]
+[tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
-"tests/**/*" = ["B011"] # assert false
+"pufferblow/tests/**/*" = ["B011", "B017", "E731", "E402"] # assert False, blind raises, lambdas and late imports in tests
+# These modules import in a deliberate order (to avoid import cycles), so later imports are not at the top.
+"pufferblow/api/activitypub/activitypub_manager.py" = ["E402"]
+"pufferblow/api/routes/messages.py" = ["E402"]
+"pufferblow/api/routes/users.py" = ["E402"]
 
 [tool.mypy]
 python_version = "3.11"

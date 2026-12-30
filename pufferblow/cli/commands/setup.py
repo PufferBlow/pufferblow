@@ -281,7 +281,7 @@ def _ensure_runtime_security_settings(
         for key, value in updates.items():
             setattr(api_initializer.config, key, value)
 
-    bootstrap_secret = updates.get("RTC_BOOTSTRAP_SECRET") or str(
+    updates.get("RTC_BOOTSTRAP_SECRET") or str(
         runtime.get("RTC_BOOTSTRAP_SECRET") or ""
     )
 

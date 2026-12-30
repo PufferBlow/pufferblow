@@ -54,7 +54,7 @@ def list_blocked_ips_route(request: AuthTokenQuery) -> dict:
         403 FORBIDDEN: User is not server owner
         404 NOT FOUND: Invalid auth_token
     """
-    user_id = require_privilege(request.auth_token, "manage_blocked_ips")
+    require_privilege(request.auth_token, "manage_blocked_ips")
 
     try:
         blocked_ips = api_initializer.database_handler.fetch_blocked_ips()
@@ -81,7 +81,7 @@ def block_ip_route(request: BlockIPRequest) -> dict:
         403 FORBIDDEN: User is not server owner
         404 NOT FOUND: Invalid auth_token
     """
-    user_id = require_privilege(request.auth_token, "manage_blocked_ips")
+    require_privilege(request.auth_token, "manage_blocked_ips")
 
     try:
         # Check if IP is already blocked
@@ -128,7 +128,7 @@ def unblock_ip_route(request: UnblockIPRequest) -> dict:
         403 FORBIDDEN: User is not server owner
         404 NOT FOUND: Invalid auth_token
     """
-    user_id = require_privilege(request.auth_token, "manage_blocked_ips")
+    require_privilege(request.auth_token, "manage_blocked_ips")
 
     try:
         # Check if IP is blocked
@@ -205,7 +205,7 @@ _TASK_META: dict[str, dict[str, str]] = {
 @router.post("/api/v1/background-tasks/status", status_code=200)
 def get_background_tasks_status_route_enriched(request: AuthTokenQuery) -> dict:
     """Get status of all background tasks with human-readable metadata."""
-    user_id = require_privilege(request.auth_token, "manage_background_tasks")
+    require_privilege(request.auth_token, "manage_background_tasks")
 
     try:
         if not hasattr(api_initializer, "background_tasks_manager"):
@@ -254,7 +254,7 @@ async def run_background_task_route(request: RunTaskRequest) -> dict:
         403 FORBIDDEN: User is not server owner
         404 NOT FOUND: Invalid auth_token
     """
-    user_id = await run_in_threadpool(
+    await run_in_threadpool(
         require_privilege, request.auth_token, "manage_background_tasks"
     )
 

@@ -99,15 +99,15 @@ _UPLOAD = "/storage/" + "b" * 64
 
 
 def _plan(**kw):
-    base = dict(
-        stable_id="u1",
-        current_seed="u1",
-        current_avatar_url=_DEFAULT_AVATAR,
-        current_banner_url=_DEFAULT_BANNER,
-        avatar_kind=None,
-        banner_kind=None,
-        new_seed=None,
-    )
+    base = {
+        "stable_id": "u1",
+        "current_seed": "u1",
+        "current_avatar_url": _DEFAULT_AVATAR,
+        "current_banner_url": _DEFAULT_BANNER,
+        "avatar_kind": None,
+        "banner_kind": None,
+        "new_seed": None,
+    }
     return plan_appearance_update(**{**base, **kw})
 
 

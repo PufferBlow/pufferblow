@@ -635,11 +635,11 @@ class PingManager:
         # Derive sender actor URI from the stored AP outbox activity
         sender_actor_uri: str | None = None
         try:
-            outbox_rows = self.database_handler.get_activitypub_outbox_activities(
+            self.database_handler.get_activitypub_outbox_activities(
                 actor_uri=local_actor.actor_uri, limit=1, offset=0
             )
         except Exception:
-            outbox_rows = []
+            pass
 
         # Look up the original Ping outbox activity by its URI
         inbox_row = None

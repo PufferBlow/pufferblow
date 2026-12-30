@@ -328,11 +328,13 @@ def test_an_assertion_checks_out_only_for_the_right_server_key_and_time():
     )
     assert claims["sub"] == f"alice@{HOME}"
     for bad in (
-        dict(public_key_pem=other_public, audience="there.example:7002"),
-        dict(public_key_pem=public, audience="elsewhere.example:7003"),
-        dict(
-            public_key_pem=public, audience="there.example:7002", now=time.time() + 600
-        ),
+        {"public_key_pem": other_public, "audience": "there.example:7002"},
+        {"public_key_pem": public, "audience": "elsewhere.example:7003"},
+        {
+            "public_key_pem": public,
+            "audience": "there.example:7002",
+            "now": time.time() + 600,
+        },
     ):
         with pytest.raises(AssertionInvalid):
             verify_assertion(token, **bad)
@@ -887,13 +889,13 @@ def test_no_custom_role_can_take_the_retired_admin_id(client: TestClient):
 def test_a_racing_request_cannot_replace_a_local_actors_keys(client: TestClient):
     database = api_initializer.database_handler
     uri = f"http://{instance_id_of(api_initializer.config)}/ap/users/{uuid.uuid4()}"
-    common = dict(
-        actor_uri=uri,
-        preferred_username="racer",
-        inbox_uri=uri + "/inbox",
-        outbox_uri=uri + "/outbox",
-        is_local=True,
-    )
+    common = {
+        "actor_uri": uri,
+        "preferred_username": "racer",
+        "inbox_uri": uri + "/inbox",
+        "outbox_uri": uri + "/outbox",
+        "is_local": True,
+    }
     first = database.upsert_activitypub_actor(
         public_key_pem="PUBLIC-A", private_key_pem="PRIVATE-A", **common
     )

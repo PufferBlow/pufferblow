@@ -630,7 +630,7 @@ class DatabaseMetricsFilesMixin:
                                     content = f.read()
                                     file_hash = hashlib.sha256(content).hexdigest()
                                     file_hashes.append(file_hash)
-                            except:
+                            except OSError:
                                 continue
 
             # Get files with zero references
@@ -695,7 +695,7 @@ class DatabaseMetricsFilesMixin:
                                             logger.info(
                                                 f"Deleted unreferenced file on disk: {file_path.name}"
                                             )
-                                except:
+                                except OSError:
                                     continue
 
             session.commit()
@@ -720,7 +720,7 @@ class DatabaseMetricsFilesMixin:
 
             # Convert to URLs
             referenced_files = []
-            for file_hash, file_path in results:
+            for _file_hash, file_path in results:
                 url = f"{self.config.STORAGE_BASE_URL.rstrip('/')}/{file_path}"
                 referenced_files.append(url)
 

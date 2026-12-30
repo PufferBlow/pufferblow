@@ -231,11 +231,8 @@ def test_join_server_uses_http_only_probe_for_localhost(patched_httpx):
             {"server_info": {"server_id": "127.0.0.1:7575", "server_name": "Local"}},
         )
 
-    import sys
-
     import httpx as real_httpx
 
-    monkeypatch_target = sys.modules.setdefault
     fake_httpx = types.SimpleNamespace(
         get=fake_get,
         Timeout=real_httpx.Timeout,

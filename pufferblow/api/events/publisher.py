@@ -46,7 +46,8 @@ class EventPublisher(ABC):
     @abstractmethod
     def current_seq(self, channel_id: str) -> int: ...
 
-    async def ensure_loaded(self, channel_id: str) -> None:
+    # Optional hook: a no-op unless the publisher keeps counters that need loading.
+    async def ensure_loaded(self, channel_id: str) -> None:  # noqa: B027
         """Make ``current_seq`` accurate for a channel that has not been used since the process started."""
 
 
