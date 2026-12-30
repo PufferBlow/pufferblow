@@ -229,7 +229,7 @@ def build_instance_health_details() -> dict:
     database_handler = api_initializer.database_handler
     return {
         **health,
-        "version": getattr(getattr(api_initializer, "config", None), "VERSION", "1.0.0"),
+        "version": getattr(getattr(api_initializer, "config", None), "VERSION", "0.0.1-beta"),
         "instance": getattr(state.server, "server_name", None),
         "uptime_s": monitor.uptime_seconds,
         "checks": checks,
@@ -290,7 +290,7 @@ def _build_server_info_payload(state: ServerState) -> dict:
         "server_id": getattr(server, "server_id", None),
         "server_name": getattr(server, "server_name", None) or "PufferBlow",
         "server_description": getattr(server, "description", None) or "",
-        "version": getattr(config, "VERSION", "1.0.0") if config else "1.0.0",
+        "version": getattr(config, "VERSION", "0.0.1-beta") if config else "0.0.1-beta",
         "max_users": None,
         "is_private": bool(getattr(settings, "is_private", False)),
         # Who may join: ``open``, ``invite`` (needs a code) or ``request`` (a moderator approves). Public, so a client

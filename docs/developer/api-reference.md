@@ -1266,7 +1266,7 @@ Returns:
   "server_id": "chat.example.com:7575",
   "server_name": "Example Chat",
   "server_description": "...",
-  "version": "1.0.0",
+  "version": "0.0.1-beta",
   "is_private": false,
   "creation_date": "...",
   "avatar_url": "/storage/<hash>",

@@ -4,7 +4,7 @@ import os
 import platform
 
 PACKAGE_NAME = "pufferblow"
-VERSION = "1.0.0"
+VERSION = "0.0.1-beta"
 AUTHOR = "ramsy0dev"
 ORG_GITHUB = "https://github.com/pufferblow"
 REPO_GITHUB = "https://github.com/pufferblow/pufferblow"
