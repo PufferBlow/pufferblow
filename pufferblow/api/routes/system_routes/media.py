@@ -5,7 +5,6 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 
 from .shared import (
-    delete_previous_storage_file,
     log_activity,
     parse_upload_auth_form,
     require_component,
@@ -34,17 +33,15 @@ async def _upload_server_media(
             detail="Server instance has not been initialized yet.",
         )
 
-    existing_url = getattr(current_server, field_name)
-    if existing_url:
-        await delete_previous_storage_file(existing_url)
-
     try:
         storage_url, _, _, _, _ = await storage_manager.upload_file(
             file=upload,
             user_id=user_id,
             reference_type=reference_type,
             force_category=force_category,
-            check_duplicates=False,
+            # The same picture again reuses the file already stored. The previous picture's file is left alone for
+            # the same reason: a message or a profile may be showing it.
+            check_duplicates=True,
         )
     except HTTPException:
         raise
