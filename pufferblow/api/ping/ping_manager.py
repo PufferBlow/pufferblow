@@ -875,7 +875,10 @@ class PingManager:
         sender_ping = self.database_handler.get_ping_by_activity_uri(
             activity_uri=original_ping_uri
         )
-        if sender_ping is None:
+        # Only the person who was pinged can acknowledge it.
+        if sender_ping is None or sender_ping.target_actor_uri != str(
+            activity.get("actor", "")
+        ):
             logger.warning(
                 f"PingAck: original ping not found for URI {original_ping_uri}"
             )

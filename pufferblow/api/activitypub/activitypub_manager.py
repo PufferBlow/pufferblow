@@ -154,6 +154,15 @@ class ActivityPubManager:
         except Exception:
             return False
 
+    def _is_own_host(self, host: str) -> bool:
+        """Whether ``host`` is any address this instance knows itself by."""
+        if self._is_local_host(host):
+            return True
+        try:
+            return host == host_of(self.canonical_base_url())
+        except Exception:
+            return False
+
     def canonical_base_url(self) -> str:
         """The address this instance's ActivityPub identities and object ids are built on.
 
@@ -1665,6 +1674,30 @@ class ActivityPubManager:
         except SignatureVerificationError as exc:
             raise ValueError(str(exc)) from exc
 
+    def _authored_by(self, row, actor_uri: str) -> bool:
+        """Whether ``row`` is a message this remote actor sent here (only its author may edit or delete it)."""
+        actor = self.database_handler.get_activitypub_actor_by_uri(actor_uri)
+        return bool(
+            actor is not None
+            and not actor.is_local
+            and actor.user_id
+            and str(actor.user_id) == str(row.sender_id)
+        )
+
+    def _sent_to(self, row, actor_uri: str) -> bool:
+        """Whether ``row`` is a direct message one of our people sent to this actor (only they may react to it)."""
+        if not row.conversation_id:
+            return False
+        sender = self.database_handler.get_activitypub_actor_by_user_id(
+            user_id=str(row.sender_id)
+        )
+        return bool(
+            sender is not None
+            and sender.is_local
+            and row.conversation_id
+            == self._conversation_id(sender.actor_uri, actor_uri)
+        )
+
     async def process_inbox_activity(
         self, activity: dict, base_url: str, target_actor_uri: str | None = None
     ) -> dict:
@@ -1693,7 +1726,15 @@ class ActivityPubManager:
             )
             raise FederationRefused(host_of(actor_uri), decision.reason)
 
+        # Nobody outside speaks for our own people, and nobody takes another server's activity ids
+        # (which would make the real activity look like a replay).
+        actor_host = host_of(actor_uri)
+        if actor_host and self._is_own_host(actor_host):
+            raise ValueError("Incoming activity claims to be from this instance")
+
         provided_activity_id = str(activity.get("id") or "").strip()
+        if host_of(provided_activity_id) not in ("", actor_host):
+            raise ValueError("Activity id does not belong to the actor's instance")
         if provided_activity_id and self.database_handler.is_activitypub_inbox_known(
             activity_uri=provided_activity_id
         ):
@@ -1770,7 +1811,7 @@ class ActivityPubManager:
         local_actor = self.database_handler.get_activitypub_actor_by_uri(
             object_actor_uri
         )
-        if local_actor is None:
+        if local_actor is None or not local_actor.is_local:
             raise ValueError("Target actor not found on this instance")
 
         remote_actor = await self.fetch_remote_actor(actor_uri=remote_actor_uri)
@@ -1842,7 +1883,7 @@ class ActivityPubManager:
                 if target_uri
                 else None
             )
-            if row is None:
+            if row is None or not self._sent_to(row, str(activity.get("actor", ""))):
                 return {
                     "processed": True,
                     "activity_type": "Undo",
@@ -1937,7 +1978,7 @@ class ActivityPubManager:
             }
 
         row = self.database_handler.get_message_by_remote_object_uri(object_uri)
-        if row is None:
+        if row is None or not self._authored_by(row, str(activity.get("actor", ""))):
             return {
                 "processed": True,
                 "activity_type": "Delete",
@@ -1974,7 +2015,7 @@ class ActivityPubManager:
             }
 
         row = self.database_handler.get_message_by_remote_object_uri(object_uri)
-        if row is None:
+        if row is None or not self._authored_by(row, str(activity.get("actor", ""))):
             return {
                 "processed": True,
                 "activity_type": "Update",
@@ -2019,7 +2060,7 @@ class ActivityPubManager:
             return {"processed": True, "activity_type": "Like", "action": "stored_only"}
 
         row = self._local_message_from_object_uri(object_uri, base_url)
-        if row is None:
+        if row is None or not self._sent_to(row, str(activity.get("actor", ""))):
             return {
                 "processed": True,
                 "activity_type": "Like",
@@ -2057,6 +2098,16 @@ class ActivityPubManager:
             }
 
         remote_actor_uri = str(activity.get("actor"))
+        remote_object_uri = str(obj.get("id") or "").strip() or None
+        if str(obj.get("attributedTo") or remote_actor_uri) != remote_actor_uri or (
+            host_of(remote_object_uri or "") not in ("", host_of(remote_actor_uri))
+        ):
+            return {
+                "processed": True,
+                "activity_type": "Create",
+                "action": "not_the_senders_object",
+            }
+
         remote_actor = await self.fetch_remote_actor(actor_uri=remote_actor_uri)
         sender_user_id = self._ensure_remote_shadow_user(remote_actor=remote_actor)
 
@@ -2102,26 +2153,30 @@ class ActivityPubManager:
         # received before) — None otherwise, same best-effort posture as
         # everywhere else that crosses the remote-object-id boundary.
         reply_to_uri = str(obj.get("inReplyTo") or "").strip()
-        reply_to_message_id = None
+        parent = None
         if reply_to_uri:
             parent = self.database_handler.get_message_by_remote_object_uri(
                 reply_to_uri
             )
             if parent is None:
                 parent = self._local_message_from_object_uri(reply_to_uri, base_url)
-            if parent is not None:
-                reply_to_message_id = parent.message_id
-
-        remote_object_uri = str(obj.get("id") or "").strip() or None
 
         delivered = 0
         for target in local_targets:
-            conversation_id = obj.get("conversation") or self._conversation_id(
+            # Always derived from the two people, never taken from the sender: otherwise a peer could
+            # write into any conversation whose id it can work out.
+            conversation_id = self._conversation_id(
                 remote_actor.actor_uri, target.actor_uri
+            )
+            # A reply may only quote a message from this same conversation.
+            reply_to_message_id = (
+                parent.message_id
+                if parent is not None and parent.conversation_id == conversation_id
+                else None
             )
             message_obj = self.messages_manager.send_direct_message(
                 user_id=sender_user_id,
-                conversation_id=str(conversation_id),
+                conversation_id=conversation_id,
                 message=text_message,
                 attachments=attachments,
                 sent_at=str(obj.get("published") or ""),
@@ -2132,7 +2187,7 @@ class ActivityPubManager:
                 user_id=str(target.user_id),
                 message={
                     "type": "message",
-                    "conversation_id": str(conversation_id),
+                    "conversation_id": conversation_id,
                     "message_id": str(message_obj.message_id),
                     "sender_user_id": str(sender_user_id),
                     "message": text_message,
