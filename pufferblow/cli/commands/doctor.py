@@ -1,23 +1,19 @@
 """Read-only health check for a Pufferblow instance.
 
-Run after an upgrade, after a config change, or when something looks
-wrong. Touches:
+Run after an upgrade, after a config change, or when something looks wrong. It reports on:
 
-  - PostgreSQL connectivity (using the bootstrap DATABASE_URI)
-  - Schema drift (declared metadata vs live DB)
-  - Storage backend (one upload/download/delete round-trip)
-  - Runtime secrets (JWT_SECRET, RTC_*_SECRET) still at their
-    setup-time defaults, which means the instance was never properly
-    configured.
+  - the server, if one is running here: what it says about itself on ``/healthz``, else ``offline``
+  - PostgreSQL connectivity and schema drift
+  - memcached
+  - the storage backend (one upload/download/delete round-trip)
+  - runtime secrets still at their setup-time defaults
+  - the media-sfu settings
 
-Everything is read-only except for the storage round-trip, which
-writes and immediately deletes a single small file under
-`cli-healthcheck/`. The check does NOT open the API port, register
-background tasks, or start workers — so it's safe to run against a
-production instance.
+It does not load the server's parts, so it starts no background tasks and changes nothing in the database (loading
+them would create whatever is missing, and hide it). The one write is a small file under `cli-healthcheck/` in
+storage, deleted at once. Every check runs even when an earlier one fails.
 
-Exit code is 0 only if every check passes. Warnings on their own
-don't fail the command, but errors do.
+Exit code is 0 unless a check fails. Warnings, a server that is not running among them, do not fail the command.
 """
 
 from __future__ import annotations
@@ -62,12 +58,14 @@ def _check_database(database_uri: str) -> tuple[CheckLevel, str]:
         return ("fail", f"Database connectivity check raised: {exc}")
 
 
-def _check_schema() -> tuple[CheckLevel, str]:
+def _check_schema(database_uri: str) -> tuple[CheckLevel, str]:
     """Report whether the live schema matches the declared metadata."""
-    from pufferblow.cli.commands.migrate import _detect_schema_drift
+    from pufferblow.cli.commands.migrate import _detect_schema_drift_before_loading
 
     try:
-        missing_tables, missing_columns = _detect_schema_drift()
+        missing_tables, missing_columns = _detect_schema_drift_before_loading(
+            database_uri
+        )
     except Exception as exc:
         return ("fail", f"Schema introspection failed: {exc}")
 
@@ -174,39 +172,128 @@ def _check_media_sfu(config: Config) -> tuple[CheckLevel, str]:
     return ("pass", "media-sfu bootstrap fields look populated.")
 
 
+def _check_server(config: Config) -> tuple[CheckLevel, str]:
+    """Ask the server running here, if there is one, how it is doing."""
+    import httpx
+
+    host = str(config.API_HOST)
+    if host in ("0.0.0.0", "::", ""):
+        host = "127.0.0.1"
+    url = f"http://{f'[{host}]' if ':' in host else host}:{config.API_PORT}"
+    try:
+        response = httpx.get(f"{url}/healthz", timeout=5.0, trust_env=False)
+        health = response.json()
+        status = health["status"]
+    except httpx.ConnectError:
+        return ("warn", f"offline: nothing is listening at {url}.")
+    except httpx.TimeoutException:
+        return ("fail", f"Something at {url} did not answer within 5 seconds.")
+    except Exception as exc:
+        return ("fail", f"{url} did not answer like a Pufferblow server: {exc}")
+
+    database = health.get("database") or {}
+    sfu = health.get("media_sfu") or {}
+    details = [
+        f"online at {url}",
+        f"status {status}",
+        f"database {'connected' if database.get('connected') else 'NOT connected'}",
+        f"{(health.get('realtime') or {}).get('connections', 0)} live connection(s)",
+        f"media-sfu {sfu.get('status') if sfu.get('enabled') else 'not used'}",
+    ]
+    down = [
+        name for name, ready in (health.get("components") or {}).items() if not ready
+    ]
+    if down:
+        details.append(f"not loaded: {', '.join(down)}")
+    return ("pass" if status == "ok" else "warn", ", ".join(details) + ".")
+
+
+def _check_memcache(config: Config) -> tuple[CheckLevel, str]:
+    """Whether memcached answers. The server works without it, more slowly."""
+    import socket
+
+    address = (str(config.MEMCACHE_HOST), int(config.MEMCACHE_PORT))
+    where = f"{address[0]}:{address[1]}"
+    try:
+        with socket.create_connection(address, timeout=2.0) as connection:
+            connection.sendall(b"version\r\n")
+            reply = connection.recv(64)
+    except OSError as exc:
+        return ("warn", f"offline at {where} ({exc}). The server runs without a cache.")
+    if not reply.startswith(b"VERSION"):
+        return ("warn", f"{where} did not answer like memcached.")
+    return ("pass", f"online at {where}.")
+
+
+def _apply_stored_settings(handler, config: Config, database_uri: str) -> None:
+    """Put the settings kept in the database onto ``config``, reading and nothing else."""
+    import json
+    from types import SimpleNamespace
+
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(database_uri)
+    try:
+        with engine.connect() as connection:
+            rows = connection.execute(
+                text("SELECT config_key, config_value FROM instance_runtime_config")
+            ).fetchall()
+    finally:
+        engine.dispose()
+
+    values = {}
+    for key, value in rows:
+        try:
+            values[key] = json.loads(value)
+        except (json.JSONDecodeError, TypeError):
+            values[key] = value
+    handler.hydrate_config_from_database(
+        database_handler=SimpleNamespace(
+            get_runtime_config=lambda include_secrets=True: values
+        ),
+        config=config,
+    )
+
+
 def doctor_command() -> None:
     """Run a read-only health check across the instance."""
-    from pufferblow.cli.common import (
-        configure_cli_logging,
-        ensure_database_exists,
-        load_config_or_exit,
-        load_runtime,
-    )
+    from pufferblow.cli.common import configure_cli_logging, load_config_or_exit
     from pufferblow.core.config.config_handler import ConfigHandler
 
     configure_cli_logging()
-    load_config_or_exit()
+    handler = ConfigHandler()
+    config = load_config_or_exit(handler)
+    database_uri = handler.resolve_database_uri()
 
-    database_uri = ConfigHandler().resolve_database_uri()
-    if not database_uri:
-        logger.error("No bootstrap database URI found. Run `pufferblow setup` first.")
-        raise SystemExit(1)
+    database = _check_database(database_uri)
+    # Most settings live in the database. Without them there is nothing honest to say about what they configure.
+    settings_read = False
+    if database[0] == "pass":
+        try:
+            _apply_stored_settings(handler, config, database_uri)
+            settings_read = True
+        except Exception as exc:
+            logger.warning("Could not read the stored settings: {error}", error=exc)
 
-    ensure_database_exists(database_uri)
-    load_runtime(database_uri=database_uri, setup_tables=False)
-    from pufferblow.core.bootstrap import api_initializer
-
-    runtime_config = api_initializer.config
-
-    # Each entry: (name, (level, message)). The order is deliberate —
-    # DB → schema → storage → secrets → media-sfu reads as a checklist
-    # from "is the service reachable at all" to "is voice ready".
+    unknown: tuple[CheckLevel, str] = (
+        "warn",
+        "Not checked: the settings in the database could not be read.",
+    )
     checks: list[tuple[str, tuple[CheckLevel, str]]] = [
-        ("Database", _check_database(database_uri)),
-        ("Schema", _check_schema()),
-        ("Storage", _check_storage(runtime_config)),
-        ("Secrets", _check_secrets(runtime_config)),
-        ("Media SFU", _check_media_sfu(runtime_config)),
+        ("Server", _check_server(config)),
+        ("Database", database),
+        (
+            "Schema",
+            (
+                _check_schema(database_uri)
+                if database[0] == "pass"
+                else ("warn", "Not checked: no database.")
+            ),
+        ),
+        ("Memcache", _check_memcache(config)),
+        ("Storage", _check_storage(config) if settings_read else unknown),
+        ("Secrets", _check_secrets(config) if settings_read else unknown),
+        ("Media SFU", _check_media_sfu(config) if settings_read else unknown),
     ]
 
     failed = False

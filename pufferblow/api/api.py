@@ -69,6 +69,7 @@ async def lifespan(app: FastAPI):
         logger.info("API initializer already loaded — reusing")
 
     _mount_static_routes()
+    api_initializer.register_background_tasks()
 
     publisher = getattr(api_initializer, "event_publisher", None)
     if hasattr(publisher, "start"):

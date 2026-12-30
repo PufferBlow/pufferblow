@@ -105,8 +105,8 @@ def test_migrate_check_clean_exits_zero(monkeypatch):
     _silence_loguru(monkeypatch)
     _stub_runtime(monkeypatch)
     monkeypatch.setattr(
-        "pufferblow.cli.commands.migrate._detect_schema_drift",
-        lambda: ([], []),
+        "pufferblow.cli.commands.migrate._detect_schema_drift_before_loading",
+        lambda uri: ([], []),
     )
 
     result = _run(["migrate", "--check"])
@@ -123,8 +123,8 @@ def test_migrate_check_drift_exits_non_zero(monkeypatch):
     _silence_loguru(monkeypatch)
     _stub_runtime(monkeypatch)
     monkeypatch.setattr(
-        "pufferblow.cli.commands.migrate._detect_schema_drift",
-        lambda: (["new_table"], [("users", "new_col")]),
+        "pufferblow.cli.commands.migrate._detect_schema_drift_before_loading",
+        lambda uri: (["new_table"], [("users", "new_col")]),
     )
 
     result = _run(["migrate", "--check"])
@@ -136,87 +136,97 @@ def test_migrate_check_drift_exits_non_zero(monkeypatch):
 # ── doctor ──────────────────────────────────────────────────────────
 
 
-def test_doctor_all_pass_exits_zero(monkeypatch):
-    """Every check returning pass -> exit 0 and a success Panel."""
+def _doctor_with(monkeypatch, **results):
+    """Run ``doctor`` with every check answering ``pass``, except those named in ``results``."""
     from pufferblow.cli.commands import doctor as doctor_module
 
-    _silence_loguru(monkeypatch)
-    _stub_runtime(monkeypatch)
-
-    monkeypatch.setattr(doctor_module, "_check_database", lambda uri: ("pass", "ok"))
-    monkeypatch.setattr(doctor_module, "_check_schema", lambda: ("pass", "ok"))
-    monkeypatch.setattr(doctor_module, "_check_storage", lambda cfg: ("pass", "ok"))
-    monkeypatch.setattr(doctor_module, "_check_secrets", lambda cfg: ("pass", "ok"))
-    monkeypatch.setattr(doctor_module, "_check_media_sfu", lambda cfg: ("pass", "ok"))
-
-    # Provide a runtime config object the command can read attributes off.
-    bootstrap = types.SimpleNamespace(
-        api_initializer=types.SimpleNamespace(config=types.SimpleNamespace())
+    config = types.SimpleNamespace()
+    monkeypatch.setattr(
+        "pufferblow.cli.common.load_config_or_exit", lambda *a, **k: config
     )
-    monkeypatch.setitem(sys.modules, "pufferblow.core.bootstrap", bootstrap)
+    monkeypatch.setattr(
+        "pufferblow.core.config.config_handler.ConfigHandler.resolve_database_uri",
+        lambda self: "postgresql://nobody",
+    )
+    monkeypatch.setattr(doctor_module, "_apply_stored_settings", lambda *a: None)
+    ran = []
+    for name in (
+        "server",
+        "database",
+        "schema",
+        "memcache",
+        "storage",
+        "secrets",
+        "media_sfu",
+    ):
 
-    result = _run(["doctor"])
+        def check(_, name=name):
+            ran.append(name)
+            return results.get(name, ("pass", "ok"))
+
+        monkeypatch.setattr(doctor_module, f"_check_{name}", check)
+    return _run(["doctor"]), ran
+
+
+def test_doctor_all_pass_exits_zero(monkeypatch):
+    result, ran = _doctor_with(monkeypatch)
     assert result.exit_code == 0
     assert "All checks passed" in result.stdout
+    assert len(ran) == 7
 
 
 def test_doctor_failure_exits_non_zero(monkeypatch):
-    """Any FAIL row -> exit 1, even if other rows pass.
-
-    Warnings alone should not fail the command, but here we mix in one
-    fail and expect a non-zero exit.
-    """
-    from pufferblow.cli.commands import doctor as doctor_module
-
-    _silence_loguru(monkeypatch)
-    _stub_runtime(monkeypatch)
-
-    monkeypatch.setattr(doctor_module, "_check_database", lambda uri: ("pass", "ok"))
-    monkeypatch.setattr(doctor_module, "_check_schema", lambda: ("fail", "drift"))
-    monkeypatch.setattr(doctor_module, "_check_storage", lambda cfg: ("pass", "ok"))
-    monkeypatch.setattr(
-        doctor_module, "_check_secrets", lambda cfg: ("warn", "missing")
-    )
-    monkeypatch.setattr(doctor_module, "_check_media_sfu", lambda cfg: ("pass", "ok"))
-
-    bootstrap = types.SimpleNamespace(
-        api_initializer=types.SimpleNamespace(config=types.SimpleNamespace())
-    )
-    monkeypatch.setitem(sys.modules, "pufferblow.core.bootstrap", bootstrap)
-
-    result = _run(["doctor"])
+    result, _ = _doctor_with(monkeypatch, schema=("fail", "drift"))
     assert result.exit_code == 1
-    assert "FAIL" in result.stdout
-    assert "drift" in result.stdout
+    assert "FAIL" in result.stdout and "drift" in result.stdout
 
 
 def test_doctor_warn_only_still_passes(monkeypatch):
-    """Warnings on their own do not fail the command.
-
-    `media-sfu not configured` is a warning, not an error — an
-    instance that doesn't run voice should still be 'healthy'.
-    """
-    from pufferblow.cli.commands import doctor as doctor_module
-
-    _silence_loguru(monkeypatch)
-    _stub_runtime(monkeypatch)
-
-    monkeypatch.setattr(doctor_module, "_check_database", lambda uri: ("pass", "ok"))
-    monkeypatch.setattr(doctor_module, "_check_schema", lambda: ("pass", "ok"))
-    monkeypatch.setattr(doctor_module, "_check_storage", lambda cfg: ("pass", "ok"))
-    monkeypatch.setattr(doctor_module, "_check_secrets", lambda cfg: ("pass", "ok"))
-    monkeypatch.setattr(
-        doctor_module, "_check_media_sfu", lambda cfg: ("warn", "no sfu")
-    )
-
-    bootstrap = types.SimpleNamespace(
-        api_initializer=types.SimpleNamespace(config=types.SimpleNamespace())
-    )
-    monkeypatch.setitem(sys.modules, "pufferblow.core.bootstrap", bootstrap)
-
-    result = _run(["doctor"])
+    result, _ = _doctor_with(monkeypatch, server=("warn", "offline"))
     assert result.exit_code == 0
-    assert "WARN" in result.stdout
+    assert "offline" in result.stdout
+
+
+def test_doctor_checks_the_rest_without_a_database(monkeypatch):
+    result, ran = _doctor_with(monkeypatch, database=("fail", "unreachable"))
+    assert result.exit_code == 1
+    assert sorted(ran) == ["database", "memcache", "server"]
+    assert "Not checked" in result.stdout
+
+
+def test_doctor_reports_a_server_that_is_not_running():
+    from pufferblow.cli.commands.doctor import _check_server
+
+    level, message = _check_server(
+        types.SimpleNamespace(API_HOST="0.0.0.0", API_PORT=1)
+    )
+    assert level == "warn" and message.startswith("offline")
+
+
+def test_a_command_prints_its_own_lines_and_others_only_when_they_matter(capsys):
+    from loguru import logger
+
+    from pufferblow.cli.common import configure_cli_logging
+
+    configure_cli_logging()
+    logger.info("chatter from a part of the server")
+    logger.warning("something is wrong")
+    out = capsys.readouterr().out
+    assert "chatter" not in out and "something is wrong" in out
+
+
+def test_commands_do_not_register_background_tasks(client):
+    """Loading the runtime, as commands do, schedules nothing; serving does."""
+    from pufferblow.core.bootstrap import api_initializer
+
+    api_initializer.background_tasks_manager.tasks.clear()
+    api_initializer.is_loaded = False
+    api_initializer.load_objects(
+        database_uri=str(api_initializer.database_handler.database_engine.url)
+    )
+    assert api_initializer.background_tasks_manager.tasks == {}
+    api_initializer.register_background_tasks()
+    assert "storage_cleanup" in api_initializer.background_tasks_manager.tasks
 
 
 # ── backup ──────────────────────────────────────────────────────────

@@ -247,6 +247,16 @@ def cli_log_format(record: dict) -> str:
     )
 
 
+def _for_the_operator(record: dict) -> bool:
+    """What a command prints: its own messages, and anyone's warnings and errors.
+
+    Loading the server's parts to run a command logs a screenful about them, which buries the answer.
+    """
+    return (record["name"] or "").startswith("pufferblow.cli") or record[
+        "level"
+    ].no >= logger.level("WARNING").no
+
+
 def configure_cli_logging(*, level: str = "INFO") -> None:
     """Configure loguru for interactive CLI commands.
 
@@ -275,6 +285,7 @@ def configure_cli_logging(*, level: str = "INFO") -> None:
     logger.add(
         sys.stdout,
         level=level,
+        filter=_for_the_operator,
         format=cli_log_format,
         colorize=True,
         backtrace=False,

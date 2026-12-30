@@ -77,7 +77,7 @@ def backup_now_command() -> None:
         _ui_error(f"Backup failed: {exc}")
         raise SystemExit(1)
 
-    logger.success("Backup written.")
+    logger.success("Backup written to {path}", path=backup_path)
     logger.info("  location={path}", path=str(backup_path))
     logger.info(
         "  rotation_keep_last={n}",
