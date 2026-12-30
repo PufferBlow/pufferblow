@@ -9,8 +9,6 @@ This module handles all channel-related operations including:
 - Voice channel operations
 """
 
-import json
-import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, exceptions
@@ -36,13 +34,37 @@ from pufferblow.database.mixins.channel_org_mixin import (
     MAX_PINS_PER_CHANNEL,
     CategoryNameTaken,
 )
-from pufferblow.database.tables.activity_audit import ActivityAudit
 from pufferblow.realtime.protocol.events import (
     CHANNEL_CREATED,
     CHANNEL_UPDATED,
     DomainEvent,
 )
+from pufferblow.services.audit.recorder import change, changes_between, record
 from pufferblow.services.channels.channel_rules import settings_not_for
+
+#: What an edit to a channel can change, in the order the audit log shows it.
+AUDITED_CHANNEL_FIELDS = (
+    "channel_name",
+    "is_private",
+    "topic",
+    "category",
+    "slow_mode_seconds",
+    "user_limit",
+    "audio_quality",
+)
+
+
+def _channel_snapshot(channel) -> dict:
+    """A channel's settings as the audit log compares them, its category by name."""
+    values = channel.to_dict()
+    names = {
+        category["category_id"]: category["name"]
+        for category in api_initializer.database_handler.list_categories()
+    }
+    values["category"] = names.get(values["category_id"])
+    # A setting this instance does not have is the same before and after.
+    return {field: values.get(field) for field in AUDITED_CHANNEL_FIELDS}
+
 
 # Create router for channel-related endpoints
 router = APIRouter(prefix="/api/v1/channels")
@@ -237,22 +259,15 @@ async def create_new_channel_route(request: CreateChannelRequest):
         )
 
         # Log channel creation activity
-        api_initializer.database_handler.create_activity_audit_entry(
-            ActivityAudit(
-                activity_id=str(uuid.uuid4()),
-                activity_type="channel_created",
-                user_id=str(user_id),
-                title=f"Channel #{request.channel_name} created",
-                description=f"New {'private' if request.is_private else 'public'} channel '{request.channel_name}' was created",
-                metadata_json=json.dumps(
-                    {
-                        "channel_name": request.channel_name,
-                        "channel_id": str(channel_data.channel_id),
-                        "is_private": request.is_private,
-                        "created_by": str(user_id),
-                    }
-                ),
-            )
+        record(
+            api_initializer.database_handler,
+            "channel_created",
+            user_id,
+            f"Channel #{request.channel_name} created",
+            private=bool(request.is_private),
+            channel_id=str(channel_data.channel_id),
+            channel_name=request.channel_name,
+            channel_type=channel_data.channel_type,
         )
     except Exception as e:
         logger.error(f"Channel creation failed: {str(e)}")
@@ -340,6 +355,7 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
                 status_code=404, detail=f"Category '{category_id}' not found."
             )
 
+    before = _channel_snapshot(existing)
     updated = api_initializer.database_handler.update_channel_metadata(
         channel_id=channel_id,
         channel_name=request.channel_name,
@@ -360,6 +376,22 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
         f"Channel {channel_id} updated by user {user_id} "
         f"(name={updated.channel_name!r}, is_private={updated.is_private})"
     )
+
+    # Its place in the list is left out: dragging one channel moves many.
+    changes = changes_between(
+        before, _channel_snapshot(updated), AUDITED_CHANNEL_FIELDS
+    )
+    if changes:
+        record(
+            api_initializer.database_handler,
+            "channel_updated",
+            user_id,
+            f"Channel #{updated.channel_name} updated",
+            changes=changes,
+            private=bool(before["is_private"] or updated.is_private),
+            channel_id=channel_id,
+            channel_name=updated.channel_name,
+        )
 
     # Privacy may have changed: drop subscriptions that no longer qualify *before* announcing,
     # so people who just lost access do not receive the announcement, and subscribe people who
@@ -403,6 +435,13 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
 # ── categories ────────────────────────────────────────────────
 
 
+def _category_name(category_id: str) -> str | None:
+    for category in api_initializer.database_handler.list_categories():
+        if category["category_id"] == category_id:
+            return category["name"]
+    return None
+
+
 @router.get("/categories", status_code=200)
 def list_categories_route(auth_token: str):
     """The channel categories, in order. Any signed-in member may read them; channels point at one with ``category_id``."""
@@ -416,7 +455,7 @@ def list_categories_route(auth_token: str):
 @router.post("/categories", status_code=201)
 def create_category_route(request: CategoryRequest):
     """Add a category at the end (needs ``edit_channels``). 409 if the name is taken."""
-    require_privilege(request.auth_token, "edit_channels")
+    user_id = require_privilege(request.auth_token, "edit_channels")
     try:
         category = api_initializer.database_handler.create_category(
             request.name.strip()
@@ -425,25 +464,47 @@ def create_category_route(request: CategoryRequest):
         raise exceptions.HTTPException(
             status_code=409, detail="A category with that name already exists."
         )
+    record(
+        api_initializer.database_handler,
+        "category_created",
+        user_id,
+        f"Category {category['name']} created",
+        category_id=category["category_id"],
+        category_name=category["name"],
+    )
     return {"status_code": 201, "category": category}
 
 
 @router.put("/categories/order", status_code=200)
 def reorder_categories_route(request: CategoryOrderRequest):
     """Put the named categories first, in the given order (needs ``edit_channels``)."""
-    require_privilege(request.auth_token, "edit_channels")
-    return {
-        "status_code": 200,
-        "categories": api_initializer.database_handler.reorder_categories(
-            request.category_ids
-        ),
-    }
+    user_id = require_privilege(request.auth_token, "edit_channels")
+    database = api_initializer.database_handler
+    before = [category["name"] for category in database.list_categories()]
+    categories = database.reorder_categories(request.category_ids)
+    after = [category["name"] for category in categories]
+    if before != after:
+        record(
+            database,
+            "categories_reordered",
+            user_id,
+            "Categories reordered",
+            changes=[
+                {
+                    "field": "order",
+                    "before": ", ".join(before),
+                    "after": ", ".join(after),
+                }
+            ],
+        )
+    return {"status_code": 200, "categories": categories}
 
 
 @router.put("/categories/{category_id}", status_code=200)
 def rename_category_route(category_id: str, request: CategoryRequest):
     """Rename a category (needs ``edit_channels``)."""
-    require_privilege(request.auth_token, "edit_channels")
+    user_id = require_privilege(request.auth_token, "edit_channels")
+    before = _category_name(category_id)
     try:
         category = api_initializer.database_handler.update_category(
             category_id, request.name.strip()
@@ -456,17 +517,37 @@ def rename_category_route(category_id: str, request: CategoryRequest):
         raise exceptions.HTTPException(
             status_code=404, detail=f"Category '{category_id}' not found."
         )
+    renamed = change("name", before, category["name"])
+    if renamed:
+        record(
+            api_initializer.database_handler,
+            "category_updated",
+            user_id,
+            f"Category {category['name']} renamed",
+            changes=[renamed],
+            category_id=category_id,
+            category_name=category["name"],
+        )
     return {"status_code": 200, "category": category}
 
 
 @router.delete("/categories/{category_id}", status_code=200)
 def delete_category_route(category_id: str, auth_token: str):
     """Delete a category (needs ``edit_channels``). Its channels stay, uncategorised."""
-    require_privilege(auth_token, "edit_channels")
+    user_id = require_privilege(auth_token, "edit_channels")
+    name = _category_name(category_id)
     if not api_initializer.database_handler.delete_category(category_id):
         raise exceptions.HTTPException(
             status_code=404, detail=f"Category '{category_id}' not found."
         )
+    record(
+        api_initializer.database_handler,
+        "category_deleted",
+        user_id,
+        f"Category {name} deleted",
+        category_id=category_id,
+        category_name=name,
+    )
     return {"status_code": 200, "message": "Category deleted"}
 
 
@@ -485,6 +566,22 @@ async def _announce_pins(channel_id: str, message_id: str, pinned: bool) -> None
                 channel_id=channel_id,
             )
         ]
+    )
+
+
+def _record_pin(action: str, user_id: str, channel_id: str, message) -> None:
+    channel = api_initializer.database_handler.get_channel_data(channel_id=channel_id)
+    if channel is None:
+        return
+    record(
+        api_initializer.database_handler,
+        action,
+        user_id,
+        f"Message {action.removeprefix('message_')} in #{channel.channel_name}",
+        private=bool(channel.is_private),
+        target_user_id=str(message.sender_id) if message is not None else None,
+        channel_id=channel_id,
+        channel_name=channel.channel_name,
     )
 
 
@@ -522,6 +619,7 @@ async def pin_message_route(channel_id: str, message_id: str, auth_token: str):
             detail=f"A channel can have at most {MAX_PINS_PER_CHANNEL} pins. Unpin one first.",
         )
     if outcome == "pinned":
+        _record_pin("message_pinned", user_id, channel_id, message)
         await _announce_pins(channel_id, message_id, True)
     return {"status_code": 200, "pinned": True, "already": outcome == "already"}
 
@@ -533,6 +631,8 @@ async def unpin_message_route(channel_id: str, message_id: str, auth_token: str)
     check_channel_access(user_id=user_id, channel_id=channel_id)
     removed = api_initializer.database_handler.unpin_message(channel_id, message_id)
     if removed:
+        message = api_initializer.database_handler.get_message_by_id(message_id)
+        _record_pin("message_unpinned", user_id, channel_id, message)
         await _announce_pins(channel_id, message_id, False)
     return {"status_code": 200, "pinned": False, "removed": removed}
 
@@ -553,8 +653,20 @@ async def delete_channel_route(auth_token: str, channel_id: str):
     """
     user_id = await run_in_threadpool(require_privilege, auth_token, "delete_channels")
 
+    doomed = api_initializer.database_handler.get_channel_data(channel_id=channel_id)
     # Delete the channel
     api_initializer.channels_manager.delete_channel(channel_id=channel_id)
+    if doomed is not None:
+        record(
+            api_initializer.database_handler,
+            "channel_deleted",
+            user_id,
+            f"Channel #{doomed.channel_name} deleted",
+            private=bool(doomed.is_private),
+            channel_id=channel_id,
+            channel_name=doomed.channel_name,
+            channel_type=doomed.channel_type,
+        )
 
     logger.info(info.INFO_CHANNEL_DELETED(user_id=user_id, channel_id=channel_id))
 
@@ -572,6 +684,22 @@ async def delete_channel_route(auth_token: str, channel_id: str):
         "status_code": 200,
         "message": f"Channel: '{channel_id}' deleted successfully",
     }
+
+
+def _record_member(
+    action: str, actor_id: str, channel_id: str, user_id: str, title: str
+) -> None:
+    channel = api_initializer.database_handler.get_channel_data(channel_id=channel_id)
+    record(
+        api_initializer.database_handler,
+        action,
+        actor_id,
+        f"{title} #{channel.channel_name}",
+        private=True,
+        target_user_id=str(user_id),
+        channel_id=channel_id,
+        channel_name=channel.channel_name,
+    )
 
 
 @router.put("/{channel_id}/add_user", status_code=200)
@@ -627,6 +755,13 @@ async def add_user_to_private_channel_route(
     # Add user to channel
     api_initializer.channels_manager.add_user_to_channel(
         user_id=user_id, to_add_user_id=to_add_user_id, channel_id=channel_id
+    )
+    _record_member(
+        "channel_member_added",
+        user_id,
+        channel_id,
+        to_add_user_id,
+        "Someone was added to",
     )
     await api_initializer.websockets_manager.grant_subscriptions(
         api_initializer.authorizer,
@@ -691,6 +826,13 @@ async def remove_user_from_channel_route(
     # Remove user from channel
     api_initializer.channels_manager.remove_user_from_channel(
         user_id=user_id, channel_id=channel_id, to_remove_user_id=to_remove_user_id
+    )
+    _record_member(
+        "channel_member_removed",
+        user_id,
+        channel_id,
+        to_remove_user_id,
+        "Someone was taken out of",
     )
     await api_initializer.websockets_manager.revalidate_subscriptions(
         api_initializer.authorizer, channel_id

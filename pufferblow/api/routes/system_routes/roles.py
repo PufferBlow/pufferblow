@@ -31,6 +31,7 @@ from pufferblow.services.appearance.role_badges import (
     check_badge_image,
     effective_badge,
 )
+from pufferblow.services.audit.recorder import changes_between
 from pufferblow.services.roles.constants import (
     DEFAULT_ROLE_ID,
     OWNER_ROLE_ID,
@@ -190,7 +191,11 @@ def create_role_route(request: RoleCreateRequest):
         user_id=actor_id,
         title=f"Role {role.role_name} created",
         description=f"Custom role '{role.role_name}' was created.",
-        metadata={"role_id": role.role_id, "privileges_ids": role.privileges_ids},
+        metadata={
+            "role_id": role.role_id,
+            "role_name": role.role_name,
+            "privileges_ids": role.privileges_ids,
+        },
     )
     return {
         "status_code": 201,
@@ -206,6 +211,17 @@ async def update_role_route(role_id: str, request: RoleUpdateRequest):
     # Everyone holding this role may have gained or lost private channels.
     await _refresh_channel_access()
     return reply
+
+
+def _role_snapshot(role) -> dict:
+    """A role's name, badge and permissions as the audit log compares them."""
+    badge = getattr(role, "badge", None) or {}
+    return {
+        "role_name": role.role_name,
+        "badge_tone": badge.get("tone"),
+        "badge_glyph": badge.get("glyph"),
+        "privileges": list(role.privileges_ids or []),
+    }
 
 
 def _update_role(role_id: str, request: RoleUpdateRequest) -> dict:
@@ -246,6 +262,7 @@ def _update_role(role_id: str, request: RoleUpdateRequest) -> dict:
                 details={"field": "badge", "limit": MAX_BADGED_ROLES},
             )
 
+    before = _role_snapshot(current)
     updated_role = database_handler.update_role(
         role_id=role_id,
         role_name=role_name,
@@ -263,6 +280,8 @@ def _update_role(role_id: str, request: RoleUpdateRequest) -> dict:
         description=f"Role '{updated_role.role_name}' was updated.",
         metadata={
             "role_id": updated_role.role_id,
+            "role_name": updated_role.role_name,
+            "changes": changes_between(before, _role_snapshot(updated_role), before),
             "privileges_ids": updated_role.privileges_ids,
             "badge": effective_badge(
                 updated_role.role_id,
@@ -309,7 +328,11 @@ def _delete_role(role_id: str, auth_token: str) -> dict:
         user_id=actor_id,
         title=f"Role {role.role_name} deleted",
         description=f"Custom role '{role.role_name}' was deleted.",
-        metadata={"role_id": role_id, "holders": holders},
+        metadata={
+            "role_id": role_id,
+            "role_name": role.role_name,
+            "holders": holders,
+        },
     )
     return {"status_code": 200, "message": "Role deleted successfully."}
 
@@ -353,6 +376,8 @@ def _update_user_roles(target_user_id: str, request: UserRolesUpdateRequest) -> 
             role = database_handler.get_role(role_id)
             _check_reach(reach, role.privileges_ids if role is not None else [])
 
+    names = {role.role_id: role.role_name for role in database_handler.list_roles()}
+    before = user_manager.get_user_role_ids(user_id=target_user_id)
     try:
         updated_user = user_manager.update_user_roles(
             target_user_id=target_user_id,
@@ -368,6 +393,17 @@ def _update_user_roles(target_user_id: str, request: UserRolesUpdateRequest) -> 
         description=f"Updated instance roles for user '{updated_user.username}'.",
         metadata={
             "target_user_id": target_user_id,
+            "target_username": updated_user.username,
+            "changes": changes_between(
+                {"roles": [names.get(role_id, role_id) for role_id in before]},
+                {
+                    "roles": [
+                        names.get(role_id, role_id)
+                        for role_id in updated_user.roles_ids or []
+                    ]
+                },
+                ["roles"],
+            ),
             "roles_ids": updated_user.roles_ids,
         },
     )

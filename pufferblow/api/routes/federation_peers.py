@@ -6,9 +6,6 @@ Admins (and the owner) decide which instances this one federates with. See
 
 from __future__ import annotations
 
-import json
-import uuid
-
 from fastapi import APIRouter, Body
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
@@ -16,9 +13,9 @@ from loguru import logger
 from pufferblow.api.dependencies import require_server_owner
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.errors import ApiError, ErrorCode
-from pufferblow.database.tables.activity_audit import ActivityAudit
 from pufferblow.federation.nodeinfo import UnsafeHost, fetch_peer_info
 from pufferblow.federation.peers import MODES, STATUSES, PeerError, normalize_host
+from pufferblow.services.audit.recorder import changes_between, record
 
 router = APIRouter(prefix="/api/v1/federation")
 
@@ -38,16 +35,9 @@ def _host(value: str) -> str:
         raise _bad(exc) from exc
 
 
-def _audit(user_id: str, title: str, description: str, **meta) -> None:
-    api_initializer.database_handler.create_activity_audit_entry(
-        ActivityAudit(
-            activity_id=str(uuid.uuid4()),
-            activity_type="federation_changed",
-            user_id=str(user_id),
-            title=title,
-            description=description,
-            metadata_json=json.dumps(meta),
-        )
+def _audit(action: str, user_id: str, title: str, description: str, **meta) -> None:
+    record(
+        api_initializer.database_handler, action, user_id, title, description, **meta
     )
 
 
@@ -118,14 +108,17 @@ def set_mode_route(
 ):
     """Set the federation mode: ``open``, ``allowlist`` or ``closed``."""
     user_id = require_server_owner(auth_token)
+    before = api_initializer.database_handler.get_federation_mode()
     try:
         api_initializer.database_handler.set_federation_mode(mode)
     except PeerError as exc:
         raise _bad(exc) from exc
     _audit(
+        "federation_mode_changed",
         user_id,
         f"Federation mode set to {mode}",
         f"The federation mode is now '{mode}'.",
+        changes=changes_between({"mode": before}, {"mode": mode}, ["mode"]),
         mode=mode,
     )
     return {"status_code": 200, "mode": mode}
@@ -152,6 +145,7 @@ def add_peer_route(
             details={"host": clean, "status": peer["status"]},
         )
     _audit(
+        "peer_added",
         user_id,
         f"Peer {clean} added",
         f"{clean} was added as {status}.",
@@ -170,15 +164,17 @@ def set_peer_status_route(
     """Accept (``federating``), ``limited``, ``blocked`` or ``pending`` for a peer."""
     user_id = require_server_owner(auth_token)
     clean = _host(host)
-    _require_peer(clean)
+    before = _require_peer(clean)
     try:
         peer = api_initializer.database_handler.set_peer_status(clean, status)
     except PeerError as exc:
         raise _bad(exc) from exc
     _audit(
+        "peer_status_changed",
         user_id,
         f"Peer {clean} set to {status}",
         f"{clean} is now {status}.",
+        changes=changes_between(before, peer, ["status"]),
         host=clean,
         status=status,
     )
@@ -194,15 +190,17 @@ def set_peer_policy_route(
     """Set some of a peer's switches: ``media``, ``voice``, ``discover`` (true or false)."""
     user_id = require_server_owner(auth_token)
     clean = _host(host)
-    _require_peer(clean)
+    before = _require_peer(clean)
     try:
         peer = api_initializer.database_handler.set_peer_policy(clean, policy)
     except PeerError as exc:
         raise _bad(exc) from exc
     _audit(
+        "peer_policy_changed",
         user_id,
         f"Policy for {clean} changed",
         f"Switches changed for {clean}.",
+        changes=changes_between(before["policy"], peer["policy"], list(policy)),
         host=clean,
         policy=policy,
     )
@@ -220,7 +218,13 @@ def delete_peer_route(host: str, auth_token: str):
             message=f"No peer {clean}.",
             details={"host": clean},
         )
-    _audit(user_id, f"Peer {clean} removed", f"{clean} was removed.", host=clean)
+    _audit(
+        "peer_removed",
+        user_id,
+        f"Peer {clean} removed",
+        f"{clean} was removed.",
+        host=clean,
+    )
     return {"status_code": 200, "removed": True}
 
 
@@ -291,6 +295,7 @@ def import_peers_route(
         (added if created else skipped).append(clean)
     if added:
         _audit(
+            "peers_imported",
             user_id,
             f"{len(added)} peers imported",
             f"{len(added)} hosts were added as {status}.",
