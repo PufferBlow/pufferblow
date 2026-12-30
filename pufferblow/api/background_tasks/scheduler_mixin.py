@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
@@ -152,8 +153,9 @@ class BackgroundTaskSchedulerMixin:
             await func(**kwargs)
         else:
             # Run CPU-intensive tasks in thread pool
-            loop = asyncio.get_event_loop()
-            await loop.run_in_executor(self.executor, func, **kwargs)
+            # run_in_executor takes no keyword arguments, so bind them first
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(self.executor, functools.partial(func, **kwargs))
 
     def get_task_status(self) -> dict[str, dict[str, Any]]:
         """Get status of all registered tasks"""

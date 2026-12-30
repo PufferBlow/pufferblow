@@ -686,17 +686,37 @@ class CleanupOrphanedRequest(BaseModel):
 # ============================================================================
 
 
+def _normalized_ip(value: str) -> str:
+    """The canonical text of an IPv4/IPv6 address, or ``ValueError`` if ``value`` is not one."""
+    import ipaddress
+
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError as exc:
+        raise ValueError("ip must be a valid IPv4 or IPv6 address") from exc
+
+
 class BlockIPRequest(BaseModel):
     """BlockIPRequest class."""
     auth_token: str = Field(min_length=1)
-    ip: str = Field(min_length=7, max_length=45)  # IPv4/IPv6 range
+    ip: str = Field(min_length=2, max_length=45)  # IPv4/IPv6, checked by the validator below
     reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("ip")
+    @classmethod
+    def _ip_is_an_address(cls, value: str) -> str:
+        return _normalized_ip(value)
 
 
 class UnblockIPRequest(BaseModel):
     """UnblockIPRequest class."""
     auth_token: str = Field(min_length=1)
-    ip: str = Field(min_length=7, max_length=45)
+    ip: str = Field(min_length=2, max_length=45)
+
+    @field_validator("ip")
+    @classmethod
+    def _ip_is_an_address(cls, value: str) -> str:
+        return _normalized_ip(value)
 
 
 class ServerSettingsRequest(BaseModel):

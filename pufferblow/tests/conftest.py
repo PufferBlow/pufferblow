@@ -24,6 +24,23 @@ def _fresh_middleware_stack():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _no_background_health_sampling(monkeypatch):
+    """Keep the once-a-minute health sampler from running during tests.
+
+    It fires one check the moment the app starts, in a thread, and that check can open an incident ("Trouble
+    with voice": the harness has no media-sfu) in the middle of a test that is counting incidents. Tests that
+    cover the sampler call ``monitor.sample`` / ``health_sampling`` themselves.
+    """
+    import contextlib
+
+    @contextlib.asynccontextmanager
+    async def _idle(*_args, **_kwargs):
+        yield
+
+    monkeypatch.setattr("pufferblow.api.api.health_sampling", _idle)
+
+
 @pytest.fixture(scope="session")
 def test_database():
     """Create a temporary database for tests that gets cleaned up after all tests."""
