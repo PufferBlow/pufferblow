@@ -24,6 +24,7 @@ from pufferblow.database.mixins.dm_members_mixin import DatabaseDmMembersMixin
 from pufferblow.database.mixins.federation_mixin import DatabaseFederationMixin
 from pufferblow.database.mixins.health_mixin import DatabaseHealthMixin
 from pufferblow.database.mixins.identity_keys_mixin import DatabaseIdentityKeysMixin
+from pufferblow.database.mixins.members_mixin import DatabaseMembersMixin, holds_role
 from pufferblow.database.mixins.metrics_files_mixin import DatabaseMetricsFilesMixin
 from pufferblow.database.mixins.payload_mixin import DatabasePayloadMixin
 from pufferblow.database.mixins.protocol_mixin import DatabaseProtocolMixin
@@ -137,6 +138,7 @@ class DatabaseHandler(
     DatabasePayloadMixin,
     DatabaseDmMembersMixin,
     DatabaseServerAccessMixin,
+    DatabaseMembersMixin,
 ):
     """Database handler for PufferBlow's API"""
 
@@ -517,6 +519,18 @@ class DatabaseHandler(
         except Exception as exc:
             logger.warning(
                 "privilege clean-up skipped due to error: {err}", err=str(exc)
+            )
+
+        # Bans and timeouts move from the audit log to a table of their own.
+        try:
+            from pufferblow.database.schema import member_restrictions
+
+            with self.database_engine.begin() as conn:
+                member_restrictions.apply(conn)
+        except Exception as exc:
+            logger.error(
+                "Bans and timeouts could not be read from the audit log, so earlier ones may not hold: {err}",
+                err=str(exc),
             )
 
         # Disappearing-DMs migration: adds messages.expires_at and
@@ -3226,9 +3240,8 @@ class DatabaseHandler(
     def count_users_for_role(self, role_id: str) -> int:
         """Count how many users currently have a role assigned."""
         with self.database_session() as session:
-            stmt = select(Users)
-            users = [row[0] for row in session.execute(stmt).fetchall()]
-            return sum(1 for user in users if role_id in (user.roles_ids or []))
+            stmt = select(func.count()).select_from(Users).where(holds_role(role_id))
+            return int(session.execute(stmt).scalar() or 0)
 
     def update_user_roles(self, user_id: str, role_ids: list[str]) -> Users | None:
         """Replace a user's assigned roles."""
