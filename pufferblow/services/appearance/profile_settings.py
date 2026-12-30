@@ -21,8 +21,21 @@ EXPRESSIONS = ("default", "happy", "wink", "sleepy", "surprised", "grumpy")
 FRAMES = ("none", "ring", "spines", "bubbles")
 # mono: no tint. tinted: the colour mixed into the card. duo: the colour fading into the second one.
 CARD_THEMES = ("mono", "tinted", "duo")
-# The four patterns, or "duo": a gradient between the two colours. An uploaded banner is banner_kind "image".
-BANNER_PATTERNS = ("ripple", "burst", "halftone", "crowd", "duo")
+# The four patterns a handle can give, "duo" (a gradient between the two colours), and the scenes drawn with the fish
+# and bubble art, which are only ever chosen. An uploaded banner is banner_kind "image".
+BANNER_PATTERNS = (
+    "ripple",
+    "burst",
+    "halftone",
+    "crowd",
+    "duo",
+    "bubbles",
+    "school",
+    "peek",
+    "fish",
+    "rings",
+    "plain",
+)
 NAME_FONTS = ("marcellus", "barlow", "condensed")
 MOTIONS = ("puff", "still")
 SECTIONS = ("play", "mains", "accounts", "badges")

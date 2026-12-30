@@ -33,13 +33,13 @@ def test_a_server_that_chose_nothing_has_nothing_set():
 def test_an_update_changes_only_what_it_names_and_null_goes_back_to_derived():
     first = merge_server_look(None, {"icon_style": "bubble", "tone": "sky"})
     second = merge_server_look(first, {"banner_pattern": "burst"})
-    assert second == {"icon_style": "bubble", "tone": "sky", "tone2": None, "banner_pattern": "burst"}
+    assert second == {**DEFAULT_SERVER_LOOK, "icon_style": "bubble", "tone": "sky", "banner_pattern": "burst"}
     assert merge_server_look(second, {"icon_style": None})["icon_style"] is None
 
 
 @pytest.mark.parametrize(
     "changes, field",
-    [({"icon_style": "star"}, "icon_style"), ({"tone": "neon"}, "tone"), ({"colour": "red"}, "colour"), ({"banner_pattern": 3}, "banner_pattern")],
+    [({"icon_style": "star"}, "icon_style"), ({"tone": "neon"}, "tone"), ({"colour": "red"}, "colour"), ({"banner_pattern": 3}, "banner_pattern"), ({"banner_height": "huge"}, "banner_height"), ({"theme": "neon"}, "theme")],
 )
 def test_anything_unknown_or_out_of_range_is_refused_by_name(changes, field):
     with pytest.raises(ServerLookError) as raised:
@@ -78,7 +78,36 @@ def test_the_owner_saves_a_look_and_everyone_sees_it(client: TestClient):
     assert reply.json()["look"]["icon_style"] == "school"
 
     look = _info(client)["look"]  # no token: it is public, like the rest of server-info
-    assert look == {"icon_style": "school", "tone": "violet", "tone2": None, "banner_pattern": "ripple"}
+    assert look == {**DEFAULT_SERVER_LOOK, "icon_style": "school", "tone": "violet", "banner_pattern": "ripple"}
+
+
+def test_a_look_saved_before_there_were_more_options_still_reads_whole():
+    old = {"icon_style": "crop", "tone": "sky", "tone2": None, "banner_pattern": "duo"}
+    assert effective_server_look(old) == {**DEFAULT_SERVER_LOOK, **old}
+
+
+def test_every_part_of_the_look_can_be_saved_and_put_back(client: TestClient):
+    token = _owner(client)
+    chosen = {
+        "icon_style": "school",
+        "icon_face": "wink",
+        "tone": "rose",
+        "tone2": "sky",
+        "banner_pattern": "bubbles",
+        "banner_fill": "gradient",
+        "banner_height": "tall",
+        "banner_focus": "top",
+        "banner_line": "members",
+        "name_font": "condensed",
+        "theme": "duo",
+    }
+    assert set(chosen) == set(DEFAULT_SERVER_LOOK)
+    reply = client.put("/api/v1/system/server-appearance", json={"auth_token": token, "look": chosen})
+    assert reply.status_code == 200, reply.text
+    assert _info(client)["look"] == chosen
+
+    client.put("/api/v1/system/server-appearance", json={"auth_token": token, "look": dict.fromkeys(chosen)})
+    assert _info(client)["look"] == DEFAULT_SERVER_LOOK
 
 
 def test_a_second_update_keeps_what_the_first_set(client: TestClient):
