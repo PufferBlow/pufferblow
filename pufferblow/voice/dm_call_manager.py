@@ -234,8 +234,7 @@ class DmCallManager:
                 r.logged = True
             # Lines already written are not needed for long.
             session.execute(
-                delete(DmCallFinished)
-                .where(
+                delete(DmCallFinished).where(
                     DmCallFinished.logged.is_(True),
                     DmCallFinished.ended_at < self._now() - datetime.timedelta(days=1),
                 )
