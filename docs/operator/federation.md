@@ -20,7 +20,7 @@ For deployment basics see [Docker](docker.md).
 | Inbox / shared inbox                           | ✅      | `/ap/users/{id}/inbox` + `/ap/inbox`.                      |
 | Follow / Accept flow                           | ✅      | Auto-accepts incoming follows (no approval UI yet).      |
 | Direct messages across instances               | ✅      | Wraps DM payloads as ActivityPub Create+Note.              |
-| Outbound delivery retry                        | 🟡      | 3 in-process attempts, backoff 1s then 2s, on 5xx / network errors. No persistent retry queue. |
+| Outbound delivery queue                        | ✅      | Stored in the database and retried for about three days, then marked failed. |
 | Inbound replay dedup                           | ✅      | UNIQUE constraint on remote activity URIs.                 |
 | HTTP Signatures (inbound verification)         | ✅      | Enforced by default. `[activitypub] require_http_signatures = false` disables it (escape hatch for a misbehaving peer). |
 | HTTP Signatures (outbound signing)             | ✅      | Activities are signed with the sending actor's RSA key.    |
@@ -29,9 +29,7 @@ For deployment basics see [Docker](docker.md).
 | Real-time channel federation                   | ⬜      | Not attempted — see "Latency expectations."                |
 
 If the `🟡` / `⬜` items are blockers for your threat model, defer
-running a publicly-federated instance until the follow-approval and retry work in the [roadmap](../roadmap.md) lands. In particular, a
-delivery that fails all of its attempts is dropped, not queued for
-later.
+running a publicly-federated instance until the follow-approval work in the [roadmap](../roadmap.md) lands.
 
 ---
 
@@ -51,30 +49,26 @@ Inbound signatures must cover `(request-target)`, `host`, `date` and `digest`.
 
 ## Latency expectations
 
-ActivityPub-over-HTTP is asynchronous. Every cross-instance message
-delivery is:
+ActivityPub-over-HTTP is asynchronous. Every cross-instance message delivery is:
 
 ```
-local user → local API → outbox row (log) → HTTP POST to remote inbox
-                                    (3 attempts, in-request)
-                                    → remote API processes → remote user
+local user → local API → delivery queue → HTTP POST to remote inbox
+                                          → remote API processes → remote user
 ```
 
-Rough numbers an operator should plan for (typical expectations, not
-measured guarantees):
+The request returns as soon as the activity is queued, and the queue sends it at once. Rough numbers an operator
+should plan for (typical expectations, not measured guarantees):
 
 - **Same continent, both instances healthy:** 1–4 seconds end-to-end.
 - **Different continents:** 2–8 seconds.
-- **Remote instance slow / overloaded:** the POST is retried up to 3
-  times (1s, then 2s apart) and then given up on.
-- **Remote instance offline:** same 3 attempts, then the delivery
-  fails. There is no background worker, dead-letter table or
-  scheduled re-send, so the sender will not re-deliver it later. The
-  outbox table records what was sent, not delivery state.
+- **Remote instance slow or offline:** tried again after 30 s, 2 min, 10 min, 1 h, 6 h, 12 h and twice more a day
+  apart, about three days in all. Then the delivery is marked `failed`.
+- **Remote instance refuses it** (a `4xx` other than `408` and `429`): marked `failed` at once.
 
-This is qualitatively different from local channel chat (which goes
-through the WebSocket gateway and lands in milliseconds). Users will
-notice. Document the difference in your community's onboarding.
+Activities from one person to one inbox are sent in order, so a waiting one holds back the ones behind it.
+
+This is qualitatively different from local channel chat (which goes through the WebSocket gateway and lands in
+milliseconds). Users will notice. Document the difference in your community's onboarding.
 
 ---
 
@@ -211,52 +205,48 @@ remote actor" smoke test above against that server's handle directly.
 
 ## Debugging a failed outbound delivery
 
-`activitypub_outbox_activities` is an append-only log of what this
-instance sent: `activity_uri`, `activity_type`, `actor_uri`,
-`object_uri`, `payload_json`, `created_at`. It does **not** track
-delivery status, attempt counts or next-attempt times, and nothing
-re-sends a row automatically.
+The server owner can list deliveries, with counts by status, the number of attempts and the last error:
 
-```sql
--- 20 most recent outbound activities:
-SELECT activity_uri, activity_type, object_uri, created_at
-FROM activitypub_outbox_activities
-ORDER BY created_at DESC LIMIT 20;
+```
+GET /api/v1/federation/deliveries?auth_token=…&status=failed
 ```
 
-Delivery failures show up in the API logs (`ActivityPub POST attempt
-N/3 failed` and `ActivityPub POST failed after 3 attempts`). A 4xx from
-the remote is not retried, since it signals a protocol error such as a
-rejected signature. If the remote was down, resend the user-level
-action (the DM, the follow) once it is back.
+The same rows are in `activitypub_deliveries`:
+
+```sql
+SELECT activity_type, inbox_url, status, attempts, next_attempt_at, last_error
+FROM activitypub_deliveries
+WHERE status <> 'delivered'
+ORDER BY delivery_id DESC LIMIT 20;
+```
+
+A delivery that is over (`delivered` or `failed`) no longer holds the message, and its row is removed after 30 days.
+A failed one is not sent again: repeat the action (the message, the follow) once the other server is back.
 
 ---
 
 ## Debugging a rejected inbound activity
 
-Inbound activities arrive at `/ap/users/{user_id}/inbox` or
-`/ap/inbox` and are stored in `activitypub_inbox_activities`. A failure
-here usually means one of:
+Inbound activities arrive at `/ap/users/{user_id}/inbox` or `/ap/inbox` and are stored in
+`activitypub_inbox_activities` with a `status`:
 
-1. The remote sent malformed JSON-LD → look for a 400 in the API logs.
-2. The remote claimed to be an actor we can't fetch → look for a
-   404/5xx on the `fetch_remote_actor` path.
-3. The activity's `object.id` is already stored (duplicate from
-   retry) → silently 200ed by design; check the inbox table to confirm.
+| Status | Meaning |
+|---|---|
+| `processed` | handled; a resend is ignored |
+| `pending` | being handled, or handling failed on this server and it will be tried again |
+| `rejected` | refused; the sender got an error and may send it again |
+| `failed` | every retry failed |
 
 ```sql
--- Recent inbound, newest first:
-SELECT remote_activity_uri, activity_type, actor_uri, received_at, processed
+SELECT activity_uri, activity_type, actor_uri, status, attempts, last_error, received_at
 FROM activitypub_inbox_activities
 ORDER BY received_at DESC LIMIT 20;
-
--- Unprocessed (still in the queue):
-SELECT * FROM activitypub_inbox_activities WHERE NOT processed;
 ```
 
-If a remote keeps re-sending a `Follow` and we keep accepting:
-remember every follow is auto-accepted. An approval flow is
-planned (see the [roadmap](../roadmap.md)). To block a specific follower today, delete their row from
+A `401` in the logs means the HTTP Signature did not verify, and nothing is stored.
+
+If a remote keeps re-sending a `Follow` and we keep accepting: remember every follow is auto-accepted. An approval
+flow is planned (see the [roadmap](../roadmap.md)). To block a specific follower today, delete their row from
 `activitypub_follows` AND set their instance to `blocked` (see below).
 
 ---

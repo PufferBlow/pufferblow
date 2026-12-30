@@ -383,7 +383,7 @@ async def follow_remote_actor(request_body: ActivityPubFollowRequest, request: R
 
     return {
         "status_code": 200,
-        "message": "Follow activity delivered",
+        "message": "Follow activity queued",
         "result": result,
     }
 

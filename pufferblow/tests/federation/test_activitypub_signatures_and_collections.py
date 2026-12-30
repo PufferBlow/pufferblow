@@ -563,8 +563,8 @@ def test_process_inbox_activity_dispatches_undo_delete_update_reject(monkeypatch
     the handler directly — catches a dispatch-wiring mistake the direct
     handler tests above wouldn't."""
     manager, handler = _make_manager_with_fake_follow_db()
-    handler.is_activitypub_inbox_known = lambda activity_uri: False
-    handler.store_activitypub_inbox_activity = lambda **kwargs: None
+    handler.begin_inbox_activity = lambda **kwargs: True
+    handler.finish_inbox_activity = lambda activity_uri, **kwargs: None
 
     result = asyncio.run(
         manager.process_inbox_activity(

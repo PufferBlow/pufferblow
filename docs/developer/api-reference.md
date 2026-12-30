@@ -680,6 +680,7 @@ Activities from, and deliveries to, a refused host are not processed (the inbox 
 | `POST /api/v1/federation/peers` `{auth_token, host, status?}` | Add a host (default `federating`). 201; 409 if it is already a peer. `host` may be a URL; it is reduced to host[:port] |
 | `PUT /api/v1/federation/peers/{host}/status` `{auth_token, status}` | Accept, limit, block or set pending (404 if unknown) |
 | `PUT /api/v1/federation/peers/{host}/policy` `{auth_token, policy: {media?, voice?, discover?}}` | Set switches by hand |
+| `GET /api/v1/federation/deliveries?auth_token=&status=&limit=` | `{ counts, deliveries: [{ activity_type, inbox_url, status, attempts, last_error, created_at, next_attempt_at }] }`, newest first. `status` is `pending`, `delivered` or `failed`; contents are never included |
 | `DELETE /api/v1/federation/peers/{host}?auth_token=` | Forget the peer |
 | `POST /api/v1/federation/peers/{host}/refresh` `{auth_token}` | Read the peer's nodeinfo (software, version, users). Never contacts a private address |
 | `POST /api/v1/federation/peers/import` `{auth_token, hosts, status?}` | Add up to 500 hosts (default `blocked`). Returns `{added, skipped, invalid}`; known hosts keep what they have |

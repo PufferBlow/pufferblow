@@ -39,6 +39,8 @@ def _no_background_health_sampling(monkeypatch):
         yield
 
     monkeypatch.setattr("pufferblow.api.api.health_sampling", _idle)
+    # Queued deliveries stay queued unless a test runs the queue itself.
+    monkeypatch.setattr("pufferblow.api.api.delivery_worker", _idle)
 
 
 @pytest.fixture(scope="session")

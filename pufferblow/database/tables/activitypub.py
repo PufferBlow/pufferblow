@@ -3,7 +3,15 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.database.tables.declarative_base import Base
@@ -123,6 +131,20 @@ class ActivityPubInboxActivity(Base):
         default=lambda: datetime.now(UTC),
         nullable=False,
     )
+    #: ``pending`` (being handled, or waiting to be retried), ``processed``, ``rejected`` or ``failed``. Only a
+    #: processed activity counts as seen. Rows from before the queue existed were all handled.
+    status: Mapped[str] = mapped_column(
+        String(16), default="processed", server_default="processed", nullable=False
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    next_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The address the request came in on, which the handlers need again on a retry.
+    base_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
 
 class ActivityPubOutboxActivity(Base):
@@ -145,5 +167,40 @@ class ActivityPubOutboxActivity(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+
+class ActivityPubDelivery(Base):
+    """One activity on its way to one inbox. The payload is cleared once the delivery is over."""
+
+    __tablename__ = "activitypub_deliveries"
+
+    delivery_id: Mapped[int] = mapped_column(
+        Integer, primary_key=True, autoincrement=True
+    )
+    activity_uri: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
+    activity_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    actor_uri: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
+    inbox_url: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    #: ``pending``, ``delivered`` or ``failed``.
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False, index=True
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
         nullable=False,
     )

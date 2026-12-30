@@ -24,6 +24,7 @@ from pufferblow.api.routes.system_routes.server_runtime import (
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.config.config_handler import ConfigHandler
 from pufferblow.core.errors import register_error_handlers
+from pufferblow.federation.activitypub.delivery import delivery_worker
 from pufferblow.services.background_tasks.background_tasks_manager import (
     lifespan_background_tasks,
 )
@@ -75,6 +76,7 @@ async def lifespan(app: FastAPI):
 
     async with (
         lifespan_background_tasks(),
+        delivery_worker(lambda: api_initializer.activitypub_manager),
         health_sampling(
             build_instance_health_payload,
             lambda: getattr(api_initializer, "database_handler", None),

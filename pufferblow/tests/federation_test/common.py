@@ -15,6 +15,22 @@ import time
 
 import httpx
 
+
+def _settled(send):
+    """Deliveries between instances are queued, so give one time to arrive before the next check."""
+
+    def wrapper(*args, **kwargs):
+        response = send(*args, **kwargs)
+        time.sleep(1.0)
+        return response
+
+    return wrapper
+
+
+httpx.post, httpx.put, httpx.delete = map(
+    _settled, (httpx.post, httpx.put, httpx.delete)
+)
+
 INSTANCE_A = "http://127.0.0.1:7001"
 INSTANCE_B = "http://127.0.0.1:7002"
 

@@ -36,6 +36,7 @@ from loguru import logger
 
 from pufferblow.database.tables.pings import DEFAULT_PING_TTL_SECONDS, Pings
 from pufferblow.federation.nodeinfo import public_request
+from pufferblow.federation.peers import FederationRefused
 
 if TYPE_CHECKING:
     from pufferblow.database.database_handler import DatabaseHandler
@@ -304,15 +305,11 @@ class PingManager:
         # Deliver to remote inbox
         delivery_target = peer.shared_inbox_uri or peer.inbox_uri
         try:
-            await self.activitypub_manager._http_post_json(
-                url=delivery_target, payload=activity
-            )
-            self.database_handler.update_ping_status(
-                ping_id=str(ping_id), status="delivered"
-            )
-            delivery_status = "delivered"
-        except Exception as exc:
-            logger.error(f"Federated ping delivery failed: {exc}")
+            # The queue marks the ping delivered or failed once it knows.
+            self.activitypub_manager.delivery.enqueue(delivery_target, activity)
+            delivery_status = "sent"
+        except FederationRefused as exc:
+            logger.error(f"Federated ping refused: {exc}")
             self.database_handler.update_ping_status(
                 ping_id=str(ping_id),
                 status="failed",
@@ -711,15 +708,13 @@ class PingManager:
 
         delivery_target = remote_actor.shared_inbox_uri or remote_actor.inbox_uri
         try:
-            await self.activitypub_manager._http_post_json(
-                url=delivery_target, payload=ack_activity
-            )
+            self.activitypub_manager.delivery.enqueue(delivery_target, ack_activity)
             logger.info(
-                f"PingAck delivered | to={sender_actor_uri} latency={latency_ms}ms "
+                f"PingAck queued | to={sender_actor_uri} latency={latency_ms}ms "
                 f"ack_activity={ack_activity_uri}"
             )
-        except Exception as exc:
-            logger.error(f"PingAck delivery failed to {delivery_target}: {exc}")
+        except FederationRefused as exc:
+            logger.error(f"PingAck refused to {delivery_target}: {exc}")
 
     # ------------------------------------------------------------------
     # Incoming federated Ping (inbox handler)
@@ -795,6 +790,11 @@ class PingManager:
 
         for target_actor in local_targets:
             target_user_id = str(target_actor.user_id)
+
+            if self.database_handler.has_received_ping(
+                original_activity_uri, target_user_id
+            ):
+                continue
 
             ping_id = self._new_ping_id()
             receiver_ping = Pings(

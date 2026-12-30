@@ -19,6 +19,7 @@ from pufferblow.core.logger.msgs import debug, info
 from pufferblow.core.security.encrypt import Encrypt
 from pufferblow.core.utils.current_date import date_in_gmt
 from pufferblow.database.mixins.channel_org_mixin import DatabaseChannelOrgMixin
+from pufferblow.database.mixins.delivery_mixin import DatabaseDeliveryMixin
 from pufferblow.database.mixins.dm_members_mixin import DatabaseDmMembersMixin
 from pufferblow.database.mixins.federation_mixin import DatabaseFederationMixin
 from pufferblow.database.mixins.health_mixin import DatabaseHealthMixin
@@ -31,7 +32,6 @@ from pufferblow.database.mixins.server_access_mixin import DatabaseServerAccessM
 from pufferblow.database.tables.activitypub import (
     ActivityPubActor,
     ActivityPubFollow,
-    ActivityPubInboxActivity,
     ActivityPubOutboxActivity,
 )
 from pufferblow.database.tables.auth_tokens import AuthTokens
@@ -132,6 +132,7 @@ class DatabaseHandler(
     DatabaseChannelOrgMixin,
     DatabaseFederationMixin,
     DatabaseIdentityKeysMixin,
+    DatabaseDeliveryMixin,
     DatabaseDmMembersMixin,
     DatabaseServerAccessMixin,
 ):
@@ -2896,53 +2897,6 @@ class DatabaseHandler(
                 stmt = stmt.where(ActivityPubFollow.accepted.is_(True))
             result = session.execute(stmt).fetchall()
             return [row[0] for row in result]
-
-    def is_activitypub_inbox_known(self, activity_uri: str) -> bool:
-        """Return True if an inbox row for ``activity_uri`` already exists.
-
-        Used by the ActivityPub inbox handler to short-circuit replay attacks
-        and accidental redelivery: a remote that resends the same Follow /
-        Create / Accept should be stored once but never trigger handler side
-        effects (DM duplication, double-Accept, etc.) on every retry.
-        """
-        if not activity_uri:
-            return False
-        with self.database_session() as session:
-            row = session.execute(
-                select(ActivityPubInboxActivity.activity_uri).where(
-                    ActivityPubInboxActivity.activity_uri == activity_uri
-                )
-            ).first()
-            return row is not None
-
-    def store_activitypub_inbox_activity(
-        self,
-        activity_uri: str,
-        activity_type: str,
-        actor_uri: str,
-        payload_json: str,
-        target_actor_uri: str | None = None,
-    ) -> ActivityPubInboxActivity:
-        """Store activitypub inbox activity."""
-        with self.database_session() as session:
-            existing_stmt = select(ActivityPubInboxActivity).where(
-                ActivityPubInboxActivity.activity_uri == activity_uri
-            )
-            existing = session.execute(existing_stmt).fetchone()
-            if existing:
-                return existing[0]
-
-            activity = ActivityPubInboxActivity(
-                activity_uri=activity_uri,
-                activity_type=activity_type,
-                actor_uri=actor_uri,
-                payload_json=payload_json,
-                target_actor_uri=target_actor_uri,
-            )
-            session.add(activity)
-            session.commit()
-            session.refresh(activity)
-            return activity
 
     def store_activitypub_outbox_activity(
         self,

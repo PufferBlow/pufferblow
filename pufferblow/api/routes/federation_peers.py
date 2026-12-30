@@ -68,6 +68,35 @@ def _require_peer(host: str) -> dict:
     return peer
 
 
+@router.get("/deliveries", status_code=200)
+def list_deliveries_route(auth_token: str, status: str | None = None, limit: int = 50):
+    """Outgoing activities: how many are waiting, delivered or given up, and the newest of them.
+
+    ``status`` is ``pending``, ``delivered`` or ``failed``. Message contents are never included.
+    """
+    require_server_owner(auth_token)
+    database = api_initializer.database_handler
+    rows = database.list_deliveries(status=status, limit=max(1, min(limit, 200)))
+    return {
+        "status_code": 200,
+        "counts": database.count_deliveries(),
+        "deliveries": [
+            {
+                "activity_type": row.activity_type,
+                "inbox_url": row.inbox_url,
+                "status": row.status,
+                "attempts": row.attempts,
+                "last_error": row.last_error,
+                "created_at": row.created_at.isoformat(),
+                "next_attempt_at": (
+                    row.next_attempt_at.isoformat() if row.status == "pending" else None
+                ),
+            }
+            for row in rows
+        ],
+    }
+
+
 @router.get("/peers", status_code=200)
 def list_peers_route(auth_token: str):
     """The federation mode, every peer, and how many are in each status."""

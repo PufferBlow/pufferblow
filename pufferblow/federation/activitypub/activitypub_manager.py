@@ -5,43 +5,32 @@ import datetime
 import hashlib
 import json
 import secrets
-import time
 import uuid
 from dataclasses import dataclass
+
+# Avoid circular import — PingManager is resolved at runtime via TYPE_CHECKING
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
-import httpx
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
-# Outbound POST retry policy. Network errors and 5xx responses are retried up
-# to OUTBOUND_POST_MAX_ATTEMPTS times with exponential backoff
-# (OUTBOUND_POST_BACKOFF_BASE_SECONDS * 2**i). 4xx responses are surfaced
-# immediately because they signal protocol errors, not transient flakes.
-OUTBOUND_POST_MAX_ATTEMPTS = 3
-OUTBOUND_POST_BACKOFF_BASE_SECONDS = 1.0
-
-from pufferblow.core.constants import VERSION
 from pufferblow.database.database_handler import DatabaseHandler
+from pufferblow.federation.activitypub.delivery import (
+    LEASE,
+    DeliveryQueue,
+    next_attempt,
+)
 from pufferblow.federation.nodeinfo import (
     fetch_peer_info,
     fetch_public_json,
     private_federation_allowed,
-    public_request,
 )
 from pufferblow.federation.peers import FederationRefused, PeerPolicy, host_of
-from pufferblow.services.messages.messages_manager import MessagesManager
-
-# Identifies this software to remote ActivityPub peers. The version
-# tail tracks the canonical `VERSION` constant so a User-Agent grep on
-# a federated peer's logs matches the release tag of this server.
-_ACTIVITYPUB_USER_AGENT = f"PufferBlow-ActivityPub/{VERSION}"
-# Avoid circular import — PingManager is resolved at runtime via TYPE_CHECKING
-from typing import TYPE_CHECKING
-
 from pufferblow.realtime.websocket_manager import WebSocketsManager
+from pufferblow.services.messages.messages_manager import MessagesManager
 from pufferblow.services.users.user_manager import UserManager
 
 if TYPE_CHECKING:
@@ -120,6 +109,7 @@ class ActivityPubManager:
         self.ping_manager: PingManager | None = None
         # Who may federate with this instance (mode, blocked and pending hosts, per-peer switches).
         self._background_tasks: set[asyncio.Task] = set()
+        self.delivery = DeliveryQueue(self)
         self.peer_policy = PeerPolicy(
             database_handler,
             is_local=lambda host: self._is_local_host(host),
@@ -432,133 +422,6 @@ class ActivityPubManager:
             raise ValueError("Remote document is not an object")
         return document
 
-    async def _http_post_json(
-        self,
-        url: str,
-        payload: dict,
-        timeout: float = 10.0,
-        signing_actor: object | None = None,
-    ) -> None:
-        """Deliver an activity to another instance, if this instance federates with it.
-
-        Refuses (``FederationRefused``) a blocked, unapproved or closed-off host before anything is sent,
-        and notes how the delivery went (and how long it took) against the peer.
-        """
-        host = host_of(url)
-        decision = self.peer_policy.decide_outbound(host)
-        if not decision.allowed:
-            raise FederationRefused(host, decision.reason)
-        started = time.perf_counter()
-        try:
-            await self._post_json_with_retries(
-                url, payload, timeout=timeout, signing_actor=signing_actor
-            )
-        except Exception:
-            self.peer_policy.record_delivery(host, False)
-            raise
-        self.peer_policy.record_delivery(
-            host, True, round((time.perf_counter() - started) * 1000)
-        )
-
-    async def _post_json_with_retries(
-        self,
-        url: str,
-        payload: dict,
-        timeout: float = 10.0,
-        signing_actor: object | None = None,
-    ) -> None:
-        """POST an ActivityPub payload with retry-on-transient-failure.
-
-        Retries up to :data:`OUTBOUND_POST_MAX_ATTEMPTS` times on network
-        errors and 5xx responses with exponential backoff. 4xx responses are
-        re-raised immediately (the remote is rejecting us at the protocol
-        layer; retrying won't help). The final exception is re-raised so
-        callers can decide whether to surface to the user, persist for a
-        background retry, or just log.
-
-        ``signing_actor`` is the local actor row sending this activity (it
-        has ``actor_uri`` + ``private_key_pem``). When given, the request is
-        signed per HTTP Signatures — most real-world ActivityPub peers
-        (Mastodon/Misskey/Pleroma) reject or heavily distrust unsigned
-        deliveries, so every real send passes this.
-        """
-        headers = {
-            "Content-Type": "application/activity+json",
-            "Accept": "application/activity+json, application/json",
-            "User-Agent": _ACTIVITYPUB_USER_AGENT,
-        }
-        body = json.dumps(payload)
-        if signing_actor is not None and getattr(
-            signing_actor, "private_key_pem", None
-        ):
-            from pufferblow.federation.activitypub.http_signatures import (
-                key_id_for_actor,
-                sign_request,
-            )
-
-            headers.update(
-                sign_request(
-                    method="POST",
-                    url=url,
-                    body=body.encode("utf-8"),
-                    private_key_pem=signing_actor.private_key_pem,
-                    key_id=key_id_for_actor(signing_actor.actor_uri),
-                )
-            )
-        last_error: Exception | None = None
-
-        for attempt in range(1, OUTBOUND_POST_MAX_ATTEMPTS + 1):
-            try:
-                # Public addresses only, no redirects, and the answer is not read.
-                await public_request(
-                    "POST",
-                    url,
-                    headers=headers,
-                    content=body,
-                    timeout=timeout,
-                    read=False,
-                )
-                return
-            except httpx.HTTPStatusError as exc:
-                status = exc.response.status_code if exc.response is not None else 0
-                # Don't retry 4xx; bail out so the caller sees the real status.
-                if 400 <= status < 500:
-                    logger.warning(
-                        "ActivityPub POST rejected with {status} (no retry): "
-                        "url={url}",
-                        status=status,
-                        url=url,
-                    )
-                    raise
-                last_error = exc
-            except (TimeoutError, httpx.RequestError) as exc:
-                last_error = exc
-
-            if attempt < OUTBOUND_POST_MAX_ATTEMPTS:
-                delay = OUTBOUND_POST_BACKOFF_BASE_SECONDS * (2 ** (attempt - 1))
-                logger.warning(
-                    "ActivityPub POST attempt {attempt}/{max_attempts} failed "
-                    "({error}); retrying in {delay:.1f}s. url={url}",
-                    attempt=attempt,
-                    max_attempts=OUTBOUND_POST_MAX_ATTEMPTS,
-                    error=last_error,
-                    delay=delay,
-                    url=url,
-                )
-                await asyncio.sleep(delay)
-
-        # Exhausted retries — surface the last failure so the caller's
-        # exception handler can record it.
-        logger.error(
-            "ActivityPub POST failed after {max_attempts} attempts: url={url} "
-            "error={error}",
-            max_attempts=OUTBOUND_POST_MAX_ATTEMPTS,
-            url=url,
-            error=last_error,
-        )
-        assert last_error is not None
-        raise last_error
-
     async def resolve_actor_uri_from_handle(self, handle: str) -> str:
         """
         Resolve actor URI from a WebFinger handle.
@@ -859,9 +722,7 @@ class ActivityPubManager:
         )
 
         delivery_target = remote_peer.shared_inbox_uri or remote_peer.inbox_uri
-        await self._http_post_json(
-            url=delivery_target, payload=activity, signing_actor=local_actor
-        )
+        self.delivery.enqueue(delivery_target, activity)
         return {
             "activity_id": activity_uri,
             "target_actor": remote_peer.actor_uri,
@@ -1056,9 +917,7 @@ class ActivityPubManager:
             object_uri=object_uri,
         )
         delivery_target = peer_info.shared_inbox_uri or peer_info.inbox_uri
-        await self._http_post_json(
-            url=delivery_target, payload=activity, signing_actor=local_actor
-        )
+        self.delivery.enqueue(delivery_target, activity)
         return {
             "conversation_id": conversation_id,
             "message_id": str(local_message.message_id),
@@ -1160,9 +1019,7 @@ class ActivityPubManager:
             object_uri=object_uri,
         )
         delivery_target = peer.shared_inbox_uri or peer.inbox_uri
-        await self._http_post_json(
-            url=delivery_target, payload=activity, signing_actor=local_actor
-        )
+        self.delivery.enqueue(delivery_target, activity)
         return {"activity_id": activity_uri, "delivery_target": delivery_target}
 
     async def send_delete(
@@ -1205,9 +1062,7 @@ class ActivityPubManager:
             object_uri=object_uri,
         )
         delivery_target = peer.shared_inbox_uri or peer.inbox_uri
-        await self._http_post_json(
-            url=delivery_target, payload=activity, signing_actor=local_actor
-        )
+        self.delivery.enqueue(delivery_target, activity)
         return {"activity_id": activity_uri, "delivery_target": delivery_target}
 
     def _local_conversation_id(self, user_a: str, user_b: str) -> str | None:
@@ -1397,9 +1252,7 @@ class ActivityPubManager:
             remote_actor_uri=remote_peer.actor_uri,
         )
         delivery_target = remote_peer.shared_inbox_uri or remote_peer.inbox_uri
-        await self._http_post_json(
-            url=delivery_target, payload=activity, signing_actor=local_actor
-        )
+        self.delivery.enqueue(delivery_target, activity)
         return {
             "activity_id": activity_uri,
             "target_actor": remote_peer.actor_uri,
@@ -1487,11 +1340,7 @@ class ActivityPubManager:
             payload_json=json.dumps(activity),
             object_uri=object_uri,
         )
-        await self._http_post_json(
-            url=peer.shared_inbox_uri or peer.inbox_uri,
-            payload=activity,
-            signing_actor=local_actor,
-        )
+        self.delivery.enqueue(peer.shared_inbox_uri or peer.inbox_uri, activity)
 
     async def _notify_dm_reaction(
         self,
@@ -1737,13 +1586,24 @@ class ActivityPubManager:
         provided_activity_id = str(activity.get("id") or "").strip()
         if host_of(provided_activity_id) not in ("", actor_host):
             raise ValueError("Activity id does not belong to the actor's instance")
-        if provided_activity_id and self.database_handler.is_activitypub_inbox_known(
-            activity_uri=provided_activity_id
-        ):
+
+        activity_uri = provided_activity_id or f"urn:uuid:{uuid.uuid4()}"
+        now = datetime.datetime.now(datetime.UTC)
+        claimed = self.database_handler.begin_inbox_activity(
+            activity_uri=activity_uri,
+            activity_type=activity_type,
+            actor_uri=actor_uri,
+            payload_json=json.dumps(activity),
+            target_actor_uri=target_actor_uri,
+            base_url=base_url,
+            now=now,
+            until=now + LEASE,
+        )
+        if not claimed:
             logger.info(
                 "Replay short-circuit: activity_uri={activity_uri} already "
-                "processed (type={activity_type})",
-                activity_uri=provided_activity_id,
+                "processed or in hand (type={activity_type})",
+                activity_uri=activity_uri,
                 activity_type=activity_type,
             )
             return {
@@ -1752,14 +1612,86 @@ class ActivityPubManager:
                 "action": "duplicate",
             }
 
-        activity_uri = provided_activity_id or f"urn:uuid:{uuid.uuid4()}"
-        self.database_handler.store_activitypub_inbox_activity(
-            activity_uri=activity_uri,
-            activity_type=activity_type,
-            actor_uri=actor_uri,
-            payload_json=json.dumps(activity),
-            target_actor_uri=target_actor_uri,
+        return await self._handle_claimed(
+            activity, activity_uri, base_url, target_actor_uri, attempts=0, now=now
         )
+
+    async def retry_inbox_activity(self, row, now: datetime.datetime) -> None:
+        """Handle again an activity the queue has claimed."""
+        actor_host = host_of(row.actor_uri)
+        try:
+            # The peer rules may have changed since it arrived.
+            decision = self.peer_policy.decide_inbound(actor_host)
+            if not decision.allowed:
+                raise FederationRefused(actor_host, decision.reason)
+            await self._handle_claimed(
+                json.loads(row.payload_json),
+                row.activity_uri,
+                row.base_url or self.canonical_base_url(),
+                row.target_actor_uri,
+                attempts=row.attempts,
+                now=now,
+            )
+        except (ValueError, PermissionError, FederationRefused) as exc:
+            self.database_handler.finish_inbox_activity(
+                row.activity_uri,
+                status="rejected",
+                attempts=row.attempts + 1,
+                error=str(exc)[:500],
+            )
+
+    async def _handle_claimed(
+        self,
+        activity: dict,
+        activity_uri: str,
+        base_url: str,
+        target_actor_uri: str | None,
+        *,
+        attempts: int,
+        now: datetime.datetime,
+    ) -> dict:
+        """Handle a claimed activity and record the outcome.
+
+        A refusal is passed on to the sender. Any other failure is ours: the activity is kept and retried.
+        """
+        activity_type = str(activity.get("type", "")).strip()
+        try:
+            result = await self._dispatch(activity, base_url, target_actor_uri)
+        except (ValueError, PermissionError, FederationRefused) as exc:
+            self.database_handler.finish_inbox_activity(
+                activity_uri,
+                status="rejected",
+                attempts=attempts + 1,
+                error=str(exc)[:500],
+            )
+            raise
+        except Exception as exc:
+            retry_at = next_attempt(attempts + 1, now)
+            logger.exception(
+                "Could not handle {type} {uri}", type=activity_type, uri=activity_uri
+            )
+            self.database_handler.finish_inbox_activity(
+                activity_uri,
+                status="pending" if retry_at else "failed",
+                attempts=attempts + 1,
+                error=str(exc)[:500],
+                next_attempt_at=retry_at,
+            )
+            return {
+                "processed": False,
+                "activity_type": activity_type,
+                "action": "queued" if retry_at else "failed",
+            }
+        self.database_handler.finish_inbox_activity(
+            activity_uri, status="processed", attempts=attempts + 1
+        )
+        return result
+
+    async def _dispatch(
+        self, activity: dict, base_url: str, target_actor_uri: str | None
+    ) -> dict:
+        """Run the handler for one activity type. Handling the same activity twice must change nothing."""
+        activity_type = str(activity.get("type", "")).strip()
 
         if activity_type == "Follow":
             return await self._handle_follow(
@@ -1840,10 +1772,8 @@ class ActivityPubManager:
             payload_json=json.dumps(accept_activity),
             object_uri=str(activity.get("id") or ""),
         )
-        await self._http_post_json(
-            url=remote_actor.shared_inbox_uri or remote_actor.inbox_uri,
-            payload=accept_activity,
-            signing_actor=local_actor,
+        self.delivery.enqueue(
+            remote_actor.shared_inbox_uri or remote_actor.inbox_uri, accept_activity
         )
         return {"processed": True, "activity_type": "Follow", "action": "accepted"}
 
@@ -2176,6 +2106,11 @@ class ActivityPubManager:
                 if parent is not None and parent.conversation_id == conversation_id
                 else None
             )
+            # A retry after a partial failure must not post the message twice.
+            if remote_object_uri and self.database_handler.has_remote_message(
+                remote_object_uri, conversation_id
+            ):
+                continue
             message_obj = self.messages_manager.send_direct_message(
                 user_id=sender_user_id,
                 conversation_id=conversation_id,

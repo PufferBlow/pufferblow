@@ -33,11 +33,11 @@ Both obey the same peer rules (`federation/peers.py`): a mode (`open`, `allowlis
 local placeholder ("shadow") user so that messages can refer to them. There is no server or group actor.
 
 **Inbound.** `POST /ap/inbox` or `/ap/users/{id}/inbox` → check the signature → apply the peer rules → check that the
-actor is not one of ours and the activity id is on the actor's host → skip ids already seen → store → handle. All of it
-happens inside the request.
+actor is not one of ours and the activity id is on the actor's host → claim the id → handle. An activity counts as seen
+only once it has been handled. If handling fails on this server, the sender gets `202` and the queue retries it.
 
-**Outbound.** A handler builds the activity, records it in the outbox table and posts it inside the request that caused
-it: up to three attempts, 1 s and 2 s apart, then it is dropped.
+**Outbound.** A handler builds the activity, records it in the outbox table and queues one delivery per inbox. The
+queue (`federation/activitypub/delivery.py`) signs and posts it, and retries for about three days.
 
 **Activities.** `Follow`, `Accept`, `Reject`, `Undo`, `Create`, `Update`, `Delete`, `Like`, `Ping`, `PingAck`.
 
@@ -45,9 +45,6 @@ it: up to three attempts, 1 s and 2 s apart, then it is dropped.
 
 | Limit | Effect | Tracked in |
 |---|---|---|
-| No persistent delivery queue | a server that is down for a few seconds misses the message | #385 |
-| An activity is recorded as seen *before* it is handled | if handling fails, the sender's retry is skipped as a duplicate and the activity is lost | #385 |
-| Delivery runs inside the person's request | a slow remote server makes sending slow | #385 |
 | One class of about 2,500 lines does transport, trust, handlers and DM features | hard to change one without reading all | #386 |
 | The `pufferblow:` namespace differs per server (`{base}/ns#`) | the same term has a different identifier on each server | #387 |
 
@@ -76,25 +73,22 @@ federation/
     signatures.py     # HTTP Signatures
     trust.py          # sender and ownership checks
     actors.py         # local actors, remote actor cache, shadow users
-    delivery.py       # queue and retry
+    delivery.py       # queue and retry (in place)
     inbox.py          # dispatch to handlers
     handlers/         # follow.py, note.py, reaction.py, ping.py
 ```
 
 Direct message features that are not federation (history, pins, settings, search) move to `services/messages/`.
 
-### Queues (#385)
+### Queues
 
-Queues are database tables, so no new service is needed. Workers in any server process claim rows with
-`SELECT ... FOR UPDATE SKIP LOCKED`; SQLite, used in tests, has a single worker.
+Queues are database tables, so no new service is needed. Every server process runs a worker; a row is claimed with a
+conditional update, so two processes cannot take it at once, and a claim left by a crashed process expires.
 
-- **Outbound:** one row per activity and destination inbox, with attempts, next attempt time and last error. Retry with
-  growing delays over a few days, then mark it dead and show it to the owner. A `4xx` other than `408` and `429` is
-  final.
-- **Inbound:** check the signature and peer rules, store the activity, answer `202`, then handle it from the queue. An
-  activity counts as seen for good only once it has been handled.
-- **Order:** activities for one destination are sent in the order they were created, so an edit cannot overtake the
-  message it edits.
+- **Outbound:** one row per activity and inbox. Order is kept per sender and inbox, so an edit cannot overtake the
+  message it edits. A `4xx` other than `408` and `429` is final.
+- **Inbound:** handled as it arrives, so a message is not delayed and a refusal reaches the sender. Only activities
+  whose handling failed wait in the queue. Handlers make no outbound posts, so this stays quick.
 
 ### Vocabulary (#387)
 
@@ -119,7 +113,7 @@ let other software find a server and ask to join it, without replicating channel
 
 ## Order of work
 
-1. #385 queues. This fixes lost messages, and the delivery layer can be written as its own module from the start.
+1. #385 queues (done).
 2. #386 split the manager, with no change in behaviour.
 3. #387 fixed namespace and vocabulary module.
 

@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 
 from pufferblow.federation import nodeinfo
 from pufferblow.federation.activitypub.activitypub_manager import ActivityPubManager
+from pufferblow.federation.activitypub.delivery import post_activity
 from pufferblow.federation.activitypub.http_signatures import (
     SignatureVerificationError,
     sign_request,
@@ -74,7 +75,7 @@ def test_private_and_plain_addresses_are_never_contacted(wire, url):
     with pytest.raises(nodeinfo.UnsafeHost):
         asyncio.run(manager()._http_get_json(url))
     with pytest.raises(nodeinfo.UnsafeHost):
-        asyncio.run(manager()._post_json_with_retries(url, {}))
+        asyncio.run(post_activity(url, {}))
     assert wire.sent == []
 
 
@@ -125,7 +126,7 @@ def test_a_delivery_does_not_follow_redirects(wire, monkeypatch):
     )
 
     with pytest.raises(httpx.HTTPStatusError):
-        asyncio.run(manager()._post_json_with_retries("https://a.example/inbox", {}))
+        asyncio.run(post_activity("https://a.example/inbox", {}))
     assert {path for _, _, path in wire.sent} == {"/inbox"}
 
 

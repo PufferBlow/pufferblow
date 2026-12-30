@@ -269,10 +269,8 @@ def test_manager_refuses_to_send_to_a_blocked_peer():
     host = _host()
     api_initializer.database_handler.upsert_peer(host, "blocked")
     with pytest.raises(FederationRefused):
-        asyncio.run(
-            api_initializer.activitypub_manager._http_post_json(
-                f"https://{host}/ap/inbox", {"type": "Create"}
-            )
+        api_initializer.activitypub_manager.delivery.enqueue(
+            f"https://{host}/ap/inbox", {"type": "Create"}
         )
 
 
