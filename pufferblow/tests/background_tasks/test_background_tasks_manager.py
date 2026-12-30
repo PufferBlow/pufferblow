@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
+from sqlalchemy.engine import make_url
 
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.database.tables.auth_tokens import AuthTokens
@@ -54,11 +55,6 @@ def env(client, tmp_path):
         BACKUP_PATH=str(tmp_path / "backups"),
         BACKUP_MAX_FILES=2,
         BACKUP_MIRROR_DSN=None,
-        DATABASE_HOST="db.example",
-        DATABASE_PORT=5432,
-        USERNAME="pb",
-        DATABASE_NAME="pufferblow",
-        DATABASE_PASSWORD="secret",
     )
     (tmp_path / "storage").mkdir()
     storage = FakeStorage(tmp_path / "storage")
@@ -347,6 +343,16 @@ def test_a_corrupt_image_is_reported(env):
 # ── backups ───────────────────────────────────────────────────────
 
 
+def use_database(manager, address: str) -> None:
+    """The connection the server is using, which is what a backup must dump."""
+    manager.database_handler = SimpleNamespace(
+        database_engine=SimpleNamespace(url=make_url(address))
+    )
+
+
+POSTGRES = "postgresql+psycopg://pb:s%40cret@db.example:6543/community?sslmode=require"
+
+
 def fake_run(calls, *, returncode=0, stderr=""):
     def run(cmd, env=None, capture_output=None, text=None):
         calls.append({"cmd": cmd, "env": env})
@@ -361,14 +367,16 @@ def test_a_backup_runs_pg_dump_with_the_password_in_the_environment_only(
     env, monkeypatch
 ):
     manager, _, config, _ = env
+    use_database(manager, POSTGRES)
     calls: list[dict] = []
     monkeypatch.setattr(subprocess, "run", fake_run(calls))
 
     asyncio.run(manager.create_database_backup())
 
     cmd = calls[0]["cmd"]
-    assert cmd[0] == "pg_dump" and "db.example" in cmd and "secret" not in " ".join(cmd)
-    assert calls[0]["env"]["PGPASSWORD"] == "secret"
+    assert cmd[0] == "pg_dump" and "cret" not in " ".join(cmd)
+    assert cmd[-1] == "postgresql://pb@db.example:6543/community?sslmode=require"
+    assert calls[0]["env"]["PGPASSWORD"] == "s@cret"
     assert len(list(Path(config.BACKUP_PATH).glob("pufferblow_backup_*.dump"))) == 1
 
 
@@ -378,6 +386,7 @@ def test_old_backups_are_pruned_to_the_configured_count(env, monkeypatch):
     backups.mkdir()
     for stamp in ("20200101_000000", "20200102_000000", "20200103_000000"):
         (backups / f"pufferblow_backup_{stamp}.dump").write_text("old")
+    use_database(manager, POSTGRES)
     monkeypatch.setattr(subprocess, "run", fake_run([]))
 
     asyncio.run(manager.create_database_backup())
@@ -388,6 +397,7 @@ def test_old_backups_are_pruned_to_the_configured_count(env, monkeypatch):
 
 def test_a_failed_dump_raises_with_the_error(env, monkeypatch):
     manager, *_ = env
+    use_database(manager, POSTGRES)
     monkeypatch.setattr(
         subprocess, "run", fake_run([], returncode=1, stderr="connection refused")
     )
@@ -417,6 +427,7 @@ class FakeProc:
 @pytest.mark.parametrize("returncode,ok", [(0, True), (2, False)])
 def test_mirroring_pipes_the_dump_into_psql(env, monkeypatch, returncode, ok):
     manager, _, config, _ = env
+    use_database(manager, POSTGRES)
     config.BACKUP_MIRROR_DSN = "postgresql://mirror.example/pb"
     started: list[list[str]] = []
 
@@ -472,3 +483,17 @@ def test_the_lifespan_is_a_no_op_when_the_manager_is_not_ready(monkeypatch):
             pass
 
     asyncio.run(run())
+
+
+def test_a_dump_that_fails_is_not_a_successful_mirror(env, monkeypatch):
+    manager, _, config, _ = env
+    use_database(manager, POSTGRES)
+    config.BACKUP_MIRROR_DSN = "postgresql://mirror.example/pb"
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda cmd, **kwargs: FakeProc(1 if cmd[0] == "pg_dump" else 0),
+    )
+
+    with pytest.raises(RuntimeError, match="pg_dump"):
+        asyncio.run(manager.mirror_database())

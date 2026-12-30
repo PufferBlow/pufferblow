@@ -10,6 +10,7 @@ from typing import Any
 from loguru import logger
 from PIL import Image
 from sqlalchemy import select
+from sqlalchemy.engine import URL
 
 from pufferblow.database.database_handler import DatabaseHandler
 from pufferblow.services.background_tasks.analytics_mixin import (
@@ -369,9 +370,35 @@ class BackgroundTasksManager(
             logger.error(f"Image optimization failed for {file_path}: {str(exc)}")
             raise
 
+    def _database_for_pg_tools(self) -> tuple[str, dict[str, str]]:
+        """Where ``pg_dump`` finds this server's database, and the environment that carries its password.
+
+        Taken from the connection the server is using, however it was configured (``config.toml`` or
+        ``PUFFERBLOW_DATABASE_URI``). The password never goes on the command line, where other users could read it.
+        """
+        import os
+
+        url = self.database_handler.database_engine.url
+        if url.get_backend_name() != "postgresql":
+            raise ValueError("Backups need a PostgreSQL database")
+
+        env = os.environ.copy()
+        password = url.password or url.query.get("password")
+        if password:
+            env["PGPASSWORD"] = str(password)
+
+        address = URL.create(
+            "postgresql",
+            username=url.username,
+            host=url.host,
+            port=url.port,
+            database=url.database,
+            query={k: v for k, v in url.query.items() if k != "password"},
+        )
+        return address.render_as_string(hide_password=False), env
+
     async def create_database_backup(self) -> None:
         """Create a database backup file using pg_dump."""
-        import os
         from datetime import datetime
         from pathlib import Path
 
@@ -384,22 +411,8 @@ class BackgroundTasksManager(
         filename = f"pufferblow_backup_{timestamp}.dump"
         filepath = backup_path / filename
 
-        env = os.environ.copy()
-        env["PGPASSWORD"] = str(getattr(self.config, "DATABASE_PASSWORD", ""))
-
-        cmd = [
-            "pg_dump",
-            "-h",
-            str(getattr(self.config, "DATABASE_HOST", "localhost")),
-            "-p",
-            str(getattr(self.config, "DATABASE_PORT", 5432)),
-            "-U",
-            str(getattr(self.config, "USERNAME", "postgres")),
-            "-Fc",
-            "-f",
-            str(filepath),
-            str(getattr(self.config, "DATABASE_NAME", "pufferblow")),
-        ]
+        database, env = self._database_for_pg_tools()
+        cmd = ["pg_dump", "-Fc", "-f", str(filepath), "-d", database]
 
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(
@@ -421,25 +434,12 @@ class BackgroundTasksManager(
 
     async def mirror_database(self) -> None:
         """Mirror the database to a secondary PostgreSQL instance via pg_dump | psql."""
-        import os
-
         mirror_dsn = getattr(self.config, "BACKUP_MIRROR_DSN", None)
         if not mirror_dsn:
             raise ValueError("BACKUP_MIRROR_DSN is not configured")
 
-        env = os.environ.copy()
-        env["PGPASSWORD"] = str(getattr(self.config, "DATABASE_PASSWORD", ""))
-
-        dump_cmd = [
-            "pg_dump",
-            "-h",
-            str(getattr(self.config, "DATABASE_HOST", "localhost")),
-            "-p",
-            str(getattr(self.config, "DATABASE_PORT", 5432)),
-            "-U",
-            str(getattr(self.config, "USERNAME", "postgres")),
-            str(getattr(self.config, "DATABASE_NAME", "pufferblow")),
-        ]
+        database, env = self._database_for_pg_tools()
+        dump_cmd = ["pg_dump", "-d", database]
         restore_cmd = ["psql", mirror_dsn]
 
         loop = asyncio.get_event_loop()
@@ -457,7 +457,9 @@ class BackgroundTasksManager(
             if dump_proc.stdout:
                 dump_proc.stdout.close()
             _, stderr = restore_proc.communicate()
-            dump_proc.wait()
+            # A dump that failed gives psql nothing to do, which psql calls success.
+            if dump_proc.wait() != 0:
+                raise RuntimeError("Database mirror failed: pg_dump did not finish")
             if restore_proc.returncode != 0:
                 raise RuntimeError(f"Database mirror failed: {stderr.decode().strip()}")
 
