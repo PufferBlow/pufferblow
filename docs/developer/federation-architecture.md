@@ -39,6 +39,9 @@ only once it has been handled. If handling fails on this server, the sender gets
 **Outbound.** A handler builds the activity, records it in the outbox table and queues one delivery per inbox. The
 queue (`federation/activitypub/delivery.py`) signs and posts it, and retries for about three days.
 
+**Code.** `ActivityPubManager` is put together from one module per concern: `actors`, `remote`, `inbox`, and one for
+each kind of activity (`follows`, `direct_messages`, `reactions`, `calls`, `pings`). Its docstring lists them.
+
 **Fetches** are signed by the server's actor (`/ap/actor`). **Stored activities** are encrypted, with the key held by
 the server.
 

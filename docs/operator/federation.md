@@ -182,8 +182,8 @@ entry for `pufferblow/tests/federation_test/` (same as `run_all.py` does) and ca
 `scenarios.dm_reactions.run(Reporter())` directly after `topology.sign_in_all()`.
 
 Two things this harness deliberately does NOT assert, because they're
-known, documented gaps rather than bugs (see the relevant
-`activitypub_manager.py` docstrings):
+known, documented gaps rather than bugs (see the relevant docstrings in
+`pufferblow/federation/activitypub/`):
 
   * An inbound Update/Delete/Like can only ever target a message that WE
     (this instance) originally sent — never something the peer authored.
