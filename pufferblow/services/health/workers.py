@@ -2,8 +2,9 @@
 
 ``pufferblow serve`` runs several workers, and each times its own requests, holds its own sockets and runs its own
 scheduler. Once a minute a worker leaves its part in a folder the others can read; whichever worker answers the
-page adds the parts up. Workers of one server have the same parent process, which names the folder (with ``instance``, the port, in case two servers share a parent), so a restart
-starts clean. Without a folder to write to, the page falls back to the one worker, as it always did.
+page adds the parts up. Workers of one server have the same parent process, which names the folder, together with
+``instance`` (the port, in case two servers share a parent), so a restart starts clean. Without a folder to write
+to, the page falls back to the one worker, as it always did.
 """
 
 from __future__ import annotations
