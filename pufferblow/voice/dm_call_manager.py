@@ -2,10 +2,17 @@ from __future__ import annotations
 
 import datetime
 import json
-import threading
 import uuid
+from contextlib import contextmanager
 from typing import Any
 
+from sqlalchemy import delete, select, text
+
+from pufferblow.database.tables.realtime_bus import (
+    DmCallFinished,
+    DmCallLive,
+    DmCallRecent,
+)
 from pufferblow.services.friends.friends_manager import FriendsManager
 from pufferblow.voice.voice_session_manager import VoiceSessionManager
 
@@ -18,6 +25,10 @@ MAX_SIGNAL_BYTES = 32 * 1024
 #: The same person may not ring the same person more often than this.
 PAIR_COOLDOWN_SECONDS = 5
 
+#: Held for the length of a transaction that changes calls, so two workers cannot both start a call for someone, or both
+#: answer the same one. (PostgreSQL; the SQLite test database has one process and needs none.)
+_LOCK_KEY = 727_001
+
 
 class CallBusy(ValueError):
     """The caller cannot start a call: they are already on one, ringing out, or rang this person a moment ago.
@@ -25,6 +36,13 @@ class CallBusy(ValueError):
     Only the caller's own state (or their own recent behaviour) can cause this. Whether the *callee* is busy
     is never reported to the caller; see ``invite``.
     """
+
+
+def _aware(moment: datetime.datetime | None) -> datetime.datetime | None:
+    """SQLite hands datetimes back without a zone; they are all UTC."""
+    if moment is not None and moment.tzinfo is None:
+        return moment.replace(tzinfo=datetime.UTC)
+    return moment
 
 
 class DmCallManager:
@@ -41,10 +59,10 @@ class DmCallManager:
     — same SFU join/bootstrap path channel voice uses, including multi-instance
     selection.
 
-    Call state is kept in-process (a dict guarded by a lock), the same
-    durability tier as `WebSocketsManager`'s own connection table — a ringing
-    call that outlives a server restart isn't a scenario worth persisting
-    for, since the WebSocket connections themselves wouldn't survive it either.
+    Call state lives in the database (``dm_calls_live`` and friends), not in this process: a server runs several
+    workers, and the person who rings and the person who answers are usually served by different ones. Every change is
+    one transaction that holds an advisory lock, so the rules below ("already on a call", the cooldown) hold across
+    workers. Passing signals back and forth, which is most of the traffic, only reads and takes no lock.
     """
 
     def __init__(
@@ -52,23 +70,53 @@ class DmCallManager:
         *,
         friends_manager: FriendsManager,
         voice_session_manager: VoiceSessionManager,
+        database_handler,
         ring_timeout_seconds: int = 45,
     ) -> None:
         self.friends_manager = friends_manager
         self.voice_session_manager = voice_session_manager
         self.ring_timeout_seconds = ring_timeout_seconds
+        self._db = database_handler
 
-        self._lock = threading.Lock()
-        self._calls: dict[str, dict[str, Any]] = {}
-        #: Calls that have finished, each with how it ended, waiting for the route layer to put a line about
-        #: it in the conversation (see ``drain_finished``).
-        self._finished: list[dict[str, Any]] = []
-        #: When each (caller, callee) pair last started a call, for the cooldown.
-        self._recent: dict[tuple[str, str], datetime.datetime] = {}
+    # ── plumbing ────────────────────────────────────────────────────────────
 
     @staticmethod
     def _now() -> datetime.datetime:
         return datetime.datetime.now(datetime.UTC)
+
+    @contextmanager
+    def _transaction(self):
+        """One transaction that changes calls, serialised across workers. Commits when it ends normally."""
+        with self._db.database_session() as session:
+            if self._db.database_engine.dialect.name == "postgresql":
+                session.execute(
+                    text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK_KEY}
+                )
+            yield session
+            session.commit()
+
+    @staticmethod
+    def _fail(session, error: Exception):
+        """Refuse, but keep what was already done in this transaction (a call that rang out is gone either way)."""
+        session.commit()
+        raise error
+
+    @staticmethod
+    def _snapshot(row: DmCallLive) -> dict[str, Any]:
+        return {
+            "call_id": row.call_id,
+            "caller_id": row.caller_id,
+            "callee_id": row.callee_id,
+            "status": row.status,
+            "delivered": bool(row.delivered),
+            "created_at": _aware(row.created_at),
+            "updated_at": _aware(row.updated_at),
+            **(
+                {"accepted_at": _aware(row.accepted_at)}
+                if row.accepted_at is not None
+                else {}
+            ),
+        }
 
     def _other_participant(self, call: dict[str, Any], user_id: str) -> str:
         caller_id, callee_id = call["caller_id"], call["callee_id"]
@@ -78,10 +126,10 @@ class DmCallManager:
             return caller_id
         raise ValueError("User is not a participant in this call")
 
-    def _record_finished_locked(
-        self, call: dict[str, Any], *, by: str | None, expired: bool = False
+    def _record_finished(
+        self, session, call: dict[str, Any], *, by: str | None, expired: bool = False
     ) -> None:
-        """Note how a call ended, for its line in the conversation. Caller must hold the lock.
+        """Note how a call ended, for its line in the conversation.
 
         ``by`` is who ended it (None when nobody did: it rang out). A call that was picked up *completed* and
         kept how long it lasted; one that was not is *missed* (rang out, or the callee went away), *cancelled*
@@ -102,73 +150,123 @@ class DmCallManager:
                 outcome = "declined"
             else:
                 outcome = "missed"
-        self._finished.append(
-            {
-                "call_id": call["call_id"],
-                "caller_id": call["caller_id"],
-                "callee_id": call["callee_id"],
-                "outcome": outcome,
-                "duration_seconds": duration,
-                "ended_at": now,
-            }
+        session.add(
+            DmCallFinished(
+                call_id=call["call_id"],
+                caller_id=call["caller_id"],
+                callee_id=call["callee_id"],
+                outcome=outcome,
+                duration_seconds=duration,
+                ended_at=now,
+                logged=False,
+            )
         )
 
-    def drain_finished(self) -> list[dict[str, Any]]:
-        """The calls that finished since the last time, each once, oldest first."""
-        with self._lock:
-            done, self._finished = self._finished, []
-            return done
-
-    def _expire_locked(self) -> list[dict[str, Any]]:
-        """Drop calls nobody answered in time. Caller must hold the lock. Returns what was dropped."""
+    def _expire(self, session) -> list[dict[str, Any]]:
+        """Drop calls nobody answered in time. Returns what was dropped."""
         now = self._now()
         limit = datetime.timedelta(seconds=self.ring_timeout_seconds)
-        expired = [
-            c
-            for c in self._calls.values()
-            if c["status"] == "ringing" and now - c["created_at"] > limit
-        ]
-        for call in expired:
-            self._record_finished_locked(call, by=None, expired=True)
-            del self._calls[call["call_id"]]
-        return [dict(c) for c in expired]
+        dropped: list[dict[str, Any]] = []
+        for row in (
+            session.execute(select(DmCallLive).where(DmCallLive.status == "ringing"))
+            .scalars()
+            .all()
+        ):
+            if now - _aware(row.created_at) > limit:
+                call = self._snapshot(row)
+                self._record_finished(session, call, by=None, expired=True)
+                session.delete(row)
+                dropped.append(call)
+        if dropped:
+            session.flush()
+        return dropped
+
+    def _in_call(self, session, user_id: str) -> bool:
+        """On a call, or ringing someone. Being rung does not count: that is not something the person chose."""
+        uid = str(user_id)
+        rows = (
+            session.execute(
+                select(DmCallLive).where(
+                    (DmCallLive.caller_id == uid) | (DmCallLive.callee_id == uid)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return any(
+            r.status == "accepted" or (r.status == "ringing" and r.caller_id == uid)
+            for r in rows
+        )
+
+    def _get_call(self, session, call_id: str) -> DmCallLive:
+        self._expire(session)
+        row = session.get(DmCallLive, call_id)
+        if row is None:
+            self._fail(session, ValueError("Call not found"))
+        return row
+
+    # ── the lifecycle ───────────────────────────────────────────────────────
+
+    def drain_finished(self) -> list[dict[str, Any]]:
+        """The calls that finished since the last time, each once (by whichever worker asks first), oldest first."""
+        with self._transaction() as session:
+            rows = (
+                session.execute(
+                    select(DmCallFinished)
+                    .where(DmCallFinished.logged.is_(False))
+                    .order_by(DmCallFinished.finished_id)
+                )
+                .scalars()
+                .all()
+            )
+            done = [
+                {
+                    "call_id": r.call_id,
+                    "caller_id": r.caller_id,
+                    "callee_id": r.callee_id,
+                    "outcome": r.outcome,
+                    "duration_seconds": int(r.duration_seconds),
+                    "ended_at": _aware(r.ended_at),
+                }
+                for r in rows
+            ]
+            for r in rows:
+                r.logged = True
+            # Lines already written are not needed for long.
+            session.execute(
+                delete(DmCallFinished).where(
+                    DmCallFinished.logged.is_(True),
+                    DmCallFinished.ended_at < self._now() - datetime.timedelta(days=1),
+                )
+            )
+            return done
 
     def sweep_expired(self) -> list[dict[str, Any]]:
         """Give up on calls that rang too long; the caller of each is who should be told."""
-        with self._lock:
-            return self._expire_locked()
-
-    def _in_call_locked(self, user_id: str) -> bool:
-        """On a call, or ringing someone. Being rung does not count: that is not something the person chose."""
-        return any(
-            str(user_id) in (c["caller_id"], c["callee_id"])
-            and (
-                c["status"] == "accepted"
-                or (c["status"] == "ringing" and c["caller_id"] == str(user_id))
-            )
-            for c in self._calls.values()
-        )
+        with self._transaction() as session:
+            return self._expire(session)
 
     def end_all_for_user(self, user_id: str) -> list[dict[str, Any]]:
-        """End every call a person is in (their connection went away). Returns each call with who to tell."""
+        """End every call a person is in (their last connection went away). Returns each call with who to tell."""
+        uid = str(user_id)
         ended: list[dict[str, Any]] = []
-        with self._lock:
-            for call in list(self._calls.values()):
-                if str(user_id) in (call["caller_id"], call["callee_id"]):
-                    snapshot = dict(call)
-                    snapshot["other_user_id"] = self._other_participant(call, user_id)
-                    # Whoever went away ended it; a callee who left before picking up simply missed it.
-                    self._record_finished_locked(call, by=str(user_id))
-                    del self._calls[call["call_id"]]
-                    ended.append(snapshot)
+        with self._transaction() as session:
+            for row in (
+                session.execute(
+                    select(DmCallLive).where(
+                        (DmCallLive.caller_id == uid) | (DmCallLive.callee_id == uid)
+                    )
+                )
+                .scalars()
+                .all()
+            ):
+                call = self._snapshot(row)
+                call["other_user_id"] = self._other_participant(call, uid)
+                # Whoever went away ended it; a callee who left before picking up simply missed it.
+                self._record_finished(session, call, by=uid)
+                session.delete(row)
+                ended.append(call)
         return ended
-
-    def _get_call_or_raise(self, call_id: str) -> dict[str, Any]:
-        self._expire_locked()
-        call = self._calls.get(call_id)
-        if call is None:
-            raise ValueError("Call not found")
-        return call
 
     def invite(self, *, caller_id: str, callee_id: str) -> dict[str, Any]:
         """Start a call. Fails if either side has blocked the other, or the caller is busy.
@@ -191,32 +289,47 @@ class DmCallManager:
 
         call_id = str(uuid.uuid4())
         now = self._now()
-        with self._lock:
-            self._expire_locked()
-            if self._in_call_locked(caller_id):
-                raise CallBusy("You are already on a call")
-            pair = (str(caller_id), str(callee_id))
-            last = self._recent.get(pair)
+        with self._transaction() as session:
+            self._expire(session)
+            if self._in_call(session, caller_id):
+                self._fail(session, CallBusy("You are already on a call"))
+            recent = session.get(DmCallRecent, (str(caller_id), str(callee_id)))
             if (
-                last is not None
-                and (now - last).total_seconds() < PAIR_COOLDOWN_SECONDS
+                recent is not None
+                and (now - _aware(recent.started_at)).total_seconds()
+                < PAIR_COOLDOWN_SECONDS
             ):
-                raise CallBusy("Please wait a moment before calling them again")
-            self._recent = {
-                p: t for p, t in self._recent.items() if (now - t).total_seconds() < 60
-            }
-            self._recent[pair] = now
-            deliver = not self._in_call_locked(callee_id)
-            self._calls[call_id] = {
-                "call_id": call_id,
-                "caller_id": str(caller_id),
-                "callee_id": str(callee_id),
-                "status": "ringing",
-                #: False when the callee was never rung (already on a call): they hear nothing about this call.
-                "delivered": deliver,
-                "created_at": now,
-                "updated_at": now,
-            }
+                self._fail(
+                    session, CallBusy("Please wait a moment before calling them again")
+                )
+            session.execute(
+                delete(DmCallRecent).where(
+                    DmCallRecent.started_at < now - datetime.timedelta(seconds=60)
+                )
+            )
+            if recent is None:
+                session.add(
+                    DmCallRecent(
+                        caller_id=str(caller_id),
+                        callee_id=str(callee_id),
+                        started_at=now,
+                    )
+                )
+            else:
+                recent.started_at = now
+            deliver = not self._in_call(session, callee_id)
+            session.add(
+                DmCallLive(
+                    call_id=call_id,
+                    caller_id=str(caller_id),
+                    callee_id=str(callee_id),
+                    status="ringing",
+                    #: False when the callee was never rung (already on a call): they hear nothing about this call.
+                    delivered=deliver,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
 
         return {
             "call_id": call_id,
@@ -227,37 +340,55 @@ class DmCallManager:
         }
 
     def accept(self, *, call_id: str, user_id: str) -> dict[str, Any]:
-        with self._lock:
-            call = self._get_call_or_raise(call_id)
-            if str(user_id) != str(call["callee_id"]):
-                raise ValueError("Only the callee can accept this call")
-            if call["status"] != "ringing":
-                raise ValueError(f"Call is not ringing (status={call['status']})")
-            call["status"] = "accepted"
-            call["updated_at"] = call["accepted_at"] = self._now()
-            return dict(call)
+        with self._transaction() as session:
+            row = self._get_call(session, call_id)
+            if str(user_id) != str(row.callee_id):
+                self._fail(session, ValueError("Only the callee can accept this call"))
+            if row.status != "ringing":
+                self._fail(
+                    session, ValueError(f"Call is not ringing (status={row.status})")
+                )
+            now = self._now()
+            row.status = "accepted"
+            row.updated_at = row.accepted_at = now
+            session.flush()
+            return self._snapshot(row)
 
     def reject(self, *, call_id: str, user_id: str) -> dict[str, Any]:
-        with self._lock:
-            call = self._get_call_or_raise(call_id)
-            other_user_id = self._other_participant(call, user_id)
-            self._record_finished_locked(call, by=str(user_id))
+        with self._transaction() as session:
+            row = self._get_call(session, call_id)
+            call = self._snapshot(row)
+            try:
+                other_user_id = self._other_participant(call, user_id)
+            except ValueError as error:
+                self._fail(session, error)
+            self._record_finished(session, call, by=str(user_id))
             call["status"] = "ended"
             call["updated_at"] = self._now()
-            snapshot = dict(call)
-            del self._calls[call_id]
-            snapshot["other_user_id"] = other_user_id
-            return snapshot
+            session.delete(row)
+            call["other_user_id"] = other_user_id
+            return call
 
     def end(self, *, call_id: str, user_id: str) -> dict[str, Any]:
-        with self._lock:
-            call = self._get_call_or_raise(call_id)
-            other_user_id = self._other_participant(call, user_id)
-            self._record_finished_locked(call, by=str(user_id))
-            snapshot = dict(call)
-            del self._calls[call_id]
-            snapshot["other_user_id"] = other_user_id
-            return snapshot
+        with self._transaction() as session:
+            row = self._get_call(session, call_id)
+            call = self._snapshot(row)
+            try:
+                other_user_id = self._other_participant(call, user_id)
+            except ValueError as error:
+                self._fail(session, error)
+            self._record_finished(session, call, by=str(user_id))
+            session.delete(row)
+            call["other_user_id"] = other_user_id
+            return call
+
+    def _live_call(self, call_id: str) -> dict[str, Any]:
+        """Read a call without taking the lock or changing anything (what passing a signal needs)."""
+        with self._db.database_session() as session:
+            row = session.get(DmCallLive, call_id)
+            if row is None:
+                raise ValueError("Call not found")
+            return self._snapshot(row)
 
     def relay_signal(
         self, *, call_id: str, user_id: str, signal_type: str, payload: dict
@@ -274,12 +405,11 @@ class DmCallManager:
         ):
             raise ValueError("Signal is too large")
 
-        with self._lock:
-            call = self._get_call_or_raise(call_id)
-            # Nothing is negotiated until the callee has picked up; before that there is no one to signal.
-            if call["status"] != "accepted":
-                raise ValueError(f"Call is not active (status={call['status']})")
-            other_user_id = self._other_participant(call, user_id)
+        call = self._live_call(call_id)
+        # Nothing is negotiated until the callee has picked up; before that there is no one to signal.
+        if call["status"] != "accepted":
+            raise ValueError(f"Call is not active (status={call['status']})")
+        other_user_id = self._other_participant(call, user_id)
 
         return {
             "call_id": call_id,
@@ -293,11 +423,10 @@ class DmCallManager:
         self, *, call_id: str, user_id: str, quality_profile: str = "balanced"
     ) -> dict[str, Any]:
         """Join the SFU fallback session for a call whose P2P path failed."""
-        with self._lock:
-            call = self._get_call_or_raise(call_id)
-            if call["status"] != "accepted":
-                raise ValueError(f"Call is not active (status={call['status']})")
-            self._other_participant(call, user_id)  # raises if not a participant
+        call = self._live_call(call_id)
+        if call["status"] != "accepted":
+            raise ValueError(f"Call is not active (status={call['status']})")
+        self._other_participant(call, user_id)  # raises if not a participant
 
         return self.voice_session_manager.create_or_join_dm_fallback_session(
             user_id=user_id,

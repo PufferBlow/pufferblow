@@ -32,6 +32,7 @@ from pufferblow.realtime.websocket_manager import WebSocketsManager
 from pufferblow.services.auth.auth_token_manager import AuthTokenManager
 from pufferblow.services.channels.channels_manager import ChannelsManager
 from pufferblow.services.friends.friends_manager import FriendsManager
+from pufferblow.tests.dms.dm_call_helpers import age_cooldown
 from pufferblow.voice.dm_call_manager import (
     MAX_SIGNAL_BYTES,
     CallBusy,
@@ -83,7 +84,9 @@ def vsm(db):
 @pytest.fixture
 def dm_calls(db, vsm):
     friends_manager = FriendsManager(database_handler=db)
-    return DmCallManager(friends_manager=friends_manager, voice_session_manager=vsm)
+    return DmCallManager(
+        friends_manager=friends_manager, voice_session_manager=vsm, database_handler=db
+    )
 
 
 def _register(
@@ -325,7 +328,17 @@ def test_dm_call_sfu_fallback_requires_participant(dm_calls):
 
 
 def _backdate(dm_calls, call_id, seconds):
-    dm_calls._calls[call_id]["created_at"] -= datetime.timedelta(seconds=seconds)
+    """Make a call older: the state is in the database, so that is where its age is changed."""
+    from pufferblow.database.tables.realtime_bus import DmCallLive
+
+    with dm_calls._db.database_session() as session:
+        row = session.get(DmCallLive, call_id)
+        row.created_at = (
+            row.created_at
+            if row.created_at.tzinfo
+            else row.created_at.replace(tzinfo=datetime.UTC)
+        ) - datetime.timedelta(seconds=seconds)
+        session.commit()
 
 
 def test_a_call_nobody_answers_is_dropped_after_the_ring_timeout(dm_calls):
@@ -413,7 +426,7 @@ def test_the_same_person_cannot_ring_the_same_person_again_at_once(dm_calls):
     with pytest.raises(CallBusy, match="wait a moment"):
         dm_calls.invite(caller_id=alice, callee_id=bob)
 
-    dm_calls._recent[(alice, bob)] -= datetime.timedelta(seconds=10)
+    age_cooldown(dm_calls, alice, bob, datetime.timedelta(seconds=10))
     assert dm_calls.invite(caller_id=alice, callee_id=bob)["status"] == "ringing"
 
 
