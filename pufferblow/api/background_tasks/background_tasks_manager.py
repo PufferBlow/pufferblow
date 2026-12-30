@@ -1,6 +1,7 @@
 import asyncio
 import io
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 
 from loguru import logger
 from PIL import Image
+from sqlalchemy import select
 
 from pufferblow.api.background_tasks.analytics_mixin import BackgroundTaskAnalyticsMixin
 from pufferblow.api.background_tasks.scheduler_mixin import BackgroundTaskSchedulerMixin
@@ -17,7 +19,7 @@ try:
     from pufferblow.api.storage.storage_manager import StorageManager
 except ImportError:
     StorageManager = None
-from pufferblow.api.database.tables.users import Users
+from pufferblow.api.database.tables.file_objects import FileObjects
 from pufferblow.api.models.config_model import Config
 
 
@@ -70,8 +72,19 @@ class BackgroundTasksManager(
         except Exception as exc:
             logger.warning(f"Idempotency purge failed: {exc}")
 
+    #: A file younger than this is never removed: an upload writes the file before its database row.
+    ORPHAN_GRACE_SECONDS = 24 * 3600
+
+    #: Folders whose files are derived from a registered file, not registered themselves.
+    DERIVED_DIRECTORIES = ("lqip",)
+
     async def cleanup_storage_orphaned_files(self):
-        """Clean up orphaned files in storage."""
+        """Delete files on disk that no database row knows about.
+
+        Only a file with no ``file_objects`` row, older than ``ORPHAN_GRACE_SECONDS`` and outside
+        the derived folders (``lqip``) is removed. Registered files are never touched here, however
+        few references they have: removing those is the owner's call (``/api/v1/storage/cleanup-orphaned``).
+        """
         logger.info("Starting storage cleanup task")
 
         try:
@@ -79,7 +92,13 @@ class BackgroundTasksManager(
                 logger.info("Storage manager not available, skipping cleanup task")
                 return
 
-            await self._get_referenced_file_urls()
+            registered = self._get_registered_file_paths()
+            if registered is None:
+                logger.warning(
+                    "Storage cleanup skipped: the file index could not be read"
+                )
+                return
+
             all_categories = [
                 "files",
                 "images",
@@ -93,13 +112,16 @@ class BackgroundTasksManager(
                 "config",
             ]
 
+            cutoff = time.time() - self.ORPHAN_GRACE_SECONDS
             total_deleted = 0
             for category in all_categories:
-                directory_files = self._get_directory_files(category)
-                subdir_deleted = await self.storage_manager.cleanup_orphaned_files(
-                    directory_files, category
-                )
-                total_deleted += subdir_deleted or 0
+                if category in self.DERIVED_DIRECTORIES:
+                    continue
+                for relative_path, modified_at in self._get_directory_files(category):
+                    if relative_path in registered or modified_at > cutoff:
+                        continue
+                    if await self.storage_manager.delete_file(relative_path):
+                        total_deleted += 1
 
             logger.info(
                 f"Storage cleanup completed. Deleted {total_deleted} orphaned files from {len(all_categories)} categories"
@@ -108,39 +130,28 @@ class BackgroundTasksManager(
             logger.error(f"Storage cleanup failed: {str(exc)}")
             raise
 
-    async def _get_referenced_file_urls(self) -> list[str]:
-        """Get all file URLs referenced in the database."""
+    def _get_registered_file_paths(self) -> set[str] | None:
+        """Relative paths of every registered file, or None when the index cannot be read."""
         try:
-            referenced_urls = []
             with self.database_handler.database_session() as session:
-                from sqlalchemy import select
-
-                result = session.execute(select(Users.avatar, Users.banner))
-                for avatar, banner in result:
-                    if avatar:
-                        referenced_urls.append(avatar)
-                    if banner:
-                        referenced_urls.append(banner)
-
-            return referenced_urls
+                rows = session.execute(select(FileObjects.file_path)).all()
+            return {str(row[0]).replace("\\", "/") for row in rows if row[0]}
         except Exception as exc:
-            logger.error(f"Failed to get referenced file URLs: {str(exc)}")
-            return []
+            logger.error(f"Failed to read the file index: {str(exc)}")
+            return None
 
-    def _get_directory_files(self, subdirectory: str) -> list[str]:
-        """Get all file URLs in a storage subdirectory."""
+    def _get_directory_files(self, subdirectory: str) -> list[tuple[str, float]]:
+        """Every file in a storage subdirectory as ``(relative path, modified time)``."""
         try:
             sub_dir = Path(self.config.STORAGE_PATH) / subdirectory
             if not sub_dir.exists():
                 return []
 
-            files = []
-            for file_path in sub_dir.glob("*"):
-                if file_path.is_file():
-                    files.append(
-                        f"{self.config.STORAGE_BASE_URL.rstrip('/')}/{subdirectory}/{file_path.name}"
-                    )
-            return files
+            return [
+                (f"{subdirectory}/{file_path.name}", file_path.stat().st_mtime)
+                for file_path in sub_dir.glob("*")
+                if file_path.is_file()
+            ]
         except Exception as exc:
             logger.error(
                 f"Failed to get directory files for {subdirectory}: {str(exc)}"
@@ -151,7 +162,8 @@ class BackgroundTasksManager(
         """Clean up expired authentication tokens."""
         logger.info("Starting auth token cleanup task")
         try:
-            logger.info("Auth token cleanup completed (not yet implemented)")
+            count = self.database_handler.delete_expired_auth_tokens()
+            logger.info(f"Auth token cleanup completed | removed={count}")
         except Exception as exc:
             logger.error(f"Auth token cleanup failed: {str(exc)}")
             raise
@@ -239,7 +251,7 @@ class BackgroundTasksManager(
                         format="AVIF",
                         quality=85,
                         optimize=True,
-                        subsampling=0,
+                        subsampling="4:4:4",
                     )
 
                     optimized_data = avif_buffer.getvalue()

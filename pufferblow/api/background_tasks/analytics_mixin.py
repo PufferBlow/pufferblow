@@ -50,7 +50,7 @@ class BackgroundTaskAnalyticsMixin:
 
             # Log summary
             logger.info(
-                f"Server statistics updated: {len(stats['channels'])} channels, {stats['users']['total']} total users, {stats['users']['online']} online"
+                f"Server statistics updated: {stats['channels']['total']} channels, {stats['users']['total']} total users, {stats['users']['online']} online"
             )
 
         except Exception as e:
@@ -422,83 +422,66 @@ class BackgroundTaskAnalyticsMixin:
             logger.error(f"Chart data update failed: {str(e)}")
             raise
 
+    @staticmethod
+    def _month_start(now: datetime, months_back: int) -> datetime:
+        """Midnight on the first day of the month that is ``months_back`` months before ``now``'s."""
+        index = now.year * 12 + (now.month - 1) - months_back
+        return now.replace(
+            year=index // 12,
+            month=index % 12 + 1,
+            day=1,
+            hour=0,
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
+
+    def _update_period_chart(self, chart_type: str, count_between) -> None:
+        """Store the last 30 days, 12 weeks and 12 months of a count as daily, weekly and monthly points.
+
+        ``count_between(start, end)`` returns how many of the thing happened in ``[start, end)``.
+        Each point is keyed by its own period, so refreshing it only rewrites that period.
+        """
+        now = datetime.now()
+        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+        def save(period_type, key, start, end, extra=None):
+            count = count_between(start, end)
+            self.database_handler.save_chart_data_entry(
+                ChartData(
+                    chart_type=chart_type,
+                    period_type=period_type,
+                    time_key=key,
+                    time_start=start,
+                    time_end=end,
+                    metrics={"count": count, **(extra or {})},
+                    primary_value=float(count),
+                )
+            )
+
+        for i in range(30):
+            start = today - timedelta(days=i)
+            key = start.strftime("%Y-%m-%d")
+            save("daily", key, start, start + timedelta(days=1), {"date": key})
+
+        this_monday = today - timedelta(days=today.weekday())
+        for i in range(12):
+            start = this_monday - timedelta(weeks=i)
+            save("weekly", start.strftime("%Y-W%W"), start, start + timedelta(days=7))
+
+        for i in range(12):
+            start = self._month_start(now, i)
+            save(
+                "monthly", start.strftime("%Y-%m"), start, self._month_start(now, i - 1)
+            )
+
     def _update_user_registration_chart(self):
         """Update user registration chart data"""
         try:
-            # Daily registrations (last 30 days)
-            for i in range(30):
-                start_date = datetime.now().replace(
-                    hour=0, minute=0, second=0, microsecond=0
-                ) - timedelta(days=i)
-                end_date = start_date + timedelta(days=1)
-
-                count = self.database_handler.get_user_registration_count_by_period(
-                    start_date, end_date
-                )
-
-                chart_entry = ChartData.save_today_metric(
-                    chart_type="user_registrations",
-                    metric_name="count",
-                    value=count,
-                    additional_metrics={"date": start_date.strftime("%Y-%m-%d")},
-                )
-                self.database_handler.save_chart_data_entry(chart_entry)
-
-            # Weekly registrations (last 12 weeks)
-            for i in range(12):
-                start_date = datetime.now().replace(
-                    hour=0, minute=0, second=0, microsecond=0
-                ) - timedelta(days=i * 7)
-                # Get to the beginning of the week (Monday)
-                start_date = start_date - timedelta(days=start_date.weekday())
-                end_date = start_date + timedelta(days=7)
-
-                count = self.database_handler.get_user_registration_count_by_period(
-                    start_date, end_date
-                )
-
-                week_key = f"{start_date.strftime('%Y-W%W')}"
-
-                chart_entry = ChartData(
-                    chart_type="user_registrations",
-                    period_type="weekly",
-                    time_key=week_key,
-                    time_start=start_date,
-                    time_end=end_date,
-                    metrics={"count": count},
-                    primary_value=count,
-                )
-                self.database_handler.save_chart_data_entry(chart_entry)
-
-            # Monthly registrations (last 12 months)
-            for i in range(12):
-                start_date = datetime.now().replace(
-                    day=1, hour=0, minute=0, second=0, microsecond=0
-                ) - timedelta(days=i * 30)
-                if i == 0:
-                    end_date = datetime.now()
-                else:
-                    end_date = datetime.now().replace(
-                        day=1, hour=0, minute=0, second=0, microsecond=0
-                    ) - timedelta(days=(i - 1) * 30)
-
-                count = self.database_handler.get_user_registration_count_by_period(
-                    start_date, end_date
-                )
-
-                month_key = start_date.strftime("%Y-%m")
-
-                chart_entry = ChartData(
-                    chart_type="user_registrations",
-                    period_type="monthly",
-                    time_key=month_key,
-                    time_start=start_date,
-                    time_end=end_date,
-                    metrics={"count": count},
-                    primary_value=count,
-                )
-                self.database_handler.save_chart_data_entry(chart_entry)
-
+            self._update_period_chart(
+                "user_registrations",
+                self.database_handler.get_user_registration_count_by_period,
+            )
         except Exception as e:
             logger.error(f"Failed to update user registration chart: {str(e)}")
             raise
@@ -506,80 +489,9 @@ class BackgroundTaskAnalyticsMixin:
     def _update_message_activity_chart(self):
         """Update message activity chart data"""
         try:
-            # Daily messages (last 30 days)
-            for i in range(30):
-                start_date = datetime.now().replace(
-                    hour=0, minute=0, second=0, microsecond=0
-                ) - timedelta(days=i)
-                end_date = start_date + timedelta(days=1)
-
-                count = self.database_handler.get_message_count_by_period(
-                    start_date, end_date
-                )
-
-                chart_entry = ChartData.save_today_metric(
-                    chart_type="message_activity",
-                    metric_name="count",
-                    value=count,
-                    additional_metrics={"date": start_date.strftime("%Y-%m-%d")},
-                )
-                self.database_handler.save_chart_data_entry(chart_entry)
-
-            # Weekly messages (last 12 weeks)
-            for i in range(12):
-                start_date = datetime.now().replace(
-                    hour=0, minute=0, second=0, microsecond=0
-                ) - timedelta(days=i * 7)
-                # Get to the beginning of the week (Monday)
-                start_date = start_date - timedelta(days=start_date.weekday())
-                end_date = start_date + timedelta(days=7)
-
-                count = self.database_handler.get_message_count_by_period(
-                    start_date, end_date
-                )
-
-                week_key = f"{start_date.strftime('%Y-W%W')}"
-
-                chart_entry = ChartData(
-                    chart_type="message_activity",
-                    period_type="weekly",
-                    time_key=week_key,
-                    time_start=start_date,
-                    time_end=end_date,
-                    metrics={"count": count},
-                    primary_value=count,
-                )
-                self.database_handler.save_chart_data_entry(chart_entry)
-
-            # Monthly messages (last 12 months)
-            for i in range(12):
-                start_date = datetime.now().replace(
-                    day=1, hour=0, minute=0, second=0, microsecond=0
-                ) - timedelta(days=i * 30)
-                if i == 0:
-                    end_date = datetime.now()
-                else:
-                    end_date = datetime.now().replace(
-                        day=1, hour=0, minute=0, second=0, microsecond=0
-                    ) - timedelta(days=(i - 1) * 30)
-
-                count = self.database_handler.get_message_count_by_period(
-                    start_date, end_date
-                )
-
-                month_key = start_date.strftime("%Y-%m")
-
-                chart_entry = ChartData(
-                    chart_type="message_activity",
-                    period_type="monthly",
-                    time_key=month_key,
-                    time_start=start_date,
-                    time_end=end_date,
-                    metrics={"count": count},
-                    primary_value=count,
-                )
-                self.database_handler.save_chart_data_entry(chart_entry)
-
+            self._update_period_chart(
+                "message_activity", self.database_handler.get_message_count_by_period
+            )
         except Exception as e:
             logger.error(f"Failed to update message activity chart: {str(e)}")
             raise
@@ -666,79 +578,10 @@ class BackgroundTaskAnalyticsMixin:
     def _update_channel_creation_chart(self):
         """Update channel creation chart data"""
         try:
-            # Daily channel creations (last 30 days)
-            for i in range(30):
-                start_date = datetime.now().replace(
-                    hour=0, minute=0, second=0, microsecond=0
-                ) - timedelta(days=i)
-                end_date = start_date + timedelta(days=1)
-
-                count = self.database_handler.get_channel_creation_count_by_period(
-                    start_date, end_date
-                )
-
-                chart_entry = ChartData.save_today_metric(
-                    chart_type="channel_creation",
-                    metric_name="count",
-                    value=count,
-                    additional_metrics={"date": start_date.strftime("%Y-%m-%d")},
-                )
-                self.database_handler.save_chart_data_entry(chart_entry)
-
-            # Weekly channel creations (last 12 weeks)
-            for i in range(12):
-                start_date = datetime.now().replace(
-                    hour=0, minute=0, second=0, microsecond=0
-                ) - timedelta(days=i * 7)
-                start_date = start_date - timedelta(days=start_date.weekday())
-                end_date = start_date + timedelta(days=7)
-
-                count = self.database_handler.get_channel_creation_count_by_period(
-                    start_date, end_date
-                )
-
-                week_key = f"{start_date.strftime('%Y-W%W')}"
-
-                chart_entry = ChartData(
-                    chart_type="channel_creation",
-                    period_type="weekly",
-                    time_key=week_key,
-                    time_start=start_date,
-                    time_end=end_date,
-                    metrics={"count": count},
-                    primary_value=count,
-                )
-                self.database_handler.save_chart_data_entry(chart_entry)
-
-            # Monthly channel creations (last 12 months)
-            for i in range(12):
-                start_date = datetime.now().replace(
-                    day=1, hour=0, minute=0, second=0, microsecond=0
-                ) - timedelta(days=i * 30)
-                if i == 0:
-                    end_date = datetime.now()
-                else:
-                    end_date = datetime.now().replace(
-                        day=1, hour=0, minute=0, second=0, microsecond=0
-                    ) - timedelta(days=(i - 1) * 30)
-
-                count = self.database_handler.get_channel_creation_count_by_period(
-                    start_date, end_date
-                )
-
-                month_key = start_date.strftime("%Y-%m")
-
-                chart_entry = ChartData(
-                    chart_type="channel_creation",
-                    period_type="monthly",
-                    time_key=month_key,
-                    time_start=start_date,
-                    time_end=end_date,
-                    metrics={"count": count},
-                    primary_value=count,
-                )
-                self.database_handler.save_chart_data_entry(chart_entry)
-
+            self._update_period_chart(
+                "channel_creation",
+                self.database_handler.get_channel_creation_count_by_period,
+            )
         except Exception as e:
             logger.error(f"Failed to update channel creation chart: {str(e)}")
             raise
@@ -1042,16 +885,21 @@ class BackgroundTaskAnalyticsMixin:
             if not chart_entries:
                 return {"peak_today": 0, "avg_today": 0, "peak_week": 0, "avg_week": 0}
 
-            # Separate hourly (24h) and daily (7d) data
+            # Hourly snapshots older than a day are history, not "today".
+            day_ago = datetime.now() - timedelta(hours=24)
             hourly_data = []
             daily_data = []
 
             for entry in chart_entries:
-                if hasattr(entry, "period_type"):
-                    if entry.period_type == "24h":
-                        hourly_data.append(entry.primary_value or 0)
-                    elif entry.period_type == "7d":
-                        daily_data.append(entry.primary_value or 0)
+                if not hasattr(entry, "period_type"):
+                    continue
+                if entry.period_type in ("hourly", "24h"):
+                    started = entry.time_start
+                    if started is not None and started.replace(tzinfo=None) < day_ago:
+                        continue
+                    hourly_data.append(entry.primary_value or 0)
+                elif entry.period_type == "7d":
+                    daily_data.append(entry.primary_value or 0)
 
             peak_today = max(hourly_data) if hourly_data else 0
             avg_today = sum(hourly_data) / len(hourly_data) if hourly_data else 0

@@ -398,7 +398,7 @@ class DatabaseMetricsFilesMixin:
 
             # Get file upload stats for today
             files_uploaded_today = (
-                session.query(func.count(FileReferences.id))
+                session.query(func.count(FileReferences.reference_id))
                 .filter(
                     FileReferences.created_at >= today,
                     FileReferences.created_at < tomorrow,
@@ -409,7 +409,7 @@ class DatabaseMetricsFilesMixin:
 
             total_file_size_today = (
                 session.query(func.sum(FileObjects.file_size))
-                .join(FileReferences, FileObjects.file_id == FileReferences.file_id)
+                .join(FileReferences, FileObjects.file_hash == FileReferences.file_hash)
                 .filter(
                     FileReferences.created_at >= today,
                     FileReferences.created_at < tomorrow,

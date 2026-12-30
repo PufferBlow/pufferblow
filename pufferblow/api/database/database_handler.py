@@ -978,6 +978,26 @@ class DatabaseHandler(
             session.expunge(row)
             return row
 
+    def delete_expired_auth_tokens(self, now=None, grace=None) -> int:
+        """Delete auth-token rows that expired more than ``grace`` ago (a day by default).
+
+        Lookups already ignore expired rows, so this only stops the table growing. Returns the
+        number of rows removed.
+        """
+        if now is None:
+            now = datetime.datetime.now(datetime.UTC)
+        if grace is None:
+            grace = datetime.timedelta(days=1)
+        with self.database_session() as session:
+            result = session.execute(
+                delete(AuthTokens).where(
+                    AuthTokens.auth_token_expire_time.is_not(None),
+                    AuthTokens.auth_token_expire_time < now - grace,
+                )
+            )
+            session.commit()
+            return result.rowcount or 0
+
     def delete_expired_dm_messages(self, now=None) -> int:
         """Delete DM messages whose ``expires_at`` has passed.
 
