@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -62,7 +63,7 @@ def _prompt_local_config() -> dict:
             raise ValueError
     except ValueError:
         _ui_error("Allocated storage must be a positive number.")
-        raise SystemExit(1)
+        raise SystemExit(1) from None
 
     return {
         "provider": "local",
@@ -109,8 +110,9 @@ def _save_storage_config(storage_config: dict) -> None:
     config.STORAGE_PROVIDER = storage_config["provider"]
     config.STORAGE_PATH = storage_config.get("storage_path", config.STORAGE_PATH)
     config.STORAGE_BASE_URL = storage_config.get("base_url", config.STORAGE_BASE_URL)
-    config.STORAGE_ALLOCATED_GB = int(
-        storage_config.get("allocated_space_gb", config.STORAGE_ALLOCATED_GB)
+    # The setting is stored as a whole number of GB; round a fractional answer up so "0.5" never becomes 0.
+    config.STORAGE_ALLOCATED_GB = math.ceil(
+        float(storage_config.get("allocated_space_gb", config.STORAGE_ALLOCATED_GB))
     )
 
     if storage_config["provider"] == "s3":
@@ -251,10 +253,10 @@ def migrate_storage_command(
     config = _load_runtime_config_or_exit()
 
     try:
-        from scripts.migrate_storage import StorageMigrator
+        from pufferblow.api.storage.migrator import StorageMigrator
     except ImportError as exc:
-        _ui_error(f"Storage migrator script is unavailable: {exc}")
-        raise SystemExit(1)
+        _ui_error(f"Storage migrator is unavailable: {exc}")
+        raise SystemExit(1) from exc
 
     source_config = _config_to_storage_dict(config)
     source_config["provider"] = source_provider

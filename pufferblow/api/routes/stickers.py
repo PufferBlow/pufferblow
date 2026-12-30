@@ -16,7 +16,7 @@ Routes:
 Permission model: anyone signed in can LIST active stickers (the
 chat picker needs the library to render). All write paths and the
 "include inactive" listing are gated by ``manage_stickers``, which
-ships granted to ``owner`` and ``admin`` roles by default.
+ships granted to the ``owner`` role by default.
 
 Why not split the management routes onto ``/api/v1/admin/stickers``?
 The four management verbs all target the same resource ID space as

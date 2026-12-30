@@ -20,6 +20,7 @@ other or on run order.
 | `storage/` | Uploads and storage path handling |
 | `security/` | SQL-injection detection, log redaction, CORS, private-network access |
 | `instance/` | Health, analytics, server look, bots, seed data |
+| `stickers/` | The sticker and custom-emoji catalog: permissions, rename, deactivate, delete |
 | `friends/` | Friend requests, friendships and request blocks |
 | `admin/` | Blocked IPs and background-task controls |
 | `pings/` | Pings between people on this instance |
