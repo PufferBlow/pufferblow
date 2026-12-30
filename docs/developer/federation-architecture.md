@@ -204,11 +204,17 @@ Each step is useful on its own and ends with something that can be shown.
 | 5 | Invites (FEP-bebd), permissions (FEP-5219), public channels, `mastodon` dialect | a Mastodon user reads and replies in a public channel |
 | 6 | `harmony` dialect; propose a FEP for chat channels | a Harmony user joins and chats |
 
-## Decisions needed
+## Decisions
 
-1. **Federated channels at all?** This design proposes yes, but only toward other software and only for channels the
-   owner marks. The earlier position was that channels are never replicated. Without it, steps 1 and 3 still make sense
-   and 4 to 6 drop out.
-2. **One community per server?** Proposed: yes, matching how the product works today.
-3. **Which software first?** Proposed: the flat-chat `Group` family, then Mastodon, then Harmony.
-4. **Public channels?** Proposed: allowed, never the default.
+Made:
+
+- **One community per server.**
+- **Group-chat software comes first** (Mitra, the Matrix bridge and others with flat `Group` chat).
+
+Open:
+
+1. **May copies of a channel's messages go to other servers?** The channel stays on its own server either way. Without
+   copies, people on other software cannot take part in channels at all, including the group-chat software above, and
+   steps 3 to 6 reduce to nothing useful. Proposed: yes, only for channels the owner marks.
+2. **Public channels,** readable by anyone on the fediverse? Only Mastodon-like software needs this, so it can wait
+   until step 5. Proposed: allowed then, never the default.
