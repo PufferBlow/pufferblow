@@ -1,7 +1,7 @@
 # Federation architecture
 
-The design the federation work follows. **Today** describes the code as it is. Everything else is a **proposal** until
-the decisions at the end are made. Operating a federated instance is covered in
+The design the federation work follows. **Today** describes the code as it is. Everything else is the
+plan; what has been decided is listed at the end. Operating a federated instance is covered in
 [the operator guide](../operator/federation.md). Tracking: #384, #388.
 
 ## In one page
@@ -208,13 +208,13 @@ Each step is useful on its own and ends with something that can be shown.
 
 Made:
 
+- **People who join from another server can use the channels.** Pufferblow users do so directly, as today. For people on
+  other software, copies of a channel's messages go to their server, only for channels the owner turns this on for. The
+  channel itself stays on its own server.
 - **One community per server.**
 - **Group-chat software comes first** (Mitra, the Matrix bridge and others with flat `Group` chat).
 
 Open:
 
-1. **May copies of a channel's messages go to other servers?** The channel stays on its own server either way. Without
-   copies, people on other software cannot take part in channels at all, including the group-chat software above, and
-   steps 3 to 6 reduce to nothing useful. Proposed: yes, only for channels the owner marks.
-2. **Public channels,** readable by anyone on the fediverse? Only Mastodon-like software needs this, so it can wait
-   until step 5. Proposed: allowed then, never the default.
+- **Public channels,** readable by anyone on the fediverse without joining. Only Mastodon-like software needs this, so
+  it can wait until step 5. Proposed: allowed then, never the default.
