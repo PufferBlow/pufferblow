@@ -77,7 +77,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 
 ### Operations
 
-- CLI: `setup`, `serve`, `migrate`, `doctor`, `backup`, `storage`, `seed`.
+- CLI: `setup`, `serve`, `migrate`, `doctor`, `backup`, `storage`.
 - Docker Compose stack: API, media-sfu, coturn, Postgres and memcached, with health-checked start order.
 - Migrations run automatically at boot (Alembic revisions on top of the older hand-written ones).
 - `/healthz` and `/readyz`, instance health incidents, and background tasks for cleanup, stats and backups.

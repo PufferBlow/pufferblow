@@ -223,10 +223,6 @@ class APIInitializer:
             config=self.config,
         )
 
-        is_cli = len(sys.argv) > 1 and sys.argv[1] in ["version", "setup", "serve"]
-        if not is_cli or (is_cli and len(sys.argv) > 1 and sys.argv[1] == "serve"):
-            self._register_background_tasks()
-
         self.security_checks_handler = SecurityChecksHandler(
             database_handler=self.database_handler,
             user_manager=self.user_manager,
@@ -363,8 +359,8 @@ class APIInitializer:
             principal_limiter=principal_limiter,
         )
 
-    def _register_background_tasks(self) -> None:
-        """Register periodic background tasks for scheduler startup."""
+    def register_background_tasks(self) -> None:
+        """Register the periodic tasks. Only a process that serves requests does this: a command must not."""
         self.background_tasks_manager.register_task(
             task_id="storage_cleanup",
             task_func=self.background_tasks_manager.cleanup_storage_orphaned_files,

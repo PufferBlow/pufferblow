@@ -30,7 +30,7 @@ Compose stack.
 | `pufferblow serve --dev`               | Uvicorn auto-reload. Local development only.                              |
 | `pufferblow migrate`                   | Apply pending schema changes (idempotent). Safe to run on a live instance.|
 | `pufferblow migrate --check`           | Report schema drift without applying it. Exits 1 if anything is missing.  |
-| `pufferblow doctor`                    | Read-only health check across DB, schema, storage, secrets, media-sfu.    |
+| `pufferblow doctor`                    | Read-only health check: running server, DB, schema, cache, storage, secrets, media-sfu. |
 | `pufferblow backup now`                | Run `pg_dump` against the configured database immediately.                |
 | `pufferblow backup mirror`             | Mirror the database to `BACKUP_MIRROR_DSN` immediately.                   |
 | `pufferblow storage setup`             | Interactive wizard for the storage backend (local FS vs S3).              |
@@ -86,15 +86,19 @@ common post-upgrade failure modes in one pass:
 docker compose exec pufferblow-server pufferblow doctor
 ```
 
-Five rows, in checklist order:
+Seven rows, in checklist order. Each runs even when an earlier one fails:
 
 | Check     | What it verifies                                                                   |
 | --------- | ---------------------------------------------------------------------------------- |
+| Server    | Asks the server running here for `/healthz`. WARN `offline` if none is listening.  |
 | Database  | Bootstrap URI is reachable and the DB exists.                                      |
 | Schema    | Declarative metadata matches the live DB. (Same logic as `migrate --check`.)       |
-| Storage   | Upload → download → delete a 64-byte test file against the configured backend.    |
+| Memcache  | memcached answers. WARN if not: the server runs without it, more slowly.           |
+| Storage   | Upload → download → delete a small test file against the configured backend.       |
 | Secrets   | `JWT_SECRET` / `RTC_*_SECRET` are no longer the `change-this-*` placeholders.      |
 | Media SFU | `RTC_BOOTSTRAP_SECRET` and `RTC_BOOTSTRAP_CONFIG_URL` are populated. WARN-level.   |
+
+It does not load the server, so it starts no background tasks and creates nothing in the database.
 
 WARN rows leave the exit code at 0 (an instance that doesn't run voice
 is still "healthy"); FAIL rows force exit 1. The storage row is the

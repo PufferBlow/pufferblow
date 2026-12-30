@@ -36,7 +36,7 @@ def _ui_error(message: str) -> None:
     logger.error(message)
 
 
-def _detect_schema_drift() -> tuple[list[str], list[tuple[str, str]]]:
+def _detect_schema_drift(engine=None) -> tuple[list[str], list[tuple[str, str]]]:
     """Return (missing_tables, missing_columns) by comparing models to DB.
 
     `missing_columns` is a list of (table_name, column_name) tuples for
@@ -47,10 +47,15 @@ def _detect_schema_drift() -> tuple[list[str], list[tuple[str, str]]]:
     """
     from sqlalchemy import inspect
 
-    from pufferblow.core.bootstrap import api_initializer
+    # Importing the handler is what declares every table on ``Base``.
+    import pufferblow.database.database_handler  # noqa: F401
     from pufferblow.database.tables.declarative_base import Base
 
-    inspector = inspect(api_initializer.database_handler.database_engine)
+    if engine is None:
+        from pufferblow.core.bootstrap import api_initializer
+
+        engine = api_initializer.database_handler.database_engine
+    inspector = inspect(engine)
     live_tables = set(inspector.get_table_names())
 
     missing_tables: list[str] = []
@@ -71,6 +76,17 @@ def _detect_schema_drift() -> tuple[list[str], list[tuple[str, str]]]:
                 missing_columns.append((table.name, column.name))
 
     return missing_tables, missing_columns
+
+
+def _detect_schema_drift_before_loading(database_uri: str):
+    """Compare the models with the database as it stands, without creating anything."""
+    from sqlalchemy import create_engine
+
+    engine = create_engine(database_uri)
+    try:
+        return _detect_schema_drift(engine)
+    finally:
+        engine.dispose()
 
 
 def migrate_command(
@@ -108,12 +124,10 @@ def migrate_command(
         raise SystemExit(1)
 
     ensure_database_exists(database_uri)
-    # `setup_tables=False` because we don't want load_runtime to
-    # implicitly apply schema during the drift check. The migrate
-    # command should make the apply step explicit.
-    load_runtime(database_uri=database_uri, setup_tables=False)
-
-    missing_tables, missing_columns = _detect_schema_drift()
+    # Loading the runtime creates what is missing, so look first, and do not load it at all for a check.
+    missing_tables, missing_columns = _detect_schema_drift_before_loading(database_uri)
+    if not check:
+        load_runtime(database_uri=database_uri, setup_tables=False)
 
     if check:
         if not missing_tables and not missing_columns:
