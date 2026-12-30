@@ -336,6 +336,9 @@ def test_ordered_collection_page_omits_next_on_last_page():
 class _FakeFollowDatabaseHandler:
     """Just enough surface for the Undo/Reject/Delete/Update/Like handlers."""
 
+    def get_dm_actor(self, user_id):
+        return self.get_activitypub_actor_by_user_id(user_id)
+
     def __init__(self):
         self.deleted: list[tuple[str, str]] = []
         self.delete_returns = True

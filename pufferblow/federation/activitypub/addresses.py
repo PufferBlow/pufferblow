@@ -15,15 +15,6 @@ class AddressMixin:
         except Exception:
             return False
 
-    def _is_own_host(self, host: str) -> bool:
-        """Whether ``host`` is any address this instance knows itself by."""
-        if self._is_local_host(host):
-            return True
-        try:
-            return host == host_of(self.canonical_base_url())
-        except Exception:
-            return False
-
     def _is_local_origin(self, origin_server: str | None) -> bool:
         """True iff `origin_server` is empty / None / equals this host.
 
@@ -38,17 +29,14 @@ class AddressMixin:
         normalized = origin_server.strip().lower().rstrip("/")
         if not normalized:
             return True
-        try:
-            base = self._base_url().rstrip("/")
-        except Exception:
-            return False
-        # `base` is `http(s)://host[:port]` — strip the scheme so the
-        # comparison ignores the wire scheme the operator picked.
-        for scheme in ("https://", "http://"):
-            if base.startswith(scheme):
-                base = base[len(scheme) :]
-                break
-        return normalized == base.lower()
+        # The scheme is left out: a handle has none.
+        for base in (self.canonical_base_url, self.build_base_url):
+            try:
+                if normalized == host_of(base()):
+                    return True
+            except Exception:  # half-configured (a bare test instance)
+                continue
+        return False
 
     def canonical_base_url(self) -> str:
         """The address this instance's ActivityPub identities and object ids are built on.

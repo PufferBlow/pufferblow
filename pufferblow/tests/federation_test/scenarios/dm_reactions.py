@@ -1,11 +1,8 @@
 """DM reactions — add/remove, federated both directions via Like/Undo(Like).
 
-bob reacting to alice's message is the straightforward case (the message
-is addressable via alice's deterministic object id). There's no inbound
-case covered for alice reacting to something BOB sent her, by design —
-see `ActivityPubManager._federate_dm_reaction`'s docstring: reacting to a
-message the PEER authored can't federate back through this mechanism yet
-(same remote-object-id limitation `_handle_like` documents).
+bob reacting to alice's message is the case covered: his server names the message by alice's object id. The reverse
+(alice reacting to something bob sent her, seen by bob) does not work yet: `_handle_like` only resolves messages the
+receiving server's own user wrote to the reactor.
 """
 
 from __future__ import annotations

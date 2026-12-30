@@ -119,7 +119,7 @@ class RemoteActorMixin:
         # Our own people are never fetched: the answer would be stored over their record as a remote actor.
         if existing is not None and existing.is_local:
             return existing
-        if self._is_own_host(host_of(actor_uri)):
+        if self._is_local_host(host_of(actor_uri)):
             raise ValueError("That actor belongs to this instance")
 
         now = datetime.datetime.now(datetime.UTC)
@@ -260,45 +260,48 @@ class RemoteActorMixin:
         """
         normalized_peer = peer.strip()
 
-        # Local user_id
+        # A person known here, by user id or username. One from another server is reached there.
+        user = None
         try:
             uuid.UUID(normalized_peer)
             user = self.database_handler.get_user(user_id=normalized_peer)
-            if user is not None:
+        except ValueError:
+            pass
+        if user is None:
+            user = self.database_handler.get_user(username=normalized_peer)
+        if user is not None:
+            actor = self.database_handler.get_dm_actor(str(user.user_id))
+            if actor is None or actor.is_local:
                 actor = self.ensure_local_actor(
                     user_id=str(user.user_id), base_url=base_url
                 )
-                return ActivityPubPeer(
-                    actor_uri=actor.actor_uri,
-                    preferred_username=actor.preferred_username,
-                    is_local=True,
-                    user_id=str(user.user_id),
-                    inbox_uri=actor.inbox_uri,
-                    outbox_uri=actor.outbox_uri,
-                    shared_inbox_uri=actor.shared_inbox_uri,
-                )
-        except Exception:
-            pass
-
-        # Local username
-        local_actor = self.ensure_local_actor_by_username(
-            username=normalized_peer, base_url=base_url
-        )
-        if local_actor is not None:
             return ActivityPubPeer(
-                actor_uri=local_actor.actor_uri,
-                preferred_username=local_actor.preferred_username,
-                is_local=True,
-                user_id=str(local_actor.user_id),
-                inbox_uri=local_actor.inbox_uri,
-                outbox_uri=local_actor.outbox_uri,
-                shared_inbox_uri=local_actor.shared_inbox_uri,
+                actor_uri=actor.actor_uri,
+                preferred_username=actor.preferred_username,
+                is_local=actor.is_local,
+                user_id=str(user.user_id),
+                inbox_uri=actor.inbox_uri,
+                outbox_uri=actor.outbox_uri,
+                shared_inbox_uri=actor.shared_inbox_uri,
             )
 
+        is_uri = normalized_peer.startswith(("http://", "https://"))
+
+        # One of ours, by handle or actor address: never looked up over the network
+        if is_uri and self._is_local_host(host_of(normalized_peer)):
+            row = self.database_handler.get_activitypub_actor_by_uri(normalized_peer)
+            if row is None or not row.user_id:
+                raise ValueError("No such user on this server")
+            return await self._resolve_peer(str(row.user_id), base_url)
+        if not is_uri and "@" in normalized_peer:
+            username, domain = self._parse_handle(normalized_peer)
+            if self._is_local_host(domain):
+                if self.database_handler.get_user(username=username) is None:
+                    raise ValueError("No such user on this server")
+                return await self._resolve_peer(username, base_url)
+
         # Actor URI
-        if normalized_peer.startswith("http://") or normalized_peer.startswith(
-            "https://"
-        ):
+        if is_uri:
             remote_actor = await self.fetch_remote_actor(actor_uri=normalized_peer)
             return ActivityPubPeer(
                 actor_uri=remote_actor.actor_uri,

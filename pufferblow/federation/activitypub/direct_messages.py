@@ -239,9 +239,7 @@ class DirectMessageMixin:
         if peer_user_id is None:
             return None
 
-        peer_actor_row = self.database_handler.get_activitypub_actor_by_user_id(
-            user_id=peer_user_id
-        )
+        peer_actor_row = self.database_handler.get_dm_actor(peer_user_id)
         if peer_actor_row is not None:
             return ActivityPubPeer(
                 actor_uri=peer_actor_row.actor_uri,
@@ -482,6 +480,17 @@ class DirectMessageMixin:
             if parent is None:
                 parent = self._local_message_from_object_uri(reply_to_uri, base_url)
 
+        # A forward is only marked when its source was between the sender and one of ours, so that nobody can
+        # point at a message they never had.
+        source = self._local_message_from_object_uri(
+            str(obj.get("pufferblow:forwardedFrom") or "").strip(), base_url
+        )
+        forwarded_from_message_id = (
+            source.message_id
+            if source is not None and self._sent_to(source, remote_actor_uri)
+            else None
+        )
+
         delivered = 0
         for target in local_targets:
             # Always derived from the two people, never taken from the sender: otherwise a peer could
@@ -507,6 +516,7 @@ class DirectMessageMixin:
                 attachments=attachments,
                 sent_at=str(obj.get("published") or ""),
                 reply_to_message_id=reply_to_message_id,
+                forwarded_from_message_id=forwarded_from_message_id,
                 remote_object_uri=remote_object_uri,
             )
             await self.websockets_manager.broadcast_to_user(
@@ -527,6 +537,7 @@ class DirectMessageMixin:
                         if reply_to_message_id
                         else None
                     ),
+                    "forwarded_from_message_id": forwarded_from_message_id,
                     **self._sender_fields(sender_user_id),
                     "federated": True,
                     "remote_actor_uri": remote_actor.actor_uri,

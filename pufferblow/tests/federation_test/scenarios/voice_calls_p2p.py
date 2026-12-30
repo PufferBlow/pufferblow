@@ -18,6 +18,8 @@ this harness (see `common.py`'s own "pure HTTP-client helpers" framing).
 
 from __future__ import annotations
 
+import time
+
 import httpx
 from common import Reporter
 from topology import ALICE, CAROL
@@ -26,7 +28,7 @@ from topology import ALICE, CAROL
 def _invite(reporter: Reporter, caller, callee, *, label: str) -> dict:
     resp = httpx.post(
         f"{caller.base_url}/api/v1/dm-calls/{callee.user_id}/invite",
-        json={"auth_token": caller.auth_token},
+        json={"auth_token": caller.auth_token, "callee_id": callee.user_id},
         timeout=10.0,
     )
     reporter.check(label, resp.status_code == 200, resp.text)
@@ -169,6 +171,7 @@ def _reject_flow(reporter: Reporter) -> None:
 def _sfu_fallback_flow(reporter: Reporter) -> None:
     reporter.section("DM calls — P2P-failed fallback to the SFU")
 
+    time.sleep(5)  # one person may only ring another every five seconds
     call = _invite(
         reporter, ALICE, CAROL, label="alice invites carol (for SFU fallback)"
     )

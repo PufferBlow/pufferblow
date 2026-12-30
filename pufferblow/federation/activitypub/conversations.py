@@ -120,9 +120,7 @@ class ConversationMixin:
             return True
 
         my_actor = self.ensure_local_actor(user_id=user_id, base_url=base_url)
-        sender_actor_row = self.database_handler.get_activitypub_actor_by_user_id(
-            user_id=str(row.sender_id)
-        )
+        sender_actor_row = self.database_handler.get_dm_actor(str(row.sender_id))
         sender_actor_uri = (
             sender_actor_row.actor_uri
             if sender_actor_row is not None
@@ -265,9 +263,7 @@ class ConversationMixin:
             # Resolve the peer's actor_uri. Local users have a
             # deterministic uri pattern; shadow users (federated)
             # have a row in activitypub_actors with the remote uri.
-            peer_actor_row = self.database_handler.get_activitypub_actor_by_user_id(
-                user_id=peer_user_id
-            )
+            peer_actor_row = self.database_handler.get_dm_actor(peer_user_id)
             if peer_actor_row is not None:
                 peer_actor_uri = peer_actor_row.actor_uri
             else:

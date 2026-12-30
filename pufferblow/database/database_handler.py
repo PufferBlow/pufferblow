@@ -2769,6 +2769,19 @@ class DatabaseHandler(
             result = session.execute(stmt).fetchone()
             return result[0] if result else None
 
+    def get_dm_actor(self, user_id: str) -> ActivityPubActor | None:
+        """The actor a person goes by in direct messages: another server's for someone from there, else our own.
+
+        ``get_activitypub_actor_by_user_id`` only answers for our own actors, which are the ones that can sign.
+        """
+        stmt = (
+            select(ActivityPubActor)
+            .where(ActivityPubActor.user_id == uuid.UUID(str(user_id)))
+            .order_by(ActivityPubActor.is_local)  # a remote one first
+        )
+        with self.database_session() as session:
+            return session.execute(stmt).scalars().first()
+
     def get_activitypub_actor_by_local_username(
         self, username: str
     ) -> ActivityPubActor | None:

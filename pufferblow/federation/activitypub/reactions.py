@@ -16,18 +16,10 @@ class ReactionMixin:
     ) -> None:
         """Best-effort: tell the DM peer about a reaction add/remove.
 
-        No-ops when the peer is local (nothing to federate) or the message
-        isn't addressable via our own deterministic object id scheme — a
-        reaction on a message the PEER authored can't be federated back to
-        them this way (same `_local_message_from_object_uri` restriction
-        `_handle_like` documents: we can only tell a remote about a
-        reaction to something WE sent them).
+        No-op when the peer is local. The object is the message's id as its author knows it, so a peer can place a
+        reaction to their own message. A Pufferblow peer cannot yet place one to a message of ours (``_handle_like``).
         """
         object_uri = self._object_uri_for_message(row, base_url)
-        if not object_uri.startswith(f"{base_url}/ap/objects/"):
-            return  # the message was THEIRS; nothing to federate here
-
-        local_actor = self.ensure_local_actor(user_id=local_user_id, base_url=base_url)
         peer = await self._resolve_dm_peer_actor(
             conversation_id=row.conversation_id,
             viewer_user_id=local_user_id,
@@ -36,6 +28,7 @@ class ReactionMixin:
         if peer is None or peer.is_local:
             return
 
+        local_actor = self.ensure_local_actor(user_id=local_user_id, base_url=base_url)
         like_object = {"id": object_uri, "type": "Note"}
         if added:
             activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"

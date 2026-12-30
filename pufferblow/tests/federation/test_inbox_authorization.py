@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
@@ -212,3 +213,83 @@ def test_nobody_outside_speaks_for_a_local_person(world):
 def test_only_a_local_actor_can_be_followed(world):
     with pytest.raises(ValueError, match="not found on this instance"):
         world.deliver(world.mallory, "Follow", world.carol)
+
+
+def test_the_recipient_can_act_on_a_message_from_another_server(world):
+    """The sender has no actor here but their remote one, and every "who is the other side" question must use it."""
+    world.deliver(world.mallory, "Create", world.note(world.mallory, 1, "hello"))
+    conversation = world.conversation(world.mallory, world.alice.actor_uri)
+    database, manager = world.db, world.manager
+    alice = str(world.alice.user_id)
+    sender = str(database.get_activitypub_actor_by_uri(world.mallory).user_id)
+    (received,) = api_initializer.messages_manager.load_direct_messages(
+        conversation_id=conversation, messages_per_page=50, page=1
+    )
+    message_id = received["message_id"]
+    row = database.get_message_by_id(message_id=message_id)
+
+    assert manager.user_can_access_dm_message(alice, row, BASE)
+    listed = manager.list_dm_conversations(alice, BASE)
+    assert [entry["peer_user_id"] for entry in listed] == [sender]
+
+    peer = asyncio.run(
+        manager._resolve_dm_peer_actor(
+            conversation_id=conversation, viewer_user_id=alice, base_url=BASE
+        )
+    )
+    by_id = asyncio.run(manager._resolve_peer(sender, BASE))
+    for found in (peer, by_id):
+        assert (found.is_local, found.actor_uri) == (False, world.mallory)
+    assert database.get_activitypub_actor_by_user_id(sender) is None
+
+
+def test_reacting_to_a_message_from_another_server_tells_that_server(world):
+    note = world.note(world.mallory, 1, "hello")
+    world.deliver(world.mallory, "Create", note)
+    conversation = world.conversation(world.mallory, world.alice.actor_uri)
+    (received,) = api_initializer.messages_manager.load_direct_messages(
+        conversation_id=conversation, messages_per_page=50, page=1
+    )
+
+    asyncio.run(
+        world.manager.add_dm_reaction(
+            str(world.alice.user_id), received["message_id"], "+1", BASE
+        )
+    )
+
+    (sent,) = world.db.get_activitypub_outbox_activities(
+        actor_uri=world.alice.actor_uri, limit=5, offset=0
+    )
+    like = json.loads(world.db.open_payload(sent.payload_json))
+    assert (like["type"], like["object"]["id"]) == ("Like", note["id"])
+
+
+def test_only_the_senders_own_conversations_can_be_named_as_a_forward_source(world):
+    def send(peer: str, text: str) -> str:
+        sent = asyncio.run(
+            world.manager.send_direct_message(
+                local_user_id=str(world.alice.user_id),
+                peer=peer,
+                message=text,
+                base_url=BASE,
+            )
+        )
+        return sent["message_id"]
+
+    with_mallory = send(world.mallory, "for mallory")
+    with_carol = send(world.carol, "for carol")
+
+    for number, source in enumerate((with_mallory, with_carol), start=1):
+        note = world.note(world.mallory, number, f"forward {number}")
+        note["pufferblow:forwardedFrom"] = f"{BASE}/ap/objects/{source}"
+        world.deliver(world.mallory, "Create", note)
+
+    conversation = world.conversation(world.mallory, world.alice.actor_uri)
+    marks = {
+        row["message"]: row["forwarded_from_message_id"]
+        for row in api_initializer.messages_manager.load_direct_messages(
+            conversation_id=conversation, messages_per_page=50, page=1
+        )
+    }
+    assert marks["forward 1"] == with_mallory
+    assert marks["forward 2"] is None

@@ -49,7 +49,7 @@ class InboxMixin:
         # Nobody outside speaks for our own people, and nobody takes another server's activity ids
         # (which would make the real activity look like a replay).
         actor_host = host_of(actor_uri)
-        if actor_host and self._is_own_host(actor_host):
+        if actor_host and self._is_local_host(actor_host):
             raise ValueError("Incoming activity claims to be from this instance")
 
         provided_activity_id = str(activity.get("id") or "").strip()

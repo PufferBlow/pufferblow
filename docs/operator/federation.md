@@ -185,9 +185,8 @@ Two things this harness deliberately does NOT assert, because they're
 known, documented gaps rather than bugs (see the relevant docstrings in
 `pufferblow/federation/activitypub/`):
 
-  * An inbound Update/Delete/Like can only ever target a message that WE
-    (this instance) originally sent — never something the peer authored.
-    `scenarios/dm_reactions.py` only exercises the direction that resolves.
+  * A reaction is only placed when the person who reacted received the message. Reacting to what someone sent you
+    reaches them; a reaction to your own message does not reach the other server.
   * `voice_channel.py`/`voice_calls_p2p.py` only exercise the control-plane
     REST surface — no real WebRTC/SFU connection or WebSocket client is
     opened, so signal relay is checked by the control plane accepting the
