@@ -220,14 +220,6 @@ The REST API is available at `/api/v1/`. Interactive documentation (Swagger UI) 
 
 ---
 
-## Role & Privilege System
-
-Every instance ships with three built-in roles: `owner`, `moderator`, and `user`. Custom roles can be created from a catalogue of 31 granular privileges:
-
-`create_users` · `delete_users` · `edit_users` · `view_users` · `reset_user_tokens` · `ban_users` · `mute_users` · `kick_users` · `create_channels` · `delete_channels` · `edit_channels` · `manage_channel_users` · `view_private_channels` · `send_messages` · `edit_messages` · `delete_messages` · `view_messages` · `moderate_content` · `upload_files` · `view_files` · `delete_files` · `manage_storage` · `manage_server_settings` · `manage_server_privileges` · `view_server_stats` · `view_audit_logs` · `manage_blocked_ips` · `manage_background_tasks` · `manage_stickers` · `manage_invites` · `manage_join_requests`
-
----
-
 ## Federation
 
 Pufferblow implements a subset of ActivityPub so instances can talk to each other:
