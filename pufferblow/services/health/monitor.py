@@ -24,6 +24,7 @@ from typing import Any
 BUCKET_SECONDS = 300
 BUCKETS = 288  # 24 hours
 SAMPLES_PER_BUCKET = 200
+SHARED_SAMPLES = 50
 SAMPLE_INTERVAL_SECONDS = 60
 UPTIME_DAYS = 90
 
@@ -74,6 +75,13 @@ class LatencyRecorder:
             )
         return points
 
+    def export(self) -> list[list]:
+        """The buckets as ``[number, requests seen, samples]``, thinned so another worker can read them quickly."""
+        return [
+            [number, seen, [round(value, 1) for value in samples[:SHARED_SAMPLES]]]
+            for number, (samples, seen) in list(self._buckets.items())
+        ]
+
     def summary(self, window_seconds: int = 3600) -> dict:
         """p50, p95 and the number of requests over the last ``window_seconds``."""
         floor = int((self._clock() - window_seconds) // BUCKET_SECONDS)
@@ -92,6 +100,58 @@ class LatencyRecorder:
         }
 
 
+def _weighted_percentile(samples: list[tuple[float, float]], q: float) -> float:
+    """Nearest-rank percentile where each sample stands for ``weight`` requests."""
+    if not samples:
+        return 0.0
+    ordered = sorted(samples)
+    target = q * sum(weight for _, weight in ordered)
+    reached = 0.0
+    for value, weight in ordered:
+        reached += weight
+        if reached >= target - 1e-9:
+            return float(value)
+    return float(ordered[-1][0])
+
+
+def combine_latency(
+    exports: list[list[list]], now: float, window_seconds: int = 3600
+) -> dict:
+    """The summary and the day's series over what several workers exported.
+
+    A busy worker keeps as many samples as a quiet one, so each sample counts for the requests it stands for.
+    """
+    buckets: dict[int, list] = {}
+    for export in exports:
+        for number, seen, samples in export:
+            if not samples:
+                continue
+            bucket = buckets.setdefault(int(number), [[], 0])
+            weight = seen / len(samples)
+            bucket[0].extend((float(value), weight) for value in samples)
+            bucket[1] += seen
+    floor = int((now - window_seconds) // BUCKET_SECONDS)
+    oldest = int(now // BUCKET_SECONDS) - BUCKETS
+    recent = [bucket for number, bucket in buckets.items() if number >= floor]
+    lately = [sample for bucket in recent for sample in bucket[0]]
+    return {
+        "p50": _weighted_percentile(lately, 0.5),
+        "p95": _weighted_percentile(lately, 0.95),
+        "samples": sum(bucket[1] for bucket in recent),
+        "window_seconds": window_seconds,
+        "series": [
+            {
+                "t": number * BUCKET_SECONDS,
+                "count": buckets[number][1],
+                "p50": _weighted_percentile(buckets[number][0], 0.5),
+                "p95": _weighted_percentile(buckets[number][0], 0.95),
+            }
+            for number in sorted(buckets)
+            if number > oldest
+        ],
+    }
+
+
 def _reasons(health: dict) -> list[str]:
     """What is wrong in a health payload, as short names."""
     reasons = []
@@ -99,6 +159,8 @@ def _reasons(health: dict) -> list[str]:
         reasons.append("api")
     if not (health.get("database") or {}).get("connected", True):
         reasons.append("database")
+    if (health.get("storage") or {}).get("error"):
+        reasons.append("storage")
     sfu = health.get("media_sfu") or {}
     if sfu.get("enabled") and sfu.get("status") != "ok":
         reasons.append("voice")
@@ -169,12 +231,18 @@ async def health_sampling(
     take_health: Callable[[], dict],
     get_database: Callable[[], Any],
     interval: float = SAMPLE_INTERVAL_SECONDS,
+    share: Callable[[], None] | None = None,
 ):
-    """Run the once-a-minute check for as long as the application is up."""
+    """Run the once-a-minute check for as long as the application is up.
+
+    ``share`` leaves what this worker has seen where the other workers can read it.
+    """
 
     async def loop() -> None:
         while True:
             try:
+                if share is not None:
+                    await asyncio.to_thread(share)
                 database = get_database()
                 if database is not None:
                     health = await asyncio.to_thread(take_health)

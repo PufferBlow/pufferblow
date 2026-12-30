@@ -110,6 +110,22 @@ class StorageBackend(ABC):
         pass
 
     @abstractmethod
+    def space(self) -> dict[str, Any]:
+        """
+        Where files are kept and how much room there is, cheaply enough to ask for on every visit
+
+        Returns:
+            ``provider``, ``location``, and in bytes ``used_bytes``, ``limit_bytes``, ``disk_free_bytes`` and
+            ``disk_total_bytes``; None for whatever this backend does not know
+        """
+        pass
+
+    @abstractmethod
+    def check_ready(self) -> str | None:
+        """What stops files being saved right now, or None when nothing does"""
+        pass
+
+    @abstractmethod
     async def check_space_available(self, size_bytes: int) -> bool:
         """
         Check if there's enough space for a file of given size

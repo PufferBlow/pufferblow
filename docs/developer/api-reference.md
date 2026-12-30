@@ -1160,10 +1160,84 @@ Most clients should use the domain-specific upload routes instead
 (`/profile/avatar`, `/system/upload-avatar`, `/send_message` with
 attachments) so the file gets linked to the right reference type.
 
+### `GET /api/v1/storage/overview?auth_token=`
+
+What the storage screen opens with: bytes used and the limit, free space on
+the disk (null for S3), totals per kind of file, what could be cleared out,
+and who stores the most. Requires `view_files`.
+
+```javascript
+{
+  "status_code": 200,
+  "storage": {
+    "provider": "local", "location": "/data/storage", "encrypted": false,
+    "used_bytes": 35022883, "limit_bytes": 10737418240,
+    "disk_free_bytes": 62433181696, "disk_total_bytes": 270553174016,
+    "files": 71, "other_bytes": 12310,         // other: small previews
+    "kinds": [{ "kind": "image", "files": 62, "bytes": 32894618 }],
+    "unused": { "files": 2, "bytes": 33252 },
+    "loose": { "files": 0, "bytes": 0 },
+    "people": [{ "user_id": "...", "username": "mira", "avatar_url": "...", "files": 26, "bytes": 16351569 }],
+    "grace_hours": 24
+  }
+}
+```
+
+### `GET /api/v1/storage/library?auth_token=`
+
+Every stored file, a page at a time. Requires `view_files`. Optional query:
+`q` (part of the name), `kind` (`image`, `video`, `audio`, `file`, `profile`,
+`emoji`), `state`, `uploader` (a user id), `sort` (`newest`, `oldest`,
+`largest`, `name`), `page` and `per_page` (100 at most). Answers `files`,
+`total`, `total_bytes`, `page`, `pages` and `per_page`.
+
+A file's `state` is one of:
+
+| State    | Meaning                                                                    |
+| -------- | -------------------------------------------------------------------------- |
+| `used`   | A message, picture, badge, emoji or sticker shows it; `places` says which. |
+| `unused` | It came with something that is gone.                                       |
+| `loose`  | It was uploaded by itself and nothing the server knows of shows it.        |
+| `new`    | Nothing shows it yet, and it is less than 24 hours old.                    |
+
+A file that is only in direct messages, or in a private channel the caller
+cannot see, is listed with its size and uploader but with `name` and `url`
+null. `id` is not the content hash, which would be enough to open the file.
+
+### `POST /api/v1/storage/library/delete`
+
+Delete files by the `id`s from the library. Requires `delete_files`. Files in
+use as a picture, badge, emoji or sticker, and files that were sent again in
+the meantime, are left alone and returned in `kept`. Messages keep their text;
+the attachment stops loading.
+
+```json
+{ "auth_token": "<token>", "ids": ["364b4888..."] }
+```
+
+### `POST /api/v1/storage/library/clear-unused`
+
+Delete every `unused` file, and the `loose` ones too with `include_loose`.
+Requires `manage_storage`. Answers `deleted_count` and `freed_bytes`.
+
+```json
+{ "auth_token": "<token>", "include_loose": false }
+```
+
+### `PUT /api/v1/storage/limit`
+
+Change how much the server may store, in whole gigabytes. Requires
+`manage_server_settings`. Takes effect with the next upload, without a
+restart. 400 if it is less than what is stored already.
+
+```json
+{ "auth_token": "<token>", "limit_gb": 50 }
+```
+
 ### `POST /api/v1/storage/files`
 
-List files in a storage subdirectory. Requires
-`manage_storage`.
+List files in a storage subdirectory of a local disk. Requires
+`view_files`. `library` above does more, and works for S3 too.
 
 ```json
 { "auth_token": "<token>", "directory": "uploads" }
@@ -1171,7 +1245,7 @@ List files in a storage subdirectory. Requires
 
 ### `POST /api/v1/storage/file-info`
 
-Inspect a single file by URL. Requires `manage_storage`.
+Inspect a single file by URL. Requires `view_files`.
 
 ```json
 { "auth_token": "<token>", "file_url": "/storage/<hash>" }
@@ -1179,7 +1253,7 @@ Inspect a single file by URL. Requires `manage_storage`.
 
 ### `POST /api/v1/storage/delete-file`
 
-Delete a file. Requires `manage_storage`. Reference-counted —
+Delete a file. Requires `delete_files`. Reference-counted —
 the actual file is only removed when all references are dropped.
 
 ```json
@@ -1332,7 +1406,7 @@ rate limiting, delivery); each counter is described in
 
 The detailed health of the instance, for its admins (the status page).
 `/healthz` and `instance-health` stay the small answers anyone can ask; this
-one adds what an operator needs, and is refused (403) to everyone else.
+one adds what an operator needs. Requires `view_server_stats`.
 
 ```javascript
 {
@@ -1349,7 +1423,15 @@ one adds what an operator needs, and is refused (403) to everyone else.
       "p50": 12.0, "p95": 88.0, "samples": 4021, "window_seconds": 3600,
       "series": [{ "t": 1792000000, "count": 310, "p50": 11, "p95": 90 }]   // 5-minute buckets, last 24 h
     },
-    "resources": { "cpu": 23.5, "memory": 61.2, "disk": 48.0 },             // null without psutil
+    "resources": {                       // percent, and the amounts; null without psutil. disk: where uploads are
+      "cpu": 23.5, "cpu_count": 4, "memory": 61.2, "memory_used_bytes": 1, "memory_total_bytes": 2,
+      "disk": 48.0, "disk_used_bytes": 1, "disk_total_bytes": 2
+    },
+    "storage_use": { "used_bytes": 35022883, "limit_bytes": 10737418240, "nearly_full": false },
+    "jobs": [{ "id": "database_backup", "enabled": true, "running": false, "every_minutes": 1440,
+               "last_run": "...", "next_run": "...", "failing": false, "failed_at": null }],
+    "backup": { "enabled": true, "mode": "file", "last_at": "...", "every_hours": 24 },
+    "deliveries": { "waiting": 0, "failed": 0 },                            // messages on their way to other instances
     "uptime_days": [{ "day": "2026-10-20", "checks": 1440, "ratio": 0.9993 }],  // 90 days; ratio null = not watched
     "uptime_percent": 99.98,
     "incidents": [{ "incident_id": "...", "title": "Trouble with database", "state": "resolved", "started_at": "...", "ended_at": "..." }],
@@ -1363,8 +1445,13 @@ happened on (a check "works" when nothing in `status` is degraded), and an
 incident opens when a check finds something wrong and resolves when one passes
 again. Latency lives in memory and starts again with the process; the uptime
 days and incidents are stored. `peers` are the instances linked by an accepted
-follow: delivery queues and reachability are not tracked, and the health check
-never dials out to other instances.
+follow. The health check never dials out to other instances, so it cannot say
+whether they are reachable.
+
+`status` is also `degraded`, here and in `/healthz`, when files cannot be
+saved: the storage folder is missing or read-only, the disk is full, or the
+bucket does not answer. Connections and latency cover every worker process of
+the instance; the workers tell each other their figures once a minute.
 
 ### `GET /api/v1/system/server-stats`
 

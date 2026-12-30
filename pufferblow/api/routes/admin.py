@@ -268,6 +268,12 @@ async def run_background_task_route(request: RunTaskRequest) -> dict:
             request.task_id
         )
         if success:
+            # The health page may be answered by another worker, which should already know this ran.
+            from pufferblow.api.routes.system_routes.server_runtime import (
+                share_worker_health,
+            )
+
+            await run_in_threadpool(share_worker_health)
             return {
                 "status_code": 200,
                 "message": f"Background task '{request.task_id}' executed successfully",

@@ -22,6 +22,7 @@ from pufferblow.api.routes.server_access import router as server_access_router
 from pufferblow.api.routes.stickers import router as stickers_router
 from pufferblow.api.routes.storage import router as storage_router
 from pufferblow.api.routes.storage import set_api_initializer as set_storage_initializer
+from pufferblow.api.routes.storage_library import router as storage_library_router
 from pufferblow.api.routes.system import router as system_router
 from pufferblow.api.routes.users import router as users_router
 from pufferblow.api.routes.voice import router as voice_router
@@ -51,6 +52,7 @@ def register_routers(api: FastAPI) -> None:
     api.include_router(server_access_router, tags=["server-access"])
     api.include_router(stickers_router, tags=["stickers"])
     api.include_router(storage_router, tags=["storage"])
+    api.include_router(storage_library_router, tags=["storage"])
     api.include_router(admin_router, tags=["admin"])
     api.include_router(system_router, tags=["system"])
     api.include_router(decentralized_auth_router, tags=["decentralized-auth"])

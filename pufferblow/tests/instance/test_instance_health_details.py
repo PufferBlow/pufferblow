@@ -63,7 +63,12 @@ def test_the_summary_covers_only_the_window():
     clock.now += 3 * 3600
     recorder.record(10)
     recorder.record(30)
-    assert recorder.summary(3600) == {"p50": 10.0, "p95": 30.0, "samples": 2, "window_seconds": 3600}
+    assert recorder.summary(3600) == {
+        "p50": 10.0,
+        "p95": 30.0,
+        "samples": 2,
+        "window_seconds": 3600,
+    }
     assert recorder.summary(6 * 3600)["samples"] == 3
 
 
@@ -76,7 +81,9 @@ def test_a_day_old_bucket_is_forgotten_and_memory_stays_bounded():
         recorder.record(5)
     [only] = recorder.series()
     assert only["count"] == SAMPLES_PER_BUCKET * 5  # it still knows how many there were
-    assert len(recorder._buckets[next(iter(recorder._buckets))][0]) == SAMPLES_PER_BUCKET
+    assert (
+        len(recorder._buckets[next(iter(recorder._buckets))][0]) == SAMPLES_PER_BUCKET
+    )
 
 
 # ── the sampler ───────────────────────────────────────────────────
@@ -109,10 +116,18 @@ class FakeDatabase:
         for day, ok in self.checks:
             if day >= since_day:
                 by_day.setdefault(day, []).append(ok)
-        return [{"day": d, "checks": len(v), "ok": sum(v)} for d, v in sorted(by_day.items())]
+        return [
+            {"day": d, "checks": len(v), "ok": sum(v)}
+            for d, v in sorted(by_day.items())
+        ]
 
 
-GOOD = {"status": "ok", "api_loaded": True, "database": {"connected": True}, "media_sfu": {"enabled": False}}
+GOOD = {
+    "status": "ok",
+    "api_loaded": True,
+    "database": {"connected": True},
+    "media_sfu": {"enabled": False},
+}
 BAD_DB = {**GOOD, "status": "degraded", "database": {"connected": False}}
 
 
@@ -120,7 +135,9 @@ def test_a_failing_check_opens_one_incident_and_a_passing_one_resolves_it():
     database, monitor = FakeDatabase(), HealthMonitor(Clock())
     assert monitor.sample(database, GOOD) == []
     assert monitor.sample(database, BAD_DB) == ["database"]
-    assert monitor.sample(database, BAD_DB) == ["database"]  # still failing: not a second incident
+    assert monitor.sample(database, BAD_DB) == [
+        "database"
+    ]  # still failing: not a second incident
     assert database.opened == ["Trouble with database"]
     assert monitor.sample(database, GOOD) == []
     assert database.resolved == ["i1"] and database.incident is None
@@ -129,7 +146,11 @@ def test_a_failing_check_opens_one_incident_and_a_passing_one_resolves_it():
 
 def test_voice_that_is_enabled_but_not_answering_counts():
     database = FakeDatabase()
-    health = {**GOOD, "status": "degraded", "media_sfu": {"enabled": True, "status": "unreachable"}}
+    health = {
+        **GOOD,
+        "status": "degraded",
+        "media_sfu": {"enabled": True, "status": "unreachable"},
+    }
     assert HealthMonitor(Clock()).sample(database, health) == ["voice"]
 
 
@@ -141,7 +162,11 @@ def test_uptime_days_are_ninety_long_and_unchecked_days_have_no_ratio():
 
     days = monitor.uptime_days(database)
 
-    assert len(days) == 90 and days[-1]["day"] == "2026-10-20" and days[0]["day"] == "2026-07-23"
+    assert (
+        len(days) == 90
+        and days[-1]["day"] == "2026-10-20"
+        and days[0]["day"] == "2026-07-23"
+    )
     assert days[-1]["ratio"] == 0.5 and days[-1]["checks"] == 2
     assert days[0]["ratio"] is None  # nobody was watching
     assert uptime_percent(days) == 50.0
@@ -156,14 +181,21 @@ def test_the_database_counts_checks_per_day_and_tracks_one_incident(client: Test
     handler.record_health_check("2026-10-19", ok=True)
     handler.record_health_check("2026-10-19", ok=False)
     handler.record_health_check("2026-10-20", ok=True)
-    assert handler.list_uptime_days("2026-10-19") == [{"day": "2026-10-19", "checks": 2, "ok": 1}, {"day": "2026-10-20", "checks": 1, "ok": 1}]
-    assert handler.list_uptime_days("2026-10-20") == [{"day": "2026-10-20", "checks": 1, "ok": 1}]
+    assert handler.list_uptime_days("2026-10-19") == [
+        {"day": "2026-10-19", "checks": 2, "ok": 1},
+        {"day": "2026-10-20", "checks": 1, "ok": 1},
+    ]
+    assert handler.list_uptime_days("2026-10-20") == [
+        {"day": "2026-10-20", "checks": 1, "ok": 1}
+    ]
 
     # The instance's own background check can open an incident (e.g. "Trouble with voice") at startup,
     # because the test harness runs without every component. Start from a clean slate.
     while (existing := handler.current_health_incident()) is not None:
         handler.resolve_health_incident(existing["incident_id"])
-    existing_ids = {incident["incident_id"] for incident in handler.list_health_incidents()}
+    existing_ids = {
+        incident["incident_id"] for incident in handler.list_health_incidents()
+    }
 
     assert handler.current_health_incident() is None
     incident_id = handler.open_health_incident("Trouble with database", "details")
@@ -171,7 +203,9 @@ def test_the_database_counts_checks_per_day_and_tracks_one_incident(client: Test
     handler.resolve_health_incident(incident_id)
     handler.resolve_health_incident(incident_id)  # harmless the second time
     assert handler.current_health_incident() is None
-    [listed] = [i for i in handler.list_health_incidents() if i["incident_id"] == incident_id]
+    [listed] = [
+        i for i in handler.list_health_incidents() if i["incident_id"] == incident_id
+    ]
     assert listed["state"] == "resolved" and listed["ended_at"] is not None
     assert incident_id not in existing_ids
 
@@ -185,8 +219,12 @@ def _details(client: TestClient, token: str):
 
 def _owner(client: TestClient) -> str:
     """The token of an instance owner (signing up through the API never makes one)."""
-    user = api_initializer.user_manager.sign_up(username=f"owner_{uuid.uuid4().hex[:6]}", password="12345678", is_owner=True)
-    return api_initializer.auth_token_manager.issue_session_tokens(user_id=str(user.user_id), origin_server=user.origin_server)["access_token"]
+    user = api_initializer.user_manager.sign_up(
+        username=f"owner_{uuid.uuid4().hex[:6]}", password="12345678", is_owner=True
+    )
+    return api_initializer.auth_token_manager.issue_session_tokens(
+        user_id=str(user.user_id), origin_server=user.origin_server
+    )["access_token"]
 
 
 def test_an_admin_gets_the_detailed_health(client: TestClient):
@@ -198,14 +236,37 @@ def test_an_admin_gets_the_detailed_health(client: TestClient):
 
     assert reply.status_code == 200, reply.text
     health = reply.json()["health"]
-    assert health["status"] in ("ok", "degraded") and health["checks"]["database"]["status"] == "ok"  # (degraded: the test harness runs without every component)
+    assert (
+        health["status"] in ("ok", "degraded")
+        and health["checks"]["database"]["status"] == "ok"
+    )  # (degraded: the test harness runs without every component)
     assert health["checks"]["storage"]["status"] in ("ok", "down")
     assert health["checks"]["realtime"]["status"] == "ok"
     assert isinstance(health["version"], str) and health["uptime_s"] >= 0
     assert len(health["uptime_days"]) == 90
-    assert health["latency"]["samples"] >= 3 and health["latency"]["series"]  # the requests above were recorded
-    assert "p95" in health["latency"] and isinstance(health["incidents"], list) and health["peers"] == []
-    assert health["resources"] is None or set(health["resources"]) == {"cpu", "memory", "disk"}
+    assert (
+        health["latency"]["samples"] >= 3 and health["latency"]["series"]
+    )  # the requests above were recorded
+    assert (
+        "p95" in health["latency"]
+        and isinstance(health["incidents"], list)
+        and health["peers"] == []
+    )
+    assert health["resources"] is None or {
+        "cpu",
+        "memory",
+        "disk",
+        "memory_total_bytes",
+        "disk_total_bytes",
+    } <= set(health["resources"])
+    assert {job["id"] for job in health["jobs"]} >= {
+        "storage_cleanup",
+        "database_backup",
+    }
+    assert health["backup"]["enabled"] is False and health["deliveries"] == {
+        "waiting": 0,
+        "failed": 0,
+    }
 
 
 def test_other_people_and_strangers_do_not(client: TestClient, make_account):
@@ -218,7 +279,14 @@ def test_other_people_and_strangers_do_not(client: TestClient, make_account):
 
 def test_the_small_public_answer_stays_small(client: TestClient):
     body = client.get("/healthz").json()
-    for private in ("version", "uptime_s", "latency", "peers", "incidents", "resources"):
+    for private in (
+        "version",
+        "uptime_s",
+        "latency",
+        "peers",
+        "incidents",
+        "resources",
+    ):
         assert private not in body
 
 
@@ -235,17 +303,39 @@ def test_linked_instances_are_listed_by_host(client: TestClient):
     from pufferblow.database.tables.activitypub import ActivityPubFollow
 
     handler = api_initializer.database_handler
-    assert handler.list_federation_hosts() == []  # no federation tables yet: nothing to list, and no error
+    assert (
+        handler.list_federation_hosts() == []
+    )  # no federation tables yet: nothing to list, and no error
     ActivityPubFollow.__table__.create(handler.database_engine, checkfirst=True)
     with handler.database_session() as session:
-        for remote in ("https://Mesh.Garden/users/rina", "https://mesh.garden/users/teo", "https://kiln.social/users/ada"):
-            session.add(ActivityPubFollow(local_actor_uri="https://here/users/me", remote_actor_uri=remote, accepted=True, direction="outgoing"))
-        session.add(ActivityPubFollow(local_actor_uri="https://here/users/me", remote_actor_uri="https://pending.example/users/x", accepted=False))
+        for remote in (
+            "https://Mesh.Garden/users/rina",
+            "https://mesh.garden/users/teo",
+            "https://kiln.social/users/ada",
+        ):
+            session.add(
+                ActivityPubFollow(
+                    local_actor_uri="https://here/users/me",
+                    remote_actor_uri=remote,
+                    accepted=True,
+                    direction="outgoing",
+                )
+            )
+        session.add(
+            ActivityPubFollow(
+                local_actor_uri="https://here/users/me",
+                remote_actor_uri="https://pending.example/users/x",
+                accepted=False,
+            )
+        )
         session.commit()
 
     hosts = handler.list_federation_hosts()
 
-    assert [h["host"] for h in hosts] == ["kiln.social", "mesh.garden"]  # accepted only, lower-cased, one entry per host
+    assert [h["host"] for h in hosts] == [
+        "kiln.social",
+        "mesh.garden",
+    ]  # accepted only, lower-cased, one entry per host
     assert hosts[1]["follows"] == 2 and hosts[1]["last_activity"]
 
 
