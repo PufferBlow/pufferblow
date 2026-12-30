@@ -2723,6 +2723,8 @@ class DatabaseHandler(
                     ),
                 )
                 session.add(actor)
+            elif actor.is_local and not is_local:
+                return actor  # nothing fetched may overwrite one of our own
             else:
                 actor.preferred_username = preferred_username
                 actor.inbox_uri = inbox_uri

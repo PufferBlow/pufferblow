@@ -459,6 +459,12 @@ class ActivityPubManager:
         existing = await run_in_threadpool(
             self.database_handler.get_activitypub_actor_by_uri, actor_uri=actor_uri
         )
+        # Our own people are never fetched: the answer would be stored over their record as a remote actor.
+        if existing is not None and existing.is_local:
+            return existing
+        if self._is_own_host(host_of(actor_uri)):
+            raise ValueError("That actor belongs to this instance")
+
         now = datetime.datetime.now(datetime.UTC)
         if existing is not None and existing.fetched_at is not None:
             age = now - existing.fetched_at
