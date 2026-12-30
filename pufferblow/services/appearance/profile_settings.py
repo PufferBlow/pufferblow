@@ -28,8 +28,21 @@ FRAMES = ("none", "ring", "duo", "glow", "spines", "fins", "scales", "bubbles")
 CARD_THEMES = ("mono", "ink", "tinted", "fade", "duo")
 # What drifts over the card, behind its text.
 CARD_EFFECTS = ("none", "bubbles", "school", "ripple")
-# The four patterns, or "duo": a gradient between the two colours. An uploaded banner is banner_kind "image".
-BANNER_PATTERNS = ("ripple", "burst", "halftone", "crowd", "duo")
+# The four patterns a handle can give, "duo" (a gradient between the two colours), and the scenes drawn with the fish
+# and bubble art, which are only ever chosen. An uploaded banner is banner_kind "image".
+BANNER_PATTERNS = (
+    "ripple",
+    "burst",
+    "halftone",
+    "crowd",
+    "duo",
+    "bubbles",
+    "school",
+    "peek",
+    "fish",
+    "rings",
+    "plain",
+)
 # Which part of an uploaded banner stays in view when a client crops it.
 BANNER_FOCUSES = ("top", "center", "bottom")
 NAME_FONTS = ("marcellus", "barlow", "condensed", "mono")
