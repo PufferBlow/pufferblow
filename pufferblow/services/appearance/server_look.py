@@ -13,7 +13,6 @@ from typing import Any
 
 from pufferblow.services.appearance.profile_settings import (
     BANNER_PATTERNS,
-    CARD_THEMES,
     EXPRESSIONS,
     NAME_FONTS,
     TONES,
@@ -28,6 +27,8 @@ BANNER_HEIGHTS = ("compact", "regular", "tall")
 BANNER_FOCUSES = ("top", "center", "bottom")
 # The line under the server's name on the banner.
 BANNER_LINES = ("address", "members", "none")
+# How much of the server's colour the channel list takes. A person's card has more to choose from.
+THEMES = ("mono", "tinted", "duo")
 
 WELCOME_MESSAGE_MAX = 500
 
@@ -59,7 +60,7 @@ _CHOICES: dict[str, tuple[str, ...]] = {
     "banner_focus": BANNER_FOCUSES,
     "banner_line": BANNER_LINES,
     "name_font": NAME_FONTS,
-    "theme": CARD_THEMES,
+    "theme": THEMES,
 }
 
 
