@@ -554,12 +554,6 @@ class StorageManager:
             return None
         return {"path": normalized_path, "exists": True}
 
-    async def cleanup_orphaned_files(self, valid_files: list[str]):
-        """Clean up orphaned files."""
-        if hasattr(self.backend, "cleanup_orphaned_files"):
-            return await self.backend.cleanup_orphaned_files(valid_files)
-        return 0
-
     async def get_storage_info(self) -> dict[str, Any]:
         """Get storage backend information."""
         return await self.backend.get_storage_info()

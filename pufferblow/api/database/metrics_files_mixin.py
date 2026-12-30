@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime
-import hashlib
 
 from loguru import logger
 from sqlalchemy import func, select, update
@@ -593,111 +592,6 @@ class DatabaseMetricsFilesMixin:
                 .where(FileObjects.file_hash == file_hash)
             )
             session.execute(stmt)
-            session.commit()
-
-    def cleanup_orphaned_files(self, db_files: list[str] = None) -> None:
-        """
-        Remove files that are no longer referenced in the database.
-        This is used by storage cleanup to remove unreferenced files.
-
-        Args:
-            db_files (List[str]): Optional list of referenced file URLs.
-                                If None, uses database references.
-
-        Returns:
-            None
-        """
-        from pathlib import Path
-
-        with self.database_session() as session:
-            if db_files is None:
-                # Get all referenced file hashes from the database
-                file_hashes = session.query(FileReferences.file_hash).distinct().all()
-                file_hashes = [h[0] for h in file_hashes]
-            else:
-                # Convert input URLs to hashes when raw paths are provided.
-                file_hashes = []
-                for url in db_files:
-                    # Extract path from URL and try to find corresponding file
-                    base_url = self.config.STORAGE_BASE_URL.lstrip("/")
-                    normalized_url = url.lstrip("/")
-                    if normalized_url.startswith(base_url):
-                        relative_path = normalized_url[len(base_url) :].lstrip("/")
-                        file_path = Path(self.config.STORAGE_PATH) / relative_path
-                        if file_path.exists():
-                            try:
-                                with open(file_path, "rb") as f:
-                                    content = f.read()
-                                    file_hash = hashlib.sha256(content).hexdigest()
-                                    file_hashes.append(file_hash)
-                            except OSError:
-                                continue
-
-            # Get files with zero references
-            orphaned_files = (
-                session.query(FileObjects)
-                .filter(
-                    FileObjects.ref_count <= 0,
-                    FileObjects.file_hash.not_in(file_hashes) if file_hashes else True,
-                )
-                .all()
-            )
-
-            # Delete orphaned files from disk and database
-            for file_obj in orphaned_files:
-                file_path = Path(self.config.STORAGE_PATH) / file_obj.file_path
-                try:
-                    if file_path.exists():
-                        file_path.unlink()
-                        logger.info(f"Deleted orphaned file: {file_obj.file_path}")
-
-                    # Remove from database
-                    session.delete(file_obj)
-
-                except Exception as e:
-                    logger.warning(
-                        f"Failed to delete orphaned file {file_obj.file_path}: {e}"
-                    )
-
-            # Also find and remove files on disk that aren't in the database
-            storage_dir = Path(self.config.STORAGE_PATH)
-            if storage_dir.exists():
-                for sub_dir in storage_dir.glob("*"):
-                    if sub_dir.is_dir():  # Only process subdirectories
-                        for file_path in sub_dir.glob("*"):
-                            if file_path.is_file():
-                                try:
-                                    with open(file_path, "rb") as f:
-                                        content = f.read()
-                                        file_hash = hashlib.sha256(content).hexdigest()
-
-                                    # Check if this file exists in database
-                                    existing = (
-                                        session.query(FileObjects)
-                                        .filter(FileObjects.file_hash == file_hash)
-                                        .first()
-                                    )
-
-                                    if not existing:
-                                        # File not in database, check if it's referenced
-                                        is_referenced = (
-                                            session.query(FileReferences)
-                                            .filter(
-                                                FileReferences.file_hash == file_hash
-                                            )
-                                            .count()
-                                            > 0
-                                        )
-
-                                        if not is_referenced:
-                                            # Truly orphaned file - remove it
-                                            file_path.unlink()
-                                            logger.info(
-                                                f"Deleted unreferenced file on disk: {file_path.name}"
-                                            )
-                                except OSError:
-                                    continue
-
             session.commit()
 
     def get_referenced_files_list(self) -> list[str]:

@@ -159,23 +159,3 @@ class LocalStorageBackend(StorageBackend):
         for _ in self.storage_path.rglob("*"):
             count += 1
         return count
-
-    async def cleanup_orphaned_files(self, valid_files: list[str]) -> int:
-        """
-        Remove files not in the valid_files list
-
-        Args:
-            valid_files: List of relative file paths that should be kept
-
-        Returns:
-            Number of files deleted
-        """
-        valid_paths = {self.storage_path / path for path in valid_files}
-        deleted_count = 0
-
-        for file_path in self.storage_path.rglob("*"):
-            if file_path.is_file() and file_path not in valid_paths:
-                file_path.unlink()
-                deleted_count += 1
-
-        return deleted_count
