@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="pufferblow/assets/default-art/avatars/pb-avatar-default-graphite.svg" width="120" alt="Pufferblow logo" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PufferBlow/spines/main/assets/logo/pufferblow-mono/svg/pufferblow-mono-white.svg">
+  <img src="https://raw.githubusercontent.com/PufferBlow/spines/main/assets/logo/pufferblow-mono/svg/pufferblow-mono-black.svg" width="120" alt="Pufferblow logo" />
+</picture>
 
 # Pufferblow
 
