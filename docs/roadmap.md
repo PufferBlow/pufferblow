@@ -1,0 +1,140 @@
+# Roadmap
+
+Pufferblow is at version `0.0.1-beta`. This page says what is built today, what is only partly built, and what
+we want finished before the first minor release, **v0.1.0**. Until then breaking changes can happen at any time:
+if you run a beta build, pin to a specific commit and read the commit log before upgrading.
+
+What is listed under "Implemented" has code and tests in this repository. Anything not listed there is not
+implemented, whatever an older document, screenshot or README said. The desktop and web client live in the
+`client` repo and are tracked there; this page covers the server, the SDK and the media server.
+
+---
+
+## Implemented
+
+### Accounts and access
+
+- Username and password accounts. There is **no email address** on an account: no email sign-in, no verification
+  and no emailed password reset. Passwords are stored as salted scrypt digests.
+- Access and refresh tokens, token reset, and node sessions for bots and servers (challenge, signed response,
+  session token, introspection, revocation).
+- Three built-in roles, `owner`, `moderator` and `user`, over 31 privileges granted server-wide, plus custom roles
+  and role badges.
+- Moderation: kick, ban, timeout, reinstate, and user and message reports with a resolve flow.
+- Server access controls: invite links and join requests, blocked IP addresses with validation.
+- An audit log of privileged actions.
+
+### Messaging and community
+
+- Channels (text, voice or mixed) with categories, pins, private channels with an explicit member list, and
+  ordering. Message replies point at their parent; there is no separate thread channel.
+- Sending, loading, searching and marking messages read over HTTP. Editing, deleting and reactions go through the
+  real-time WebSocket protocol (`message.edit`, `message.delete`, `reaction.add`, `reaction.remove`).
+- Search. On Postgres it is ranked full-text search over an indexed token column (`simple` configuration: no
+  stemming, no prefix matching). That index holds message words in plaintext inside the database. Messages written
+  before the index existed need `pufferblow migrate --backfill-search`. SQLite (tests only) falls back to a
+  bounded scan.
+- 1:1 direct messages with edit, delete, reactions, pins, per-conversation settings and search.
+- Friends: requests, accept, cancel, unfriend and request blocks.
+- Notifications for mentions, with per-channel preferences, mark-as-read and unread counts.
+- Pings between people on one instance.
+- Custom stickers and emoji with their own catalog and management routes.
+- Bots over the API.
+- Real-time WebSocket protocol v1 (`/ws?protocol=1`) with sequence numbers, resync and command rate limits.
+
+### Voice
+
+- Server voice channels through the Go `media-sfu` (Pion). The Python server issues one-time join tokens and keeps
+  session state; the SFU forwards the media. Public routes are `/api/v1/voice/*`.
+- Per-session quality profiles (`low`, `balanced`, `high`), Opus with DTX, and VP8/VP9 video.
+- PLI and FIR keyframe forwarding, and REMB aggregation (the lowest receiver estimate goes to the publisher).
+- Screen share signalling through the SFU.
+- Several SFU instances can register with one server; new sessions go to the least loaded instance, with a
+  region hint. Instances that stop sending heartbeats are skipped.
+- 1:1 DM calls: peer-to-peer first, with an SFU fallback.
+- Default caps of 1000 peers per instance and 100 per room. These are limits, not measured capacity: the stress
+  and soak tests exercise signalling only, not sustained media.
+
+### Federation
+
+- ActivityPub for cross-instance DMs, follows and accepts. Federation moves messages, not logins.
+- HTTP Signatures: outbound activities are signed and inbound activities must be, unless
+  `[activitypub] require_http_signatures = false`.
+- Peer policy: a federation mode (`open`, `allowlist`, `closed`) and per-peer status (`federating`, `pending`,
+  `limited`, `blocked`) through `/api/v1/federation/peers`.
+- Outbound delivery retries up to 3 times in-process with backoff. Inbox replays are de-duplicated.
+
+### Storage and security
+
+- Local or S3-compatible file storage, content-type detection from file signatures, and the
+  `pufferblow storage` commands (`setup`, `test`, `migrate`).
+- Optional server-side encryption of stored files (AES-256-GCM, off unless `sse_enabled` is set). The server
+  holds the key.
+- Messages are AES-encrypted in the database. This is encryption at rest with server-held keys, **not end-to-end
+  encryption**: anyone with database access can read them.
+- Sliding-window rate limiting with separate tiers, and SQL-injection signature detection with progressive IP
+  blocking.
+
+### Operations
+
+- CLI: `setup`, `serve`, `migrate`, `doctor`, `backup`, `storage`, `seed`.
+- Docker Compose stack: API, media-sfu, coturn, Postgres and memcached, with health-checked start order.
+- Migrations run automatically at boot (Alembic revisions on top of the older hand-written ones).
+- `/healthz` and `/readyz`, instance health incidents, and background tasks for cleanup, stats and backups.
+- A Python SDK and bot framework (`pypufferblow`).
+- About 980 server tests, grouped by area under `pufferblow/tests/`.
+
+---
+
+## Partly implemented, or with known gaps
+
+- **Transport security.** The server speaks plain HTTP and WebSocket and does not terminate TLS itself. Run it
+  behind a reverse proxy that does. The Compose stack does not include one.
+- **Account recovery.** With no email address there is no way to recover a forgotten password. An owner or
+  moderator cannot reset it for someone either.
+- **Federation switches.** Of the per-peer switches only `media` is enforced. `voice` and `discover` are
+  recorded but nothing acts on them.
+- **Federation delivery.** An activity that fails all 3 attempts is dropped; there is no persistent retry queue.
+  Real-time chat across instances is slower than local chat.
+- **Federation keys.** No key rotation for actors, and follows are accepted automatically with no approval screen.
+- **Voice adaptation.** The SFU forwards the publisher's single stream. There is no TWCC and no simulcast or SVC,
+  so one slow receiver can pull everyone's video bitrate down. Opus does not negotiate REMB, so this is video only.
+- **SFU media testing.** The tests do not carry real RTP media, so a media-forwarding regression would not be
+  caught by them.
+- **TURN.** STUN alone fails for people behind carrier-grade NAT or strict firewalls. The bundled coturn needs
+  credentials set.
+- **Search.** No stemming or prefix matching, and the plaintext search index is a deliberate exception to
+  "encrypted at rest".
+- **SDK.** The SDK has no voice support yet and lags the server in other areas; see `SDK_ROADMAP.md` in the SDK repo.
+- **Test coverage.** Weakest areas: the interactive `setup` command, `migrate`, the background-task manager, the
+  ping manager's federated path and parts of ActivityPub.
+
+---
+
+## Planned before v0.1.0
+
+This is the proposed scope for the first minor release. Edit it as priorities change.
+
+1. **Account recovery.** Decide how a forgotten password is handled without email (owner-initiated reset, or
+   recovery codes issued at signup) and build it.
+2. **Documented TLS setup.** Ship a reverse-proxy example (Caddy or nginx) in the Compose stack and document it.
+3. **Move the client to `/api/v1/voice`.** The old per-channel `join-audio` routes and the `/api/v2/voice` path are
+   gone.
+4. **Enforce the federation `voice` and `discover` switches**, or remove them from the API until they do something.
+5. **Persistent federation retries**, so a peer that is briefly down does not lose activities.
+6. **Close the test gaps** listed above, and test the SFU with real RTP.
+7. **Keep CI green.** Lint (ruff, black, isort) and the test suite must pass on every pull request.
+8. **SDK parity for voice, reactions and moderation**, with the SDK's own CI.
+9. **Release notes and a changelog** for 0.1.0, listing breaking changes since `0.0.1-beta`.
+
+## After v0.1.0
+
+- End-to-end encryption for DMs (see [the design proposal](E2EE_DESIGN.md), which is not implemented), and then
+  for channels.
+- Group DMs.
+- TWCC and simulcast or SVC in the SFU.
+- Per-actor key rotation and a follow-approval screen for federation.
+- Public instance discovery.
+- OAuth login.
+- A Helm chart. Docker Compose is the only supported deployment today.
+- Native mobile clients.

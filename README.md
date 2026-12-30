@@ -6,7 +6,7 @@
 
 **A self-hosted, open-source community platform built for privacy and control.**
 
-> **Note:** The project is currently in beta. Breaking changes may occur before v1.0. Read [What v1.0 Does and Doesn't Do](docs/operator/release-notes-v1.0.md) before deploying — it spells out which features are real today (search, voice, federation) and which (E2EE, simulcast, group DMs, persistent federation retries) are explicitly deferred.
+> **Note:** The project is currently in beta. Breaking changes may occur before v0.1.0. Read the [roadmap](docs/roadmap.md) before deploying — it spells out what is implemented today and what is not (E2EE, account recovery, group DMs, persistent federation retries and more).
 
 </div>
 
@@ -21,7 +21,7 @@ You host the server on your own machine or VPS. You control the data, the rules,
 Key properties:
 
 - **Self-hosted** — runs on any Linux machine or VPS; no cloud dependency
-- **Encrypted at rest** — messages are AES-encrypted in the database; passwords hashed with bcrypt. (Transport is TLS; end-to-end encryption is on the roadmap, not in v1.0 — see the [v1.0 release notes](docs/operator/release-notes-v1.0.md).)
+- **Encrypted at rest** — messages are AES-encrypted in the database; passwords stored as salted scrypt digests. (The server does not terminate TLS itself, so put a reverse proxy in front of it. End-to-end encryption is on the [roadmap](docs/roadmap.md), not implemented.)
 - **Federated** — instances can connect to each other via ActivityPub, so communities on separate servers can interact
 - **Role-based** — a fine-grained privilege system lets you delegate moderation, file management, channel control, and more
 - **Voice-capable** — integrated WebRTC voice and screen share through the companion `media-sfu` service
@@ -73,7 +73,7 @@ If you'd rather not use Poetry:
 pip install .
 ```
 
-A published PyPI release will land alongside the v1.0 tag. For
+A published PyPI release will land alongside the v0.1.0 tag. For
 the most stable deploy path today, see
 [Docker](docs/operator/docker.md) — the Compose stack
 boots the server, Postgres, memcached, and (optionally) media-sfu
@@ -244,7 +244,7 @@ debugging stuck deliveries — see [Federation](docs/operator/federation.md).
 
 | Doc                                          | Purpose                                                            |
 | -------------------------------------------- | ------------------------------------------------------------------ |
-| [v1.0 release notes](docs/operator/release-notes-v1.0.md) | What ships in v1.0 and what's deferred.                            |
+| [Roadmap](docs/roadmap.md)                   | What is implemented, what has gaps, and what comes before v0.1.0.  |
 | [Docker](docs/operator/docker.md)            | One-command Compose stack: services, ports, env vars.              |
 | [Operations & CLI](docs/operator/operations.md) | CLI reference, secret rotation, storage, audit log, blocked IPs. |
 | [Backup & Restore](docs/operator/backup.md)  | What to back up, how often, and how to restore on a fresh host.    |

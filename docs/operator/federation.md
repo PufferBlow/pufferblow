@@ -6,30 +6,30 @@ cross-instance DMs and the follow/accept social graph. It does NOT do
 real-time channel federation at scale — see "Latency expectations"
 below for the honest version of what users will see.
 
-For the user-facing contract see the [v1.0 release notes](release-notes-v1.0.md).
+For what is and is not implemented see the [roadmap](../roadmap.md).
 For deployment basics see [Docker](docker.md).
 
 ---
 
-## What's federated in v1.0
+## What's federated today
 
 | Capability                                     | Status | Notes                                                      |
 | ---------------------------------------------- | ------ | ---------------------------------------------------------- |
 | WebFinger discovery (`@user@instance.tld`)     | ✅      | Standard `acct:` resource.                                 |
 | Actor document (`/ap/users/{user_id}`)         | ✅      | Person type with public key, inbox, outbox.                |
 | Inbox / shared inbox                           | ✅      | `/ap/users/{id}/inbox` + `/ap/inbox`.                      |
-| Follow / Accept flow                           | ✅      | Auto-accepts incoming follows (no approval UI in v1.0).    |
+| Follow / Accept flow                           | ✅      | Auto-accepts incoming follows (no approval UI yet).      |
 | Direct messages across instances               | ✅      | Wraps DM payloads as ActivityPub Create+Note.              |
 | Outbound delivery retry                        | 🟡      | 3 in-process attempts, backoff 1s then 2s, on 5xx / network errors. No persistent retry queue. |
 | Inbound replay dedup                           | ✅      | UNIQUE constraint on remote activity URIs.                 |
 | HTTP Signatures (inbound verification)         | ✅      | Enforced by default. `[activitypub] require_http_signatures = false` disables it (escape hatch for a misbehaving peer). |
 | HTTP Signatures (outbound signing)             | ✅      | Activities are signed with the sending actor's RSA key.    |
 | Instance mode + per-peer status                | 🟡      | `open` / `allowlist` / `closed` mode and `federating` / `pending` / `limited` / `blocked` per peer, via `/api/v1/federation/peers`. Only the `media` switch is enforced; `voice` and `discover` are recorded only. |
-| Cross-instance moderation (Flag, Block)        | ⬜      | Not in v1.0.                                               |
+| Cross-instance moderation (Flag, Block)        | ⬜      | Not implemented.                                           |
 | Real-time channel federation                   | ⬜      | Not attempted — see "Latency expectations."                |
 
 If the `🟡` / `⬜` items are blockers for your threat model, defer
-running a publicly-federated instance until v1.1. In particular, a
+running a publicly-federated instance until the follow-approval and retry work in the [roadmap](../roadmap.md) lands. In particular, a
 delivery that fails all of its attempts is dropped, not queued for
 later.
 
@@ -104,7 +104,7 @@ Both endpoints return JSON; both are safe to hit unauthenticated.
 | `/healthz`  | Overall status, database, loaded managers and media-sfu health.       |
 | `/readyz`   | Alias of `/healthz` — same payload.                                   |
 
-There is no dedicated `/federation/healthz` in v1.0 (and `/readyz` is
+There is no dedicated `/federation/healthz` (and `/readyz` is
 an alias of `/healthz`: both return the same payload). To get a "remote
 peer reachable" signal:
 
@@ -241,8 +241,8 @@ SELECT * FROM activitypub_inbox_activities WHERE NOT processed;
 ```
 
 If a remote keeps re-sending a `Follow` and we keep accepting:
-remember v1.0 auto-accepts every follow. The approval-UI flow is
-v1.1. To block a specific follower today, delete their row from
+remember every follow is auto-accepted. An approval flow is
+planned (see the [roadmap](../roadmap.md)). To block a specific follower today, delete their row from
 `activitypub_follows` AND set their instance to `blocked` (see below).
 
 ---

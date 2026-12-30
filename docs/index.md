@@ -19,7 +19,7 @@ You're building against the API or hacking on the server.
 
 - **Operator docs** (this section) — installing and running a
   Pufferblow instance: Docker, backups, federation, CLI, the
-  v1.0 release notes.
+  roadmap.
 - The repo's [`README.md`](https://github.com/PufferBlow/pufferblow/blob/main/README.md)
   is the entrypoint for evaluation and first-time install.
 - API reference is served live at `/docs` on any running
@@ -32,5 +32,5 @@ You're building against the API or hacking on the server.
 ## Status
 
 Pufferblow is at version `0.0.1-beta`. Read
-[the v1.0 release notes](operator/release-notes-v1.0.md) before
-deploying — they spell out what ships in v1.0 and what's deferred.
+[the roadmap](roadmap.md) before
+deploying — it spells out what is implemented and what is not.

@@ -311,8 +311,8 @@ server-side encryption (SSE).
 - Key — sourced from config or env and normalized to 32 bytes.
 
 This is **server-at-rest** encryption: the server has the key.
-End-to-end encryption is on the roadmap, not in v1.0 — see
-[release notes](../operator/release-notes-v1.0.md).
+End-to-end encryption is on the roadmap, not implemented — see
+[the roadmap](../roadmap.md).
 
 Storage APIs live under `/api/v1/storage/*`. Canonical file URLs
 are served from `/storage/{file_hash}`. Metadata tables:

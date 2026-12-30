@@ -158,7 +158,7 @@ Messages are AES-encrypted before being written to the DB and file storage
 uses optional (`sse_enabled`, off by default) AES-256-GCM envelope encryption (magic prefix `PBSE1`), but the server
 holds the keys in both cases. This is *not* end-to-end encryption — don't
 describe it as such in docs or comments. E2EE is roadmap-only; see
-`docs/operator/release-notes-v1.0.md`.
+`docs/roadmap.md`.
 
 ### Dependency-trimming history (relevant when adding deps)
 
@@ -195,8 +195,8 @@ pufferblow/
 
 ## Other docs worth knowing about
 
-- `docs/operator/release-notes-v1.0.md` — what's real in v1.0 (search, voice, federation) vs
-  explicitly deferred (E2EE, simulcast, group DMs, persistent federation retries).
+- `docs/roadmap.md` — what is implemented, what has gaps, and what is planned before v0.1.0
+  (E2EE, simulcast, group DMs and persistent federation retries are not implemented).
 - `docs/operator/operations.md` — full CLI/operator reference.
 - `docs/operator/docker.md` — Compose stack (server, Postgres, memcached,
   optional media-sfu).

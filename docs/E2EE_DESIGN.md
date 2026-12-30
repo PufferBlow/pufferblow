@@ -1,6 +1,6 @@
 # End-to-End Encryption for Direct Messages — Design
 
-> **Status: design proposal only. Not implemented.** Direct messages are encrypted at rest with server-held keys, not end-to-end. See the [v1.0 release notes](operator/release-notes-v1.0.md).
+> **Status: design proposal only. Not implemented.** Direct messages are encrypted at rest with server-held keys, not end-to-end. See the [roadmap](roadmap.md).
 
 ## Problem
 

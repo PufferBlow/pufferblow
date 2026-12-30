@@ -9,9 +9,9 @@ operate.
 1. **[Docker (production)](docker.md)** — the supported deploy
    path. One command brings up the server, Postgres, memcached,
    and (optionally) media-sfu.
-2. **[v1.0 release notes](release-notes-v1.0.md)** — read these
-   before deploying. They spell out what's real today and what's
-   deferred so you don't ship surprises to your users.
+2. **[Roadmap](../roadmap.md)** — read this
+   before deploying. It spells out what's real today and what's
+   missing so you don't ship surprises to your users.
 
 ## When you need it
 

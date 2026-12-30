@@ -1,7 +1,7 @@
 # Pufferblow — Backup & Restore
 
 What to back up, how often, and how to put it all back when a VM dies.
-Pufferblow v1.0 stores user-visible state in two places (the Postgres
+Pufferblow stores user-visible state in two places (the Postgres
 database and the file storage backend) plus one small but irreplaceable
 config file. Lose any of them and the gap is not recoverable from the
 others.

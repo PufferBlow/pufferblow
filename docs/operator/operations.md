@@ -3,8 +3,8 @@
 Day-to-day operations for someone running a Pufferblow instance. Covers the
 CLI tool, runtime config, secret rotation, the IP blocklist, audit logs, and
 the storage backend. For first-time setup see
-[Docker](docker.md); for what v1.0 actually
-ships see [the v1.0 release notes](release-notes-v1.0.md).
+[Docker](docker.md); for what is
+implemented see [the roadmap](../roadmap.md).
 
 ---
 
@@ -168,8 +168,8 @@ docker compose -f docker-compose.prod.server.yml up -d
 | `RTC_BOOTSTRAP_SECRET`  | The SFU's config fetch. Rerun `pufferblow setup --setup-media-sfu`. |
 | TURN long-term password | Existing TURN allocations. Voice mid-call drops briefly.            |
 
-There is no per-actor RSA key rotation today (federation). That's a v1.1
-hardening item — see [the v1.0 release notes](release-notes-v1.0.md).
+There is no per-actor RSA key rotation today (federation). It is listed
+under "after v0.1.0" in [the roadmap](../roadmap.md).
 
 ---
 
@@ -236,7 +236,7 @@ INSERT INTO activity_audit_archive
 DELETE FROM activity_audit WHERE created_at < NOW() - INTERVAL '90 days';
 ```
 
-In-app view: the Admin Control Panel → "Logs" tab. v1.0 ships a thin
+In-app view: the Admin Control Panel → "Logs" tab. Pufferblow ships a thin
 viewer; serious forensic work still happens directly in the DB.
 
 ---

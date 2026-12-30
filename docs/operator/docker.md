@@ -55,7 +55,7 @@ any host-side `pufferblow setup` call. The runtime falls back to
 
 ### Memcache
 
-Memcache is required in v1.0 — the API uses it to cache the hot
+Memcache is required — the API uses it to cache the hot
 read paths (Users by id, Server singleton). The bundled
 `memcached:1.6-alpine` service is the default target; the server
 reaches it via the service name `memcached` on the internal network,

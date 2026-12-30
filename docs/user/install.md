@@ -103,8 +103,8 @@ Sign in with the username and password you created in step 4.
 
 ## 6. What to read next
 
-- **[v1.0 release notes](../operator/release-notes-v1.0.md)** —
-  what ships in v1.0 and what's deferred. Read this before
+- **[Roadmap](../roadmap.md)** —
+  what is implemented and what is not. Read this before
   inviting users so you don't surprise them.
 - **[Operator guide](../operator/index.md)** — backups,
   federation, secret rotation, audit log, the CLI surface.
