@@ -1937,8 +1937,8 @@ key, inbox URI, outbox URI, and the `endpoints` block. No auth.
 
 ### `GET /ap/users/{user_id}/outbox`
 
-Local user's federated outbox (their public ActivityPub
-activities). No auth.
+The user's ActivityPub outbox. No auth. It is always empty: nothing Pufferblow sends is
+public.
 
 ### `POST /ap/users/{user_id}/inbox`
 
