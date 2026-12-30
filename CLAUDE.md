@@ -62,6 +62,9 @@ if you've installed `pre-commit`.
 
 ### Tests
 
+CI runs the suite on Python 3.11 and 3.15 (`.github/workflows/tests.yaml`), and the two-server harness
+(`.github/workflows/federation.yaml`, `scripts/run_federation_test.py`).
+
 ```bash
 poetry run pytest                                       # full suite
 poetry run pytest pufferblow/tests/auth/test_signup.py   # one file
