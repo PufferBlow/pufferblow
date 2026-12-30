@@ -1,13 +1,27 @@
-"""Package-wide constants for the PufferBlow server runtime."""
+"""Runtime constants: the version, the home directory and the launch banner."""
+
+from __future__ import annotations
 
 import os
 import platform
+from pathlib import Path
 
-PACKAGE_NAME = "pufferblow"
+#: Kept in step with `version` in pyproject.toml (a test checks they match).
 VERSION = "0.0.1-beta"
-AUTHOR = "ramsy0dev"
-ORG_GITHUB = "https://github.com/pufferblow"
-REPO_GITHUB = "https://github.com/pufferblow/pufferblow"
+
+
+def _resolve_home() -> str:
+    """The directory that holds `.pufferblow`.
+
+    `PUFFERBLOW_HOME` wins when set. It exists because overriding `HOME`/`USERPROFILE` to isolate
+    two instances side by side also moves Poetry's cache and venv, which breaks `poetry run`
+    (the federation test harness is the motivating case). Otherwise it is the user's home.
+    """
+    override = os.environ.get("PUFFERBLOW_HOME", "").strip()
+    return override or str(Path.home())
+
+
+HOME = _resolve_home()
 
 
 def banner(command: str | None = None) -> None:
@@ -18,23 +32,3 @@ def banner(command: str | None = None) -> None:
     if command:
         summary.insert(0, ("command", command))
     print_splash(summary, version=VERSION)
-
-
-CURRENT_PLATFORM = platform.system()
-
-# PUFFERBLOW_HOME overrides where ~/.pufferblow lives, independent of
-# USERPROFILE/HOME. Needed because overriding USERPROFILE/HOME itself (the
-# obvious way to isolate config dirs, e.g. for running two instances side by
-# side) also hijacks Poetry's own cache/venv location on that same
-# variable, breaking `poetry run`. See devp.federation.toml / the
-# federation test harness for the motivating case.
-_home_override = os.environ.get("PUFFERBLOW_HOME", "").strip()
-if _home_override:
-    HOME = _home_override
-    SLASH = "\\" if CURRENT_PLATFORM == "Windows" else "/"
-elif CURRENT_PLATFORM == "Windows":
-    HOME = os.environ["USERPROFILE"]
-    SLASH = "\\"
-else:
-    HOME = os.environ["HOME"]
-    SLASH = "/"

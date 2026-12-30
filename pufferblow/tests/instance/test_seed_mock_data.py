@@ -59,7 +59,7 @@ def test_reactions_and_mentions_are_stored(instance):
 
     reacted = [m for m in _messages("welcome") if m.get("reactions")]
     assert reacted, "expected at least one welcome message with reactions"
-    assert any(any(r["emoji"] == "\U0001F389" for r in m["reactions"]) for m in reacted)
+    assert any(any(r["emoji"] == ":tada:" for r in m["reactions"]) for m in reacted)
     assert any("@grace" in m.get("message", "") for m in _messages("general"))
 
 

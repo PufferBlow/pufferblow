@@ -642,14 +642,9 @@ async def remove_user_from_channel_route(
     if api_initializer.user_manager.has_privilege(
         user_id=to_remove_user_id, privilege_id="view_private_channels"
     ):
-        import pufferblow.core.constants as constants
-
         logger.warning(
-            constants.FAILD_TO_REMOVE_USER_FROM_CHANNEL_TARGETED_USER_IS_AN_ADMIN(
-                user_id=user_id,
-                channel_id=channel_id,
-                to_remove_user_id=to_remove_user_id,
-            )
+            f"User ID: '{user_id}' tried to remove User ID: '{to_remove_user_id}' from channel "
+            f"'{channel_id}', but the target has instance-wide private-channel access."
         )
 
         raise exceptions.HTTPException(

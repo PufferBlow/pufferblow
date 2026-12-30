@@ -152,10 +152,10 @@ async def main():
         check("delete: B (no moderation) may not delete A's message", True, e.code)
 
     # react
-    await b.client.add_reaction(ch, m.id, "🎉")
+    await b.client.add_reaction(ch, m.id, ":tada:")
     ev = await a.wait_for("reaction.added", lambda e: e.data.get("message_id") == m.id)
-    check("react: A sees B's reaction", ev is not None and ev.data["emoji"] == "🎉")
-    await b.client.remove_reaction(ch, m.id, "🎉")
+    check("react: A sees B's reaction", ev is not None and ev.data["emoji"] == ":tada:")
+    await b.client.remove_reaction(ch, m.id, ":tada:")
     ev = await a.wait_for(
         "reaction.removed", lambda e: e.data.get("message_id") == m.id
     )

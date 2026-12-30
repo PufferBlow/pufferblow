@@ -1,16 +1,6 @@
 """Core runtime exports for the PufferBlow server package."""
 
-from pufferblow.core.constants import (
-    AUTHOR,
-    CURRENT_PLATFORM,
-    HOME,
-    ORG_GITHUB,
-    PACKAGE_NAME,
-    REPO_GITHUB,
-    SLASH,
-    VERSION,
-    banner,
-)
+from pufferblow.core.constants import HOME, VERSION, banner
 
 
 def __getattr__(name: str):
@@ -26,16 +16,4 @@ def __getattr__(name: str):
     raise AttributeError(name)
 
 
-__all__ = [
-    "APIInitializer",
-    "api_initializer",
-    "AUTHOR",
-    "CURRENT_PLATFORM",
-    "HOME",
-    "ORG_GITHUB",
-    "PACKAGE_NAME",
-    "REPO_GITHUB",
-    "SLASH",
-    "VERSION",
-    "banner",
-]
+__all__ = ["APIInitializer", "api_initializer", "HOME", "VERSION", "banner"]

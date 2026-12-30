@@ -263,3 +263,18 @@ def test_the_members_list_hides_erased_accounts_and_marks_who_was_removed(
     assert str(gone.user_id) not in listed
     assert listed[str(removed.user_id)]["membership_status"] == "kicked"
     assert listed[str(kept.user_id)]["membership_status"] == "active"
+
+
+def test_removing_someone_with_instance_wide_channel_access_is_a_clean_403(
+    client: TestClient,
+):
+    owner, owner_token = _person(owner=True)
+    target, _ = _person("moderator")  # moderators hold view_private_channels
+
+    reply = client.delete(
+        "/api/v1/channels/some-channel/remove_user",
+        params={"auth_token": owner_token, "to_remove_user_id": str(target.user_id)},
+    )
+
+    assert reply.status_code == 403, reply.text
+    assert "instance-wide private-channel access" in reply.text
