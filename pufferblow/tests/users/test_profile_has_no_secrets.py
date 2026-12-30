@@ -16,8 +16,8 @@ def test_a_users_dict_has_no_credentials():
         username="ada",
         password="$argon2id$hash",
         auth_token="stored-token",
-        auth_token_expire_time=datetime.datetime.now(datetime.timezone.utc),
-        created_at=datetime.datetime.now(datetime.timezone.utc),
+        auth_token_expire_time=datetime.datetime.now(datetime.UTC),
+        created_at=datetime.datetime.now(datetime.UTC),
     )
     user.raw_auth_token = "raw-token"
 

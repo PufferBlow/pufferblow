@@ -1,10 +1,8 @@
 from fastapi import FastAPI
 
 from pufferblow.api.routes.activitypub import router as activitypub_router
-from pufferblow.api.routes.admin import (
-    router as admin_router,
-    set_api_initializer as set_admin_initializer,
-)
+from pufferblow.api.routes.admin import router as admin_router
+from pufferblow.api.routes.admin import set_api_initializer as set_admin_initializer
 from pufferblow.api.routes.assets import router as assets_router
 from pufferblow.api.routes.auth import router as decentralized_auth_router
 from pufferblow.api.routes.bots import router as bots_router
@@ -19,15 +17,13 @@ from pufferblow.api.routes.internal_voice import router as internal_voice_router
 from pufferblow.api.routes.messages import router as messages_router
 from pufferblow.api.routes.moderation import router as moderation_router
 from pufferblow.api.routes.notifications import router as notifications_router
+from pufferblow.api.routes.ping import router as ping_router
 from pufferblow.api.routes.server_access import router as server_access_router
 from pufferblow.api.routes.stickers import router as stickers_router
-from pufferblow.api.routes.storage import (
-    router as storage_router,
-    set_api_initializer as set_storage_initializer,
-)
+from pufferblow.api.routes.storage import router as storage_router
+from pufferblow.api.routes.storage import set_api_initializer as set_storage_initializer
 from pufferblow.api.routes.system import router as system_router
 from pufferblow.api.routes.users import router as users_router
-from pufferblow.api.routes.ping import router as ping_router
 from pufferblow.api.routes.voice import router as voice_router
 from pufferblow.api.routes.websocket import router as websocket_router
 from pufferblow.core.bootstrap import api_initializer

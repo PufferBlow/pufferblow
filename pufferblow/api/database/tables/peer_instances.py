@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import JSON, Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -18,7 +18,9 @@ class PeerInstances(Base):
     #: Lower-cased ``host`` or ``host:port``.
     host: Mapped[str] = mapped_column(String(255), primary_key=True)
     #: ``federating``, ``pending`` (waiting for an admin), ``limited`` or ``blocked``.
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", index=True
+    )
     #: Only the switches an admin changed by hand; the rest follow the status (see ``api/federation/peers.py``).
     policy_overrides: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # What the instance says about itself (nodeinfo); all optional and only ever as fresh as the last look.
@@ -26,11 +28,21 @@ class PeerInstances(Base):
     version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     users_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     contact: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    info_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    info_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # What this instance has seen of it.
-    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
-    last_activity: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_delivery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_seen: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+    last_activity: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_delivery_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     last_delivery_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     #: How long the last successful delivery to it took.
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)

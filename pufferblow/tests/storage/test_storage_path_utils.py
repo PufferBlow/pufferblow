@@ -13,7 +13,10 @@ from pufferblow.api.storage.path_utils import (
 
 def test_normalize_storage_relative_path_accepts_valid_relative_paths() -> None:
     assert normalize_storage_relative_path("avatars/test.png") == "avatars/test.png"
-    assert normalize_storage_relative_path("/avatars\\nested/test.png") == "avatars/nested/test.png"
+    assert (
+        normalize_storage_relative_path("/avatars\\nested/test.png")
+        == "avatars/nested/test.png"
+    )
 
 
 def test_normalize_storage_relative_path_rejects_path_traversal() -> None:

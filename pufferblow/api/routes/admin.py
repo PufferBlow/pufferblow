@@ -15,7 +15,6 @@ from fastapi import APIRouter, exceptions
 from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.database.tables.blocked_ips import BlockedIPS
-from pufferblow.api.logger.logger import logger
 from pufferblow.api.routes.system_routes.shared import require_privilege
 from pufferblow.api.schemas import (
     AuthTokenQuery,
@@ -230,11 +229,15 @@ def get_background_tasks_status_route_enriched(request: AuthTokenQuery) -> dict:
                 "name": meta.get("name", task_id.replace("_", " ").title()),
                 "description": meta.get("description", ""),
                 "schedule_label": meta.get("schedule_label", schedule_label),
-                "last_run": info.get("last_run").isoformat() if info.get("last_run") else None,
+                "last_run": (
+                    info.get("last_run").isoformat() if info.get("last_run") else None
+                ),
             }
         return {"status_code": 200, "tasks": enriched}
     except Exception as e:
-        raise exceptions.HTTPException(status_code=500, detail=f"Failed to get task status: {str(e)}")
+        raise exceptions.HTTPException(
+            status_code=500, detail=f"Failed to get task status: {str(e)}"
+        )
 
 
 @router.post("/api/v1/background-tasks/run", status_code=200)
@@ -251,7 +254,9 @@ async def run_background_task_route(request: RunTaskRequest) -> dict:
         403 FORBIDDEN: User is not server owner
         404 NOT FOUND: Invalid auth_token
     """
-    user_id = await run_in_threadpool(require_privilege, request.auth_token, "manage_background_tasks")
+    user_id = await run_in_threadpool(
+        require_privilege, request.auth_token, "manage_background_tasks"
+    )
 
     try:
         if not hasattr(api_initializer, "background_tasks_manager"):
@@ -288,11 +293,15 @@ def toggle_background_task_route(request: ToggleTaskRequest) -> dict:
 
     try:
         if not hasattr(api_initializer, "background_tasks_manager"):
-            raise exceptions.HTTPException(status_code=400, detail="Background tasks manager not initialized")
+            raise exceptions.HTTPException(
+                status_code=400, detail="Background tasks manager not initialized"
+            )
 
         btm = api_initializer.background_tasks_manager
         if request.task_id not in btm.tasks:
-            raise exceptions.HTTPException(status_code=404, detail=f"Task '{request.task_id}' not found")
+            raise exceptions.HTTPException(
+                status_code=404, detail=f"Task '{request.task_id}' not found"
+            )
 
         if request.enabled:
             btm.enable_task(request.task_id)
@@ -308,7 +317,9 @@ def toggle_background_task_route(request: ToggleTaskRequest) -> dict:
     except exceptions.HTTPException:
         raise
     except Exception as e:
-        raise exceptions.HTTPException(status_code=500, detail=f"Failed to toggle task: {str(e)}")
+        raise exceptions.HTTPException(
+            status_code=500, detail=f"Failed to toggle task: {str(e)}"
+        )
 
 
 @router.post("/api/v1/background-tasks/backup-config", status_code=200)
@@ -342,7 +353,9 @@ def update_backup_config_route(request: BackupConfigRequest) -> dict:
         if hasattr(api_initializer, "background_tasks_manager"):
             btm = api_initializer.background_tasks_manager
             backup_func = (
-                btm.mirror_database if request.mode == "mirror" else btm.create_database_backup
+                btm.mirror_database
+                if request.mode == "mirror"
+                else btm.create_database_backup
             )
             btm.tasks["database_backup"] = {
                 **btm.tasks.get("database_backup", {}),
@@ -352,10 +365,11 @@ def update_backup_config_route(request: BackupConfigRequest) -> dict:
                 "enabled": request.enabled,
             }
             import datetime as _dt
+
             if request.enabled:
-                btm.tasks["database_backup"]["next_run"] = (
-                    _dt.datetime.now() + _dt.timedelta(hours=request.schedule_hours)
-                )
+                btm.tasks["database_backup"][
+                    "next_run"
+                ] = _dt.datetime.now() + _dt.timedelta(hours=request.schedule_hours)
 
         return {
             "status_code": 200,
@@ -365,7 +379,9 @@ def update_backup_config_route(request: BackupConfigRequest) -> dict:
     except exceptions.HTTPException:
         raise
     except Exception as e:
-        raise exceptions.HTTPException(status_code=500, detail=f"Failed to update backup config: {str(e)}")
+        raise exceptions.HTTPException(
+            status_code=500, detail=f"Failed to update backup config: {str(e)}"
+        )
 
 
 @router.post("/api/v1/background-tasks/backup-config/get", status_code=200)

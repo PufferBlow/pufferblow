@@ -24,6 +24,7 @@ def WORKERS(workers_number) -> int:
 
 class InterceptHandler(logging.Handler):
     """InterceptHandler class."""
+
     def emit(self, record):
         # get corresponding Loguru level if it exists
         """Emit."""
@@ -45,6 +46,7 @@ class InterceptHandler(logging.Handler):
 
 class StubbedGunicornLogger(Logger):
     """StubbedGunicornLogger class."""
+
     log_level: str = None
 
     def setup(self, cfg):

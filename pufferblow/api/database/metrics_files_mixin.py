@@ -34,7 +34,7 @@ class DatabaseMetricsFilesMixin:
             except ValueError:
                 return datetime.datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
 
-        return datetime.datetime.now(datetime.timezone.utc)
+        return datetime.datetime.now(datetime.UTC)
 
     def get_user_registration_count_by_period(
         self, start_date: datetime, end_date: datetime
@@ -72,6 +72,7 @@ class DatabaseMetricsFilesMixin:
     def save_chart_data_entry(self, chart_data_entry: ChartData) -> None:
         """Insert or update a chart data entry by logical chart key."""
         with self.database_session() as session:
+
             def apply_entry(target: ChartData) -> None:
                 target.time_start = self._coerce_datetime(chart_data_entry.time_start)
                 target.time_end = self._coerce_datetime(chart_data_entry.time_end)
@@ -94,8 +95,12 @@ class DatabaseMetricsFilesMixin:
             if existing:
                 apply_entry(existing)
             else:
-                chart_data_entry.time_start = self._coerce_datetime(chart_data_entry.time_start)
-                chart_data_entry.time_end = self._coerce_datetime(chart_data_entry.time_end)
+                chart_data_entry.time_start = self._coerce_datetime(
+                    chart_data_entry.time_start
+                )
+                chart_data_entry.time_end = self._coerce_datetime(
+                    chart_data_entry.time_end
+                )
                 chart_data_entry.created_at = self._coerce_datetime(
                     getattr(chart_data_entry, "created_at", None)
                 )
@@ -229,7 +234,9 @@ class DatabaseMetricsFilesMixin:
 
             # Get total channels
             try:
-                total_channels = session.query(func.count(Channels.channel_id)).scalar() or 0
+                total_channels = (
+                    session.query(func.count(Channels.channel_id)).scalar() or 0
+                )
             except Exception:
                 total_channels = 0
 

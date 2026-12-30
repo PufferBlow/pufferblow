@@ -2,18 +2,28 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from pufferblow.api.database.tables.peer_instances import FederationSettings, PeerInstances
-from pufferblow.api.federation.peers import DEFAULT_MODE, MODES, STATUSES, PeerError, effective_policy, validate_policy
+from pufferblow.api.database.tables.peer_instances import (
+    FederationSettings,
+    PeerInstances,
+)
+from pufferblow.api.federation.peers import (
+    DEFAULT_MODE,
+    MODES,
+    STATUSES,
+    PeerError,
+    effective_policy,
+    validate_policy,
+)
 
 
 def _aware(value: datetime | None) -> datetime | None:
     if value is None:
         return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -69,14 +79,20 @@ class DatabaseFederationMixin:
     def list_peers(self) -> list[dict]:
         """Every peer with how many accepted follows link us to it, by host."""
         with self.database_session() as session:
-            rows = list(session.execute(select(PeerInstances).order_by(PeerInstances.host)).scalars())
+            rows = list(
+                session.execute(
+                    select(PeerInstances).order_by(PeerInstances.host)
+                ).scalars()
+            )
             peers = [_peer_dict(row) for row in rows]
         follows = {h["host"]: h for h in self.list_federation_hosts()}
         for peer in peers:
             peer["follows"] = follows.get(peer["host"], {}).get("follows", 0)
         return peers
 
-    def upsert_peer(self, host: str, status: str, added_by: str | None = None) -> tuple[dict, bool]:
+    def upsert_peer(
+        self, host: str, status: str, added_by: str | None = None
+    ) -> tuple[dict, bool]:
         """Add a peer with a status, or return the one that exists unchanged. ``(peer, created)``."""
         if status not in STATUSES:
             raise PeerError(f"status must be one of {list(STATUSES)}.", "status")
@@ -84,7 +100,12 @@ class DatabaseFederationMixin:
             row = session.get(PeerInstances, host)
             created = row is None
             if row is None:
-                row = PeerInstances(host=host, status=status, first_seen=datetime.now(timezone.utc), added_by=added_by)
+                row = PeerInstances(
+                    host=host,
+                    status=status,
+                    first_seen=datetime.now(UTC),
+                    added_by=added_by,
+                )
                 session.add(row)
                 session.commit()
             return _peer_dict(row), created
@@ -109,7 +130,9 @@ class DatabaseFederationMixin:
                 return None
             overrides = dict(row.policy_overrides or {})
             overrides.update(clean)
-            row.policy_overrides = overrides  # a new dict, so the JSON column notices the change
+            row.policy_overrides = (
+                overrides  # a new dict, so the JSON column notices the change
+            )
             session.commit()
             return _peer_dict(row)
 
@@ -126,22 +149,32 @@ class DatabaseFederationMixin:
         with self.database_session() as session:
             row = session.get(PeerInstances, host)
             if row is not None:
-                row.last_activity = datetime.now(timezone.utc)
+                row.last_activity = datetime.now(UTC)
                 session.commit()
 
-    def record_peer_delivery(self, host: str, ok: bool, latency_ms: int | None = None) -> None:
+    def record_peer_delivery(
+        self, host: str, ok: bool, latency_ms: int | None = None
+    ) -> None:
         """Note a delivery attempt to a peer we know about. Latency is kept only for successes."""
         with self.database_session() as session:
             row = session.get(PeerInstances, host)
             if row is None:
                 return
-            row.last_delivery_at = datetime.now(timezone.utc)
+            row.last_delivery_at = datetime.now(UTC)
             row.last_delivery_ok = bool(ok)
             if ok and latency_ms is not None:
                 row.latency_ms = int(latency_ms)
             session.commit()
 
-    def set_peer_info(self, host: str, *, software: str | None, version: str | None, users: int | None, contact: str | None = None) -> dict | None:
+    def set_peer_info(
+        self,
+        host: str,
+        *,
+        software: str | None,
+        version: str | None,
+        users: int | None,
+        contact: str | None = None,
+    ) -> dict | None:
         """What the peer said about itself. A missing value keeps what we had."""
         with self.database_session() as session:
             row = session.get(PeerInstances, host)
@@ -155,6 +188,6 @@ class DatabaseFederationMixin:
                 row.users_count = users
             if contact:
                 row.contact = contact[:255]
-            row.info_checked_at = datetime.now(timezone.utc)
+            row.info_checked_at = datetime.now(UTC)
             session.commit()
             return _peer_dict(row)

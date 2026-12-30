@@ -59,7 +59,9 @@ def backup_now_command() -> None:
     manager = _load_manager()
     config = manager.config
 
-    backup_path = Path(getattr(config, "BACKUP_PATH", "~/.pufferblow/backups")).expanduser()
+    backup_path = Path(
+        getattr(config, "BACKUP_PATH", "~/.pufferblow/backups")
+    ).expanduser()
 
     try:
         asyncio.run(manager.create_database_backup())

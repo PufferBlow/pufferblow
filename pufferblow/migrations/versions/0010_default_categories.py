@@ -8,9 +8,10 @@ Adds ``channel_categories.default_for`` (``text`` or ``voice``: where new channe
 through a rename) and, on an instance with no categories yet, creates the two defaults and puts the channels that
 had no category into them. An instance that already has categories is left as it is.
 """
+
 from __future__ import annotations
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
@@ -19,9 +20,9 @@ from pufferblow.api.database.default_categories import seed_default_categories
 
 # revision identifiers, used by Alembic.
 revision: str = "0010"
-down_revision: Union[str, None] = "0009"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0009"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def _columns() -> set[str]:
@@ -34,7 +35,10 @@ def _columns() -> set[str]:
 def upgrade() -> None:
     columns = _columns()
     if columns and "default_for" not in columns:
-        op.add_column("channel_categories", sa.Column("default_for", sa.String(length=8), nullable=True))
+        op.add_column(
+            "channel_categories",
+            sa.Column("default_for", sa.String(length=8), nullable=True),
+        )
     seed_default_categories(op.get_bind())
 
 

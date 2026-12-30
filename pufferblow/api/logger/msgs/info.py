@@ -21,8 +21,10 @@ def INFO_NEW_USER_SIGNUP_SUCCESSFULLY(user: User) -> str:
 
 def INFO_REQUEST_USER_PROFILE(user_data, viewer_user_id) -> str:
     """Log a profile view (who viewed whom)."""
-    target = user_data["user_id"] if isinstance(user_data, dict) else getattr(
-        user_data, "user_id", "?"
+    target = (
+        user_data["user_id"]
+        if isinstance(user_data, dict)
+        else getattr(user_data, "user_id", "?")
     )
     return f"Profile viewed: viewer={viewer_user_id} target={target}"
 
@@ -35,16 +37,12 @@ def INFO_REQUEST_USERS_LIST(viewer_user_id, auth_token) -> str:
 
 def INFO_UPDATE_USERNAME(user_id, new_username, old_username) -> str:
     """Log a username change in `old → new` form."""
-    return (
-        f"Username changed: user_id={user_id} {old_username!r} → {new_username!r}"
-    )
+    return f"Username changed: user_id={user_id} {old_username!r} → {new_username!r}"
 
 
 def INFO_UPDATE_USER_STATUS(user_id, from_status, to_status) -> str:
     """Log a presence-status change in `from → to` form."""
-    return (
-        f"Status changed: user_id={user_id} {from_status} → {to_status}"
-    )
+    return f"Status changed: user_id={user_id} {from_status} → {to_status}"
 
 
 def INFO_USER_STATUS_UPDATE_SKIPPED(user_id) -> str:
@@ -110,9 +108,7 @@ def INFO_CHANNEL_DELETED(user_id, channel_id) -> str:
 
 def INFO_REQUESTED_CHANNEL_DATA(channel_id, viewer_user_id) -> str:
     """Log a channel-data view."""
-    return (
-        f"Channel viewed: channel_id={channel_id} viewer={viewer_user_id}"
-    )
+    return f"Channel viewed: channel_id={channel_id} viewer={viewer_user_id}"
 
 
 def INFO_CHANNEL_ID_NOT_FOUND(channel_id, viewer_user_id) -> str:
@@ -182,9 +178,7 @@ def CLIENT_IP_BLOCKED(
     )
 
 
-def CLIENT_IP_BLOCKED_SQL_INJECTION(
-    client_ip: str, injection_warnings: int
-) -> str:
+def CLIENT_IP_BLOCKED_SQL_INJECTION(client_ip: str, injection_warnings: int) -> str:
     """Log an IP block triggered by repeated SQL-injection attempts."""
     return (
         f"IP blocked (sql-injection threshold): ip={client_ip} "

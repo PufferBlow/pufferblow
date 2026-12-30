@@ -9,7 +9,7 @@ import hashlib
 import io
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -157,7 +157,9 @@ class StorageManager:
         if mime_type.startswith("image/"):
             if extension in self.GIF_EXTENSIONS:
                 return "gifs"
-            elif extension in self.STICKER_EXTENSIONS and "_sticker" in filename.lower():
+            elif (
+                extension in self.STICKER_EXTENSIONS and "_sticker" in filename.lower()
+            ):
                 return "stickers"
             elif "_avatar" in filename.lower():
                 return "avatars"
@@ -220,7 +222,7 @@ class StorageManager:
                 session.execute(
                     update(FileObjects)
                     .where(FileObjects.file_hash == file_hash)
-                    .values(last_referenced=datetime.now(timezone.utc))
+                    .values(last_referenced=datetime.now(UTC))
                 )
                 session.commit()
         except Exception as exc:
@@ -257,20 +259,35 @@ class StorageManager:
                 )
                 self.MAX_AUDIO_SIZE_MB = self.MAX_DOCUMENT_SIZE_MB
                 self.IMAGE_EXTENSIONS = server_settings.allowed_images_extensions or [
-                    "png", "jpg", "jpeg", "gif", "webp",
+                    "png",
+                    "jpg",
+                    "jpeg",
+                    "gif",
+                    "webp",
                 ]
                 self.STICKER_EXTENSIONS = (
                     server_settings.allowed_stickers_extensions or ["png", "gif"]
                 )
                 self.GIF_EXTENSIONS = server_settings.allowed_gif_extensions or ["gif"]
                 self.VIDEO_EXTENSIONS = server_settings.allowed_videos_extensions or [
-                    "mp4", "webm",
+                    "mp4",
+                    "webm",
                 ]
                 self.AUDIO_EXTENSIONS = self.AUDIO_EXTENSIONS or [
-                    "mp3", "wav", "ogg", "m4a", "aac", "flac", "opus",
+                    "mp3",
+                    "wav",
+                    "ogg",
+                    "m4a",
+                    "aac",
+                    "flac",
+                    "opus",
                 ]
                 self.DOCUMENT_EXTENSIONS = server_settings.allowed_doc_extensions or [
-                    "pdf", "doc", "docx", "txt", "zip",
+                    "pdf",
+                    "doc",
+                    "docx",
+                    "txt",
+                    "zip",
                 ]
         except Exception:
             pass  # Use defaults
@@ -390,7 +407,11 @@ class StorageManager:
         if not mime_type:
             raise HTTPException(status_code=400, detail="Cannot determine file type")
 
-        category = force_category if force_category else self.categorize_file(filename, mime_type)
+        category = (
+            force_category
+            if force_category
+            else self.categorize_file(filename, mime_type)
+        )
         max_size_mb, allowed_extensions = self._size_limit_for_category(category)
 
         if file_size > max_size_mb * 1024 * 1024:
@@ -491,12 +512,12 @@ class StorageManager:
                     # disk; the next upload of the same hash will
                     # retry. Don't crash the upload over a missing
                     # placeholder pointer.
-                    logger.warning(
-                        f"Failed to record LQIP path for {file_hash}: {exc}"
-                    )
+                    logger.warning(f"Failed to record LQIP path for {file_hash}: {exc}")
 
         # Trigger async image optimization for avatars, banners, and images
-        if category in ("avatars", "banners", "images") and mime_type.startswith("image/"):
+        if category in ("avatars", "banners", "images") and mime_type.startswith(
+            "image/"
+        ):
             try:
                 from pufferblow.core.bootstrap import api_initializer
 
@@ -513,7 +534,9 @@ class StorageManager:
                         category=category,
                     )
             except Exception as exc:
-                logger.warning(f"Failed to trigger image optimization for {storage_path}: {exc}")
+                logger.warning(
+                    f"Failed to trigger image optimization for {storage_path}: {exc}"
+                )
 
         storage_base_url = str(self.config.get("base_url", "/storage")).rstrip("/")
         public_url = f"{storage_base_url}/{file_hash}"

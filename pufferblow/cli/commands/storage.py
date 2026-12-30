@@ -43,7 +43,9 @@ def _load_runtime_config_or_exit() -> Config:
 
 def _prompt_provider() -> str:
     """Prompt for selected storage provider."""
-    logger.info("Storage provider:  1) Local   2) AWS S3   3) S3 Compatible   4) Cancel")
+    logger.info(
+        "Storage provider:  1) Local   2) AWS S3   3) S3 Compatible   4) Cancel"
+    )
     return Prompt.ask(
         "Select provider",
         choices=["1", "2", "3", "4"],
@@ -268,7 +270,9 @@ def migrate_storage_command(
         target_config=target_config,
         database_handler=_api_initializer().database_handler,
     )
-    stats = asyncio.run(migrator.migrate_all_files(batch_size=batch_size, dry_run=dry_run))
+    stats = asyncio.run(
+        migrator.migrate_all_files(batch_size=batch_size, dry_run=dry_run)
+    )
 
     logger.success("Migration results:")
     logger.info("  total_files={n}", n=stats["total_files"])

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, exceptions, responses
+from fastapi import APIRouter, responses
 
 from pufferblow.api.errors import ApiError, ErrorCode
 from pufferblow.api.models.config_model import instance_id_of

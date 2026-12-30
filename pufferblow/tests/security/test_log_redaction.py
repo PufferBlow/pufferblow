@@ -26,13 +26,20 @@ JWT = (
 )
 def test_secrets_are_removed_from_access_log_lines(line):
     cleaned = redact(line)
-    for secret in (JWT, "hunter2-secret", "abc123def456", "aaa&", "bbb", "abcdefghijklmnop"):
+    for secret in (
+        JWT,
+        "hunter2-secret",
+        "abc123def456",
+        "aaa&",
+        "bbb",
+        "abcdefghijklmnop",
+    ):
         assert secret not in cleaned
     assert REDACTED in cleaned or "REDACTED" in cleaned
 
 
 def test_the_rest_of_the_line_is_kept_so_logs_stay_useful():
-    cleaned = redact('GET /api/v1/users/list?auth_token=abcdefgh1234&page=2 HTTP/1.1')
+    cleaned = redact("GET /api/v1/users/list?auth_token=abcdefgh1234&page=2 HTTP/1.1")
     assert cleaned == f"GET /api/v1/users/list?auth_token={REDACTED}&page=2 HTTP/1.1"
 
 
@@ -44,13 +51,20 @@ def test_bare_tokens_are_found_anywhere_in_the_text():
 
 
 def test_ordinary_text_is_untouched():
-    for text in ("", "Server ready", "user token_count=3 password policy loaded", "GET /api/v1/users/list HTTP/1.1"):
+    for text in (
+        "",
+        "Server ready",
+        "user token_count=3 password policy loaded",
+        "GET /api/v1/users/list HTTP/1.1",
+    ):
         assert redact(text) == text
 
 
 def test_the_logging_patcher_redacts_every_sink():
     captured = []
-    handler_id = logger.add(lambda message: captured.append(message.record["message"]), level="INFO")
+    handler_id = logger.add(
+        lambda message: captured.append(message.record["message"]), level="INFO"
+    )
     previous = logger._core.extra  # keep the global config intact for other tests
     try:
         with logger.contextualize():
@@ -67,7 +81,12 @@ def test_the_logging_patcher_redacts_every_sink():
 def test_hostile_input_is_scanned_in_linear_time():
     import time
 
-    for payload in ("eyJ-" * 40_000, "pbb_" + "a" * 100_000, "bearer " + " " * 100_000 + "x", "token=" * 20_000):
+    for payload in (
+        "eyJ-" * 40_000,
+        "pbb_" + "a" * 100_000,
+        "bearer " + " " * 100_000 + "x",
+        "token=" * 20_000,
+    ):
         started = time.perf_counter()
         redact(payload)
         assert time.perf_counter() - started < 1.0, payload[:12]

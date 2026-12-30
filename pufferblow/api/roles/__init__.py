@@ -3,8 +3,8 @@
 from pufferblow.api.roles.constants import (
     DEFAULT_ROLE_ID,
     IMMUTABLE_ROLE_IDS,
-    RESERVED_ROLE_IDS,
     OWNER_ROLE_ID,
+    RESERVED_ROLE_IDS,
     SYSTEM_ROLE_IDS,
 )
 

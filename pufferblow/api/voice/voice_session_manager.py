@@ -7,9 +7,9 @@ import hmac
 import json
 import secrets
 import threading
-from urllib.parse import urlsplit, urlunsplit
 import uuid
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from sqlalchemy import and_, desc, func, select, update
 
@@ -23,8 +23,8 @@ from pufferblow.api.database.tables.voice_sessions import (
     VoiceSessionEvent,
     VoiceSessionParticipant,
 )
-from pufferblow.api.websocket.websocket_manager import WebSocketsManager
 from pufferblow.api.models.config_model import instance_id_of
+from pufferblow.api.websocket.websocket_manager import WebSocketsManager
 
 
 class VoiceSessionManager:
@@ -126,11 +126,14 @@ class VoiceSessionManager:
 
     def _normalized_internal_api_base(self) -> str:
         """Normalize server callback base for the current media-sfu contract."""
-        raw_base = getattr(
-            self.database_handler.config,
-            "RTC_INTERNAL_API_BASE",
-            self._default_internal_api_base(),
-        ) or self._default_internal_api_base()
+        raw_base = (
+            getattr(
+                self.database_handler.config,
+                "RTC_INTERNAL_API_BASE",
+                self._default_internal_api_base(),
+            )
+            or self._default_internal_api_base()
+        )
         trimmed = str(raw_base).strip().rstrip("/")
         if not trimmed:
             return self._default_internal_api_base()
@@ -179,9 +182,9 @@ class VoiceSessionManager:
     def _build_media_quality_payload(self) -> dict[str, Any]:
         """Build instance-authoritative media quality defaults."""
         cfg = self.database_handler.config
-        default_profile = str(
-            getattr(cfg, "RTC_DEFAULT_QUALITY_PROFILE", "balanced")
-        ).strip().lower()
+        default_profile = (
+            str(getattr(cfg, "RTC_DEFAULT_QUALITY_PROFILE", "balanced")).strip().lower()
+        )
         if default_profile not in {"low", "balanced", "high"}:
             default_profile = "balanced"
 
@@ -190,9 +193,7 @@ class VoiceSessionManager:
             "audio": {
                 "sample_rate_hz": int(getattr(cfg, "RTC_AUDIO_SAMPLE_RATE_HZ", 48000)),
                 "channels": int(getattr(cfg, "RTC_AUDIO_CHANNELS", 1)),
-                "stereo_enabled": bool(
-                    getattr(cfg, "RTC_AUDIO_STEREO_ENABLED", False)
-                ),
+                "stereo_enabled": bool(getattr(cfg, "RTC_AUDIO_STEREO_ENABLED", False)),
                 "dtx_enabled": bool(getattr(cfg, "RTC_AUDIO_DTX_ENABLED", True)),
                 "fec_enabled": bool(getattr(cfg, "RTC_AUDIO_FEC_ENABLED", True)),
                 "profiles": {
@@ -228,9 +229,7 @@ class VoiceSessionManager:
                             getattr(cfg, "RTC_VIDEO_BITRATE_BALANCED_KBPS", 1500)
                         ),
                         "width": int(getattr(cfg, "RTC_VIDEO_WIDTH_BALANCED", 1280)),
-                        "height": int(
-                            getattr(cfg, "RTC_VIDEO_HEIGHT_BALANCED", 720)
-                        ),
+                        "height": int(getattr(cfg, "RTC_VIDEO_HEIGHT_BALANCED", 720)),
                         "fps": int(getattr(cfg, "RTC_VIDEO_FPS_BALANCED", 30)),
                     },
                     "high": {
@@ -275,7 +274,7 @@ class VoiceSessionManager:
         session_id: str,
     ) -> tuple[str, dict[str, Any], datetime.datetime]:
         """Create signed one-time join JWT payload and token string."""
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         exp = now + datetime.timedelta(seconds=self.join_token_ttl_seconds)
         jti = secrets.token_hex(12)
 
@@ -308,7 +307,9 @@ class VoiceSessionManager:
 
         return f"{signing_input}.{signature_segment}", payload, exp
 
-    def _decode_join_token(self, join_token: str, verify_exp: bool = True) -> dict[str, Any]:
+    def _decode_join_token(
+        self, join_token: str, verify_exp: bool = True
+    ) -> dict[str, Any]:
         """Decode and validate a signed join JWT."""
         parts = join_token.split(".")
         if len(parts) != 3:
@@ -331,7 +332,7 @@ class VoiceSessionManager:
             raise ValueError("Join token target instance mismatch")
 
         if verify_exp:
-            now_ts = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+            now_ts = int(datetime.datetime.now(datetime.UTC).timestamp())
             if int(payload.get("exp", 0)) <= now_ts:
                 raise ValueError("Join token expired")
 
@@ -357,7 +358,9 @@ class VoiceSessionManager:
             )
         )
 
-    def _active_session_by_channel(self, db_session, channel_id: str) -> VoiceSession | None:
+    def _active_session_by_channel(
+        self, db_session, channel_id: str
+    ) -> VoiceSession | None:
         """Load most recent active session for a channel."""
         stmt = (
             select(VoiceSession)
@@ -374,7 +377,7 @@ class VoiceSessionManager:
 
     def _mark_stale_instances_dead(self, db_session) -> None:
         """Flip any instance whose heartbeat has lapsed to 'dead'."""
-        stale_cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        stale_cutoff = datetime.datetime.now(datetime.UTC) - datetime.timedelta(
             seconds=self.instance_heartbeat_stale_seconds
         )
         db_session.execute(
@@ -437,7 +440,7 @@ class VoiceSessionManager:
     ) -> None:
         """Upsert a media-sfu instance's registry row from its periodic heartbeat."""
         normalized_signaling_url = self._normalize_signaling_url(signaling_url)
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
 
         with self.database_handler.database_session() as db_session:
             row = db_session.get(MediaSFUInstance, instance_id)
@@ -563,7 +566,9 @@ class VoiceSessionManager:
                         else self.signaling_url
                     ),
                     sfu_instance_id=(
-                        chosen_instance.instance_id if chosen_instance is not None else None
+                        chosen_instance.instance_id
+                        if chosen_instance is not None
+                        else None
                     ),
                     is_active=True,
                     created_by=str(user_id),
@@ -580,9 +585,8 @@ class VoiceSessionManager:
                     if session_row.sfu_instance_id
                     else None
                 )
-                instance_unusable = (
-                    session_row.sfu_instance_id is not None
-                    and (current_instance is None or current_instance.status != "active")
+                instance_unusable = session_row.sfu_instance_id is not None and (
+                    current_instance is None or current_instance.status != "active"
                 )
 
                 if instance_unusable:
@@ -595,7 +599,9 @@ class VoiceSessionManager:
                         else self.signaling_url
                     )
                     session_row.sfu_instance_id = (
-                        chosen_instance.instance_id if chosen_instance is not None else None
+                        chosen_instance.instance_id
+                        if chosen_instance is not None
+                        else None
                     )
                 else:
                     normalized_signaling_url = self._normalize_signaling_url(
@@ -612,7 +618,7 @@ class VoiceSessionManager:
             )
             participant = db_session.execute(participant_stmt).scalar_one_or_none()
 
-            now = datetime.datetime.now(datetime.timezone.utc)
+            now = datetime.datetime.now(datetime.UTC)
             if participant is None:
                 participant = VoiceSessionParticipant(
                     session_id=session_row.session_id,
@@ -664,7 +670,9 @@ class VoiceSessionManager:
                     VoiceSessionParticipant.is_connected.is_(True),
                 )
             )
-            participant_count = int(db_session.execute(connected_count_stmt).scalar() or 0)
+            participant_count = int(
+                db_session.execute(connected_count_stmt).scalar() or 0
+            )
 
             db_session.commit()
 
@@ -685,7 +693,7 @@ class VoiceSessionManager:
         """Validate and consume one-time join token (replay-protected)."""
         payload = self._decode_join_token(join_token=join_token, verify_exp=True)
         token_hash = hashlib.sha256(join_token.encode("utf-8")).hexdigest()
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
 
         with self.database_handler.database_session() as db_session:
             token_stmt = select(VoiceJoinToken).where(
@@ -724,7 +732,9 @@ class VoiceSessionManager:
     def get_session_status(self, session_id: str) -> dict[str, Any] | None:
         """Return voice session status payload for API responses."""
         with self.database_handler.database_session() as db_session:
-            session_stmt = select(VoiceSession).where(VoiceSession.session_id == session_id)
+            session_stmt = select(VoiceSession).where(
+                VoiceSession.session_id == session_id
+            )
             session_row = db_session.execute(session_stmt).scalar_one_or_none()
             if session_row is None:
                 return None
@@ -746,8 +756,12 @@ class VoiceSessionManager:
                     "is_speaking": row.is_speaking,
                     "joined_at": row.joined_at.isoformat() if row.joined_at else None,
                     # connected_at is the canonical field expected by the frontend transport layer
-                    "connected_at": row.joined_at.isoformat() if row.joined_at else None,
-                    "disconnected_at": row.disconnected_at.isoformat() if row.disconnected_at else None,
+                    "connected_at": (
+                        row.joined_at.isoformat() if row.joined_at else None
+                    ),
+                    "disconnected_at": (
+                        row.disconnected_at.isoformat() if row.disconnected_at else None
+                    ),
                 }
                 for row in participant_rows
             ]
@@ -775,7 +789,7 @@ class VoiceSessionManager:
         if value is None:
             return None
         if value.tzinfo is None:
-            value = value.replace(tzinfo=datetime.timezone.utc)
+            value = value.replace(tzinfo=datetime.UTC)
         return value.isoformat()
 
     def get_active_session_for_channel(self, channel_id: str) -> dict[str, Any] | None:
@@ -788,10 +802,12 @@ class VoiceSessionManager:
 
     def leave_session(self, *, user_id: str, session_id: str) -> dict[str, Any]:
         """Mark participant disconnected and auto-end empty sessions."""
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
 
         with self.database_handler.database_session() as db_session:
-            session_stmt = select(VoiceSession).where(VoiceSession.session_id == session_id)
+            session_stmt = select(VoiceSession).where(
+                VoiceSession.session_id == session_id
+            )
             session_row = db_session.execute(session_stmt).scalar_one_or_none()
             if session_row is None:
                 raise ValueError("Voice session not found")
@@ -824,7 +840,9 @@ class VoiceSessionManager:
                     VoiceSessionParticipant.is_connected.is_(True),
                 )
             )
-            connected_count = int(db_session.execute(connected_count_stmt).scalar() or 0)
+            connected_count = int(
+                db_session.execute(connected_count_stmt).scalar() or 0
+            )
 
             session_ended = False
             if connected_count == 0 and session_row.is_active:
@@ -848,14 +866,18 @@ class VoiceSessionManager:
                 "session_ended": session_ended,
             }
 
-    def leave_session_by_channel(self, *, user_id: str, channel_id: str) -> dict[str, Any]:
+    def leave_session_by_channel(
+        self, *, user_id: str, channel_id: str
+    ) -> dict[str, Any]:
         """Leave current active session in a given channel."""
         active = self.get_active_session_for_channel(channel_id=channel_id)
         if active is None:
             raise ValueError("No active voice session for this channel")
         return self.leave_session(user_id=user_id, session_id=active["session_id"])
 
-    def leave_all_active_sessions_for_user(self, *, user_id: str) -> list[dict[str, Any]]:
+    def leave_all_active_sessions_for_user(
+        self, *, user_id: str
+    ) -> list[dict[str, Any]]:
         """Leave all active voice sessions the user is currently connected to."""
         from loguru import logger as _logger
 
@@ -875,7 +897,9 @@ class VoiceSessionManager:
                 result = self.leave_session(user_id=user_id, session_id=session_id)
                 results.append(result)
             except Exception as exc:
-                _logger.warning(f"Failed to leave voice session {session_id} for user {user_id}: {exc}")
+                _logger.warning(
+                    f"Failed to leave voice session {session_id} for user {user_id}: {exc}"
+                )
         return results
 
     def apply_action(
@@ -935,7 +959,9 @@ class VoiceSessionManager:
                 "is_speaking": participant.is_speaking,
             }
 
-    def process_internal_event(self, event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def process_internal_event(
+        self, event_type: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
         """Apply state updates emitted by SFU runtime."""
         session_id = str(payload.get("session_id", ""))
         user_id = str(payload.get("user_id", "")) if payload.get("user_id") else None
@@ -943,10 +969,12 @@ class VoiceSessionManager:
         if not session_id:
             raise ValueError("Missing session_id in internal event payload")
 
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
 
         with self.database_handler.database_session() as db_session:
-            session_stmt = select(VoiceSession).where(VoiceSession.session_id == session_id)
+            session_stmt = select(VoiceSession).where(
+                VoiceSession.session_id == session_id
+            )
             session_row = db_session.execute(session_stmt).scalar_one_or_none()
             if session_row is None:
                 raise ValueError("Voice session not found")
@@ -969,7 +997,9 @@ class VoiceSessionManager:
                     )
                     db_session.add(participant)
                 else:
-                    participant.username = str(payload.get("username") or participant.username or user_id)
+                    participant.username = str(
+                        payload.get("username") or participant.username or user_id
+                    )
                     participant.is_connected = True
                     participant.disconnected_at = None
                 if "is_muted" in payload:
@@ -988,7 +1018,9 @@ class VoiceSessionManager:
                 )
                 participant = db_session.execute(participant_stmt).scalar_one_or_none()
                 if participant is not None:
-                    participant.username = str(payload.get("username") or participant.username or user_id)
+                    participant.username = str(
+                        payload.get("username") or participant.username or user_id
+                    )
                     participant.is_connected = False
                     participant.is_speaking = False
                     participant.disconnected_at = now
@@ -1037,7 +1069,9 @@ class VoiceSessionManager:
                     VoiceSessionParticipant.is_connected.is_(True),
                 )
             )
-            participant_count = int(db_session.execute(connected_count_stmt).scalar() or 0)
+            participant_count = int(
+                db_session.execute(connected_count_stmt).scalar() or 0
+            )
 
             db_session.commit()
 
@@ -1047,11 +1081,14 @@ class VoiceSessionManager:
                 "event_type": event_type,
                 "user_id": user_id,
                 "participant_count": participant_count,
-                "session_ended": event_type == "session_ended" or not session_row.is_active,
+                "session_ended": event_type == "session_ended"
+                or not session_row.is_active,
                 "payload": payload,
             }
 
-    def verify_internal_signature(self, body: bytes, signature_header: str | None) -> bool:
+    def verify_internal_signature(
+        self, body: bytes, signature_header: str | None
+    ) -> bool:
         """Validate HMAC signature for internal SFU->API callbacks."""
         if not signature_header:
             return False
@@ -1096,7 +1133,7 @@ class VoiceSessionManager:
         except ValueError:
             return False
 
-        now_ts = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+        now_ts = int(datetime.datetime.now(datetime.UTC).timestamp())
         if abs(now_ts - timestamp) > self.bootstrap_signature_ttl_seconds:
             return False
 
@@ -1108,9 +1145,7 @@ class VoiceSessionManager:
         if incoming.startswith("sha256="):
             incoming = incoming.split("=", 1)[1]
 
-        signed_payload = (
-            f"{timestamp}.{nonce}.".encode("utf-8") + body
-        )
+        signed_payload = f"{timestamp}.{nonce}.".encode() + body
         expected = hmac.new(
             self.bootstrap_secret.encode("utf-8"),
             signed_payload,
@@ -1155,9 +1190,7 @@ class VoiceSessionManager:
             "ws_ping_interval_seconds": int(
                 getattr(cfg, "RTC_WS_PING_INTERVAL_SECONDS", 20)
             ),
-            "ws_pong_wait_seconds": int(
-                getattr(cfg, "RTC_WS_PONG_WAIT_SECONDS", 45)
-            ),
+            "ws_pong_wait_seconds": int(getattr(cfg, "RTC_WS_PONG_WAIT_SECONDS", 45)),
             "ws_read_limit_bytes": int(
                 getattr(cfg, "RTC_WS_READ_LIMIT_BYTES", 1_048_576)
             ),

@@ -14,7 +14,12 @@ class ChartData(Base):
 
     __tablename__ = "chart_data"
     __table_args__ = (
-        UniqueConstraint("chart_type", "period_type", "time_key", name="uq_chart_data_type_period_key"),
+        UniqueConstraint(
+            "chart_type",
+            "period_type",
+            "time_key",
+            name="uq_chart_data_type_period_key",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

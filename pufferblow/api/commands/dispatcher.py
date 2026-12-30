@@ -10,7 +10,6 @@ is ever emitted for a mutation that failed.
 from __future__ import annotations
 
 import asyncio
-
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -51,7 +50,9 @@ class ConnectionContext:
     #: that ran in a worker thread is only trusted if this did not move while it ran.
     access_version: int = 0
 
-    async def in_thread_unless_access_changed(self, fn: Callable[..., Any], *args: Any, attempts: int = 3) -> Any:
+    async def in_thread_unless_access_changed(
+        self, fn: Callable[..., Any], *args: Any, attempts: int = 3
+    ) -> Any:
         """Run ``fn`` in a worker thread; repeat it if access changed meanwhile, so a result
         computed from stale permissions is never acted on."""
         for _ in range(attempts):
@@ -97,12 +98,18 @@ class CommandDispatcher:
     ) -> None:
         self._registry = registry
         self._store = idempotency_store
-        self._principal_limiter = principal_limiter or RateLimiter(capacity=30, refill_per_second=10)
-        self._connection_limiter = connection_limiter or RateLimiter(capacity=20, refill_per_second=5)
+        self._principal_limiter = principal_limiter or RateLimiter(
+            capacity=30, refill_per_second=10
+        )
+        self._connection_limiter = connection_limiter or RateLimiter(
+            capacity=20, refill_per_second=5
+        )
 
     # ── public API ────────────────────────────────────────────
 
-    async def dispatch(self, ctx: ConnectionContext, raw: str | bytes | dict) -> DispatchResult:
+    async def dispatch(
+        self, ctx: ConnectionContext, raw: str | bytes | dict
+    ) -> DispatchResult:
         started = time.perf_counter()
         command_id: str | None = None
         name = "unknown"
@@ -114,28 +121,38 @@ class CommandDispatcher:
 
             spec = self._registry.get(name)
             if spec is None:
-                raise ProtocolError(ProtocolErrorCode.UNKNOWN_COMMAND, f"Unknown command '{name[:64]}'.")
+                raise ProtocolError(
+                    ProtocolErrorCode.UNKNOWN_COMMAND, f"Unknown command '{name[:64]}'."
+                )
 
             data = self._validate_data(spec, envelope.data)
             self._enforce_rate_limit(ctx)
             if ctx.revalidate is not None:
                 # Expired, revoked or banned credentials stop working mid-connection, and role
                 # changes take effect on the next command.
-                ctx.principal = await ctx.in_thread_unless_access_changed(ctx.revalidate)  # a database lookup
+                ctx.principal = await ctx.in_thread_unless_access_changed(
+                    ctx.revalidate
+                )  # a database lookup
 
             output, duplicate = await self._run(spec, ctx, data, envelope.name)
             reply = build_ack(envelope.id, output.result)
             if duplicate:
                 reply["data"]["duplicate"] = True
             self._record(name, "duplicate" if duplicate else "ok", started, ctx)
-            return DispatchResult(reply=reply, events=[] if duplicate else output.events)
+            return DispatchResult(
+                reply=reply, events=[] if duplicate else output.events
+            )
 
         except Exception as exc:  # noqa: BLE001 - everything becomes a protocol error
             code, message, retry_after = to_wire_error(exc)
             if code == ProtocolErrorCode.INTERNAL:
-                logger.opt(exception=exc).error(f"Command failed unexpectedly | command={name}")
+                logger.opt(exception=exc).error(
+                    f"Command failed unexpectedly | command={name}"
+                )
             self._record(name, code.lower(), started, ctx, code=code)
-            return DispatchResult(reply=build_error(command_id, code, message, retry_after=retry_after))
+            return DispatchResult(
+                reply=build_error(command_id, code, message, retry_after=retry_after)
+            )
 
     # ── steps ─────────────────────────────────────────────────
 
@@ -144,18 +161,27 @@ class CommandDispatcher:
             return raw
         size = len(raw)
         if size > MAX_FRAME_BYTES:
-            raise ProtocolError(ProtocolErrorCode.PAYLOAD_TOO_LARGE, "Frame is too large.")
+            raise ProtocolError(
+                ProtocolErrorCode.PAYLOAD_TOO_LARGE, "Frame is too large."
+            )
         try:
             frame = json.loads(raw)
         except (ValueError, UnicodeDecodeError):
-            raise ProtocolError(ProtocolErrorCode.MALFORMED, "Frame is not valid JSON.") from None
+            raise ProtocolError(
+                ProtocolErrorCode.MALFORMED, "Frame is not valid JSON."
+            ) from None
         if not isinstance(frame, dict):
-            raise ProtocolError(ProtocolErrorCode.MALFORMED, "Frame must be a JSON object.")
+            raise ProtocolError(
+                ProtocolErrorCode.MALFORMED, "Frame must be a JSON object."
+            )
         return frame
 
     def _validate_envelope(self, frame: dict[str, Any]) -> CommandEnvelope:
         if frame.get("type") != "command":
-            raise ProtocolError(ProtocolErrorCode.MALFORMED, "Only frames of type 'command' are accepted.")
+            raise ProtocolError(
+                ProtocolErrorCode.MALFORMED,
+                "Only frames of type 'command' are accepted.",
+            )
         version = frame.get("version")
         if version not in SUPPORTED_VERSIONS or isinstance(version, bool):
             raise ProtocolError(
@@ -167,20 +193,29 @@ class CommandDispatcher:
         try:
             return CommandEnvelope.model_validate(frame)
         except ValidationError as exc:
-            raise ProtocolError(ProtocolErrorCode.MALFORMED, f"Invalid command envelope: {self._fields(exc)}.") from None
+            raise ProtocolError(
+                ProtocolErrorCode.MALFORMED,
+                f"Invalid command envelope: {self._fields(exc)}.",
+            ) from None
 
     def _validate_data(self, spec: CommandSpec, data: dict[str, Any]) -> BaseModel:
         try:
             return spec.schema.model_validate(data)
         except ValidationError as exc:
             raise ProtocolError(
-                ProtocolErrorCode.VALIDATION_FAILED, f"Invalid data for {spec.name}: {self._fields(exc)}."
+                ProtocolErrorCode.VALIDATION_FAILED,
+                f"Invalid data for {spec.name}: {self._fields(exc)}.",
             ) from None
 
     @staticmethod
     def _fields(exc: ValidationError) -> str:
         # Field names and error kinds only: never echo the values a client sent.
-        parts = sorted({f"{'.'.join(str(p) for p in e['loc']) or 'frame'} ({e['type']})" for e in exc.errors()})
+        parts = sorted(
+            {
+                f"{'.'.join(str(p) for p in e['loc']) or 'frame'} ({e['type']})"
+                for e in exc.errors()
+            }
+        )
         return ", ".join(parts[:6])
 
     def _enforce_rate_limit(self, ctx: ConnectionContext) -> None:
@@ -189,40 +224,73 @@ class CommandDispatcher:
             wait = self._principal_limiter.check(ctx.principal.id)
         if wait is not None:
             metrics.incr("rate_limited")
-            raise ProtocolError(ProtocolErrorCode.RATE_LIMITED, "You are sending commands too quickly.", retry_after=wait)
+            raise ProtocolError(
+                ProtocolErrorCode.RATE_LIMITED,
+                "You are sending commands too quickly.",
+                retry_after=wait,
+            )
 
-    async def _run(self, spec: CommandSpec, ctx: ConnectionContext, data: BaseModel, name: str) -> tuple[HandlerOutput, bool]:
-        key = spec.idempotency_key(data) if spec.idempotency_key and self._store else None
+    async def _run(
+        self, spec: CommandSpec, ctx: ConnectionContext, data: BaseModel, name: str
+    ) -> tuple[HandlerOutput, bool]:
+        key = (
+            spec.idempotency_key(data) if spec.idempotency_key and self._store else None
+        )
         if key is None:
             return await spec.handler(ctx, data), False
 
         principal_id = ctx.principal.id
-        state, stored = await asyncio.to_thread(self._store.reserve_idempotency_key, principal_id, name, key)
+        state, stored = await asyncio.to_thread(
+            self._store.reserve_idempotency_key, principal_id, name, key
+        )
         if state == "completed":
             metrics.incr("duplicate_commands")
             return HandlerOutput(result=stored or {}), True
         if state == "in_progress":
             metrics.incr("duplicate_commands")
             raise ProtocolError(
-                ProtocolErrorCode.CONFLICT, "This command is still being processed. Retry shortly.", retry_after=1.0
+                ProtocolErrorCode.CONFLICT,
+                "This command is still being processed. Retry shortly.",
+                retry_after=1.0,
             )
 
         try:
             output = await spec.handler(ctx, data)
         except BaseException:
             # Nothing was committed, or we cannot tell: free the key so a retry runs for real.
-            await asyncio.shield(asyncio.to_thread(self._store.release_idempotency_key, principal_id, name, key))
+            await asyncio.shield(
+                asyncio.to_thread(
+                    self._store.release_idempotency_key, principal_id, name, key
+                )
+            )
             raise
-        await asyncio.to_thread(self._store.complete_idempotency_key, principal_id, name, key, output.result)
+        await asyncio.to_thread(
+            self._store.complete_idempotency_key, principal_id, name, key, output.result
+        )
         return output, False
 
-    def _record(self, name: str, outcome: str, started: float, ctx: ConnectionContext, *, code: str | None = None) -> None:
+    def _record(
+        self,
+        name: str,
+        outcome: str,
+        started: float,
+        ctx: ConnectionContext,
+        *,
+        code: str | None = None,
+    ) -> None:
         elapsed = time.perf_counter() - started
         metrics.incr(f"commands.{name}.{outcome}")
         metrics.observe_latency(name, elapsed)
-        if code in (ProtocolErrorCode.PERMISSION_DENIED, ProtocolErrorCode.UNAUTHENTICATED):
+        if code in (
+            ProtocolErrorCode.PERMISSION_DENIED,
+            ProtocolErrorCode.UNAUTHENTICATED,
+        ):
             metrics.incr("authorization_failures")
-        elif code in (ProtocolErrorCode.VALIDATION_FAILED, ProtocolErrorCode.MALFORMED, ProtocolErrorCode.UNKNOWN_COMMAND):
+        elif code in (
+            ProtocolErrorCode.VALIDATION_FAILED,
+            ProtocolErrorCode.MALFORMED,
+            ProtocolErrorCode.UNKNOWN_COMMAND,
+        ):
             metrics.incr("validation_failures")
         # Deliberately no payload, no tokens, no message text.
         logger.info(

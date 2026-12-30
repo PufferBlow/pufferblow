@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import JSON, DateTime, String
-from pufferblow.api.database.tables.uuid_type import SA_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 # Base
 from pufferblow.api.database.tables.declarative_base import Base
+from pufferblow.api.database.tables.uuid_type import SA_UUID
 from pufferblow.api.utils.profile_settings import effective_profile_settings
 
 
@@ -49,7 +49,9 @@ class Users(Base):
     user_id: Mapped[UUID] = mapped_column(
         SA_UUID(as_uuid=True), primary_key=True, default=uuid4
     )
-    username: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    username: Mapped[str] = mapped_column(
+        String(64), nullable=False, unique=True, index=True
+    )
     password: Mapped[str] = mapped_column(String, default="")
     about: Mapped[str | None] = mapped_column(String, nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -72,14 +74,14 @@ class Users(Base):
     pronouns: Mapped[str | None] = mapped_column(String(40), nullable=True)
     custom_status: Mapped[str | None] = mapped_column(String(60), nullable=True)
     profile_settings: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    inbox_id: Mapped[UUID | None] = mapped_column(
-        SA_UUID(as_uuid=True), nullable=True
-    )
+    inbox_id: Mapped[UUID | None] = mapped_column(SA_UUID(as_uuid=True), nullable=True)
     origin_server: Mapped[str] = mapped_column(String(255), default="", index=True)
     status: Mapped[str] = mapped_column(String(24), default="offline", index=True)
     roles_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     # ``active``; ``pending`` while someone waits for a request-to-join to be decided (no sign-in until then); ``denied``.
-    membership_status: Mapped[str] = mapped_column(String(12), nullable=False, default="active", server_default="active")
+    membership_status: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="active", server_default="active"
+    )
     last_seen: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     joined_servers_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     auth_token: Mapped[str] = mapped_column(String, default="", index=True)
@@ -88,12 +90,12 @@ class Users(Base):
         DateTime, nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
     )
 
     def __repr__(self) -> str:

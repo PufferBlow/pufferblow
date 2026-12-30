@@ -50,9 +50,9 @@ treat that as "we don't know — let it through" (fail-open).
 
 from __future__ import annotations
 
+import contextvars
 import pickle
 import random
-import contextvars
 import threading
 import time
 from collections import OrderedDict
@@ -60,12 +60,13 @@ from typing import Any
 
 from loguru import logger
 
-
 #: What this request has already read from the cache (raw bytes by key), or None outside a request. One request asks for
 #: the same person's record several times (the caller check, the membership check, the profile itself); the first read
 #: goes to memcached, the rest are answered from here, and each caller still gets its own fresh copy (the bytes are
 #: unpickled on every read). A write or a delete of a key in this request replaces or drops it here too.
-_request_reads: contextvars.ContextVar[dict | None] = contextvars.ContextVar("pufferblow_cache_reads", default=None)
+_request_reads: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "pufferblow_cache_reads", default=None
+)
 
 
 def begin_request_reads() -> contextvars.Token:
@@ -237,6 +238,7 @@ class MemcacheCache:
 # Process-local two-tier cache
 # ───────────────────────────────────────────────────────────────────
 
+
 class ProcessLocalCache:
     """Tiny bounded LRU that sits in front of memcache for hot keys.
 
@@ -358,10 +360,28 @@ def _looks_publicly_reachable(host: str) -> bool:
     # name like "memcached" or "pufferblow-memcached").
     if h in ("localhost", "127.0.0.1", "::1"):
         return False
-    if h.startswith(("10.", "192.168.", "172.16.", "172.17.", "172.18.",
-                     "172.19.", "172.20.", "172.21.", "172.22.", "172.23.",
-                     "172.24.", "172.25.", "172.26.", "172.27.", "172.28.",
-                     "172.29.", "172.30.", "172.31.")):
+    if h.startswith(
+        (
+            "10.",
+            "192.168.",
+            "172.16.",
+            "172.17.",
+            "172.18.",
+            "172.19.",
+            "172.20.",
+            "172.21.",
+            "172.22.",
+            "172.23.",
+            "172.24.",
+            "172.25.",
+            "172.26.",
+            "172.27.",
+            "172.28.",
+            "172.29.",
+            "172.30.",
+            "172.31.",
+        )
+    ):
         return False
     if "." not in h:
         # Bare hostname — almost always a docker service name on the
@@ -419,6 +439,7 @@ def get_cache(config) -> MemcacheCache:
 # invalidation code can match the same key shapes the readers use
 # without depending on string formatting at call sites.
 # ───────────────────────────────────────────────────────────────────
+
 
 def user_key(user_id: str) -> str:
     """Cache key for a `Users` row keyed by `user_id`."""

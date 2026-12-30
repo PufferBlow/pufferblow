@@ -17,18 +17,19 @@ pair still collides into one row either way (the unique constraint on
 directions for the same pair independently is a larger follow-up, not a
 blocker for exposing the collections that already work correctly).
 """
+
 from __future__ import annotations
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0002"
-down_revision: Union[str, None] = "0001"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0001"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -43,7 +44,12 @@ def upgrade() -> None:
     if "direction" not in existing:
         op.add_column(
             "activitypub_follows",
-            sa.Column("direction", sa.String(length=16), nullable=False, server_default="incoming"),
+            sa.Column(
+                "direction",
+                sa.String(length=16),
+                nullable=False,
+                server_default="incoming",
+            ),
         )
 
 

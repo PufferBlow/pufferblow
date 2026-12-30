@@ -11,5 +11,5 @@ def __getattr__(name: str):
         return api
     raise AttributeError(name)
 
-__all__ = ["api"]
 
+__all__ = ["api"]

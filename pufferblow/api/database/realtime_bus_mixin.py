@@ -6,13 +6,12 @@ import base64
 import hashlib
 import json
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import delete, select, text
 
 from pufferblow.api.database.tables.realtime_bus import RealtimeMeta, RealtimeSpool
-
 
 #: How long a parked frame is kept. The workers read it within moments of it being sent.
 SPOOL_KEEP_SECONDS = 60
@@ -21,9 +20,12 @@ SPOOL_KEEP_SECONDS = 60
 class DatabaseRealtimeBusMixin:
     def _spool_cipher(self) -> Fernet:
         """What seals parked frames: a key made from the server's secret, which every worker has. A frame can carry
-        a message's text, and messages are encrypted at rest, so it must not sit in a table in the clear."""
+        a message's text, and messages are encrypted at rest, so it must not sit in a table in the clear.
+        """
         secret = str(getattr(self.config, "JWT_SECRET", "") or "")
-        key = hashlib.sha256(b"pufferblow:realtime-spool:" + secret.encode("utf-8")).digest()
+        key = hashlib.sha256(
+            b"pufferblow:realtime-spool:" + secret.encode("utf-8")
+        ).digest()
         return Fernet(base64.urlsafe_b64encode(key))
 
     def next_channel_event_seq(self, channel_id: str) -> int:
@@ -44,21 +46,31 @@ class DatabaseRealtimeBusMixin:
         """The epoch all workers put on their frames: made once, then shared (clients resynchronise when it changes)."""
         with self.database_session() as session:
             session.execute(
-                text("INSERT INTO realtime_meta (key, value) VALUES ('epoch', :v) ON CONFLICT (key) DO NOTHING"),
+                text(
+                    "INSERT INTO realtime_meta (key, value) VALUES ('epoch', :v) ON CONFLICT (key) DO NOTHING"
+                ),
                 {"v": secrets.token_urlsafe(8)},
             )
             session.commit()
-            return session.execute(select(RealtimeMeta.value).where(RealtimeMeta.key == "epoch")).scalar_one()
+            return session.execute(
+                select(RealtimeMeta.value).where(RealtimeMeta.key == "epoch")
+            ).scalar_one()
 
     def notify_realtime(self, channel: str, payload: str) -> None:
         """Send a notification to every worker that is listening on ``channel`` (delivered when this commits)."""
         with self.database_session() as session:
-            session.execute(text("SELECT pg_notify(:c, :p)"), {"c": channel, "p": payload})
+            session.execute(
+                text("SELECT pg_notify(:c, :p)"), {"c": channel, "p": payload}
+            )
             session.commit()
 
     def spool_realtime_frame(self, frame: dict) -> int:
         """Keep a frame too big for a notification, sealed, for the receivers to read by id."""
-        sealed = self._spool_cipher().encrypt(json.dumps(frame, default=str).encode("utf-8")).decode("ascii")
+        sealed = (
+            self._spool_cipher()
+            .encrypt(json.dumps(frame, default=str).encode("utf-8"))
+            .decode("ascii")
+        )
         with self.database_session() as session:
             row = RealtimeSpool(frame={"v": 1, "sealed": sealed})
             session.add(row)
@@ -75,13 +87,22 @@ class DatabaseRealtimeBusMixin:
         if not sealed:
             return None
         try:
-            return json.loads(self._spool_cipher().decrypt(sealed.encode("ascii"), ttl=SPOOL_KEEP_SECONDS * 5))
+            return json.loads(
+                self._spool_cipher().decrypt(
+                    sealed.encode("ascii"), ttl=SPOOL_KEEP_SECONDS * 5
+                )
+            )
         except (InvalidToken, ValueError):
             return None
 
     def purge_realtime_spool(self) -> int:
         """Remove parked frames older than they are ever read. Run after each new one and on a timer."""
         with self.database_session() as session:
-            result = session.execute(delete(RealtimeSpool).where(RealtimeSpool.created_at < datetime.now(timezone.utc) - timedelta(seconds=SPOOL_KEEP_SECONDS)))
+            result = session.execute(
+                delete(RealtimeSpool).where(
+                    RealtimeSpool.created_at
+                    < datetime.now(UTC) - timedelta(seconds=SPOOL_KEEP_SECONDS)
+                )
+            )
             session.commit()
             return int(result.rowcount or 0)

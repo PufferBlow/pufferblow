@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Request, UploadFile, Form, exceptions, responses
+from fastapi import APIRouter, Form, Request, UploadFile, exceptions, responses
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import delete, select
 
@@ -16,17 +16,17 @@ from pufferblow.api.database.tables.messages import Messages
 from pufferblow.api.database.tables.users import Users
 from pufferblow.api.dependencies import require_privilege
 from pufferblow.api.logger.logger import logger
-from pufferblow.api.utils.http_datetime import http_last_modified
-from pufferblow.api.storage.path_utils import (
-    is_sha256_hash,
-    normalize_storage_relative_path,
-)
 from pufferblow.api.schemas import (
     CleanupOrphanedRequest,
     StorageDeleteFileRequest,
     StorageFileInfoRequest,
     StorageFilesRequest,
 )
+from pufferblow.api.storage.path_utils import (
+    is_sha256_hash,
+    normalize_storage_relative_path,
+)
+from pufferblow.api.utils.http_datetime import http_last_modified
 
 # Import api_initializer - will be set by register.py
 api_initializer = None
@@ -49,7 +49,15 @@ ALLOWED_UPLOAD_DIRECTORIES: set[str] = {
 }
 
 DIRECTORY_EXPANSION_MAP: dict[str, list[str]] = {
-    "uploads": ["uploads", "attachments", "images", "videos", "audio", "documents", "files"],
+    "uploads": [
+        "uploads",
+        "attachments",
+        "images",
+        "videos",
+        "audio",
+        "documents",
+        "files",
+    ],
     "attachments": ["attachments", "images", "videos", "audio", "documents", "files"],
     "avatars": ["avatars"],
     "banners": ["banners"],
@@ -94,7 +102,7 @@ def _canonical_file_identity(file_url: str) -> str:
     stripped = file_url.strip()
 
     if stripped.startswith(f"{storage_base}/"):
-        suffix = stripped[len(storage_base) + 1:]
+        suffix = stripped[len(storage_base) + 1 :]
         if "/" not in suffix and is_sha256_hash(suffix):
             return f"hash:{suffix}"
 
@@ -167,7 +175,9 @@ def _remove_file_metadata(file_hash: str) -> None:
             session.execute(
                 delete(FileReferences).where(FileReferences.file_hash == file_hash)
             )
-            session.execute(delete(FileObjects).where(FileObjects.file_hash == file_hash))
+            session.execute(
+                delete(FileObjects).where(FileObjects.file_hash == file_hash)
+            )
             session.commit()
     except Exception as exc:
         logger.warning(f"Failed to delete file metadata for hash {file_hash}: {exc}")
@@ -275,18 +285,20 @@ async def upload_storage_file(
         )
 
         try:
-            api_initializer.database_handler.create_activity({
-                "event_type": "file_upload",
-                "description": f"File '{filename}' uploaded to storage ({directory})",
-                "metadata": {
-                    "file_url": storage_url,
-                    "directory": directory,
-                    "uploader_id": user_id,
-                    "is_duplicate": is_duplicate,
-                },
-                "user_id": user_id,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            })
+            api_initializer.database_handler.create_activity(
+                {
+                    "event_type": "file_upload",
+                    "description": f"File '{filename}' uploaded to storage ({directory})",
+                    "metadata": {
+                        "file_url": storage_url,
+                        "directory": directory,
+                        "uploader_id": user_id,
+                        "is_duplicate": is_duplicate,
+                    },
+                    "user_id": user_id,
+                    "timestamp": datetime.now(UTC).isoformat(),
+                }
+            )
         except Exception as exc:
             logger.warning(f"Failed to write upload activity log: {exc}")
 
@@ -333,7 +345,11 @@ def list_storage_files_route(request: StorageFilesRequest) -> dict:
     scanned_dirs = [d for d in target_dirs if (storage_root / d).exists()]
 
     all_file_paths = [
-        (directory, file_path, str(file_path.relative_to(storage_root)).replace("\\", "/"))
+        (
+            directory,
+            file_path,
+            str(file_path.relative_to(storage_root)).replace("\\", "/"),
+        )
         for directory in scanned_dirs
         for file_path in sorted((storage_root / directory).glob("*"))
         if file_path.is_file()
@@ -350,9 +366,15 @@ def list_storage_files_route(request: StorageFilesRequest) -> dict:
     if all_relative_paths:
         try:
             with api_initializer.database_handler.database_session() as session:
-                results = session.execute(
-                    select(FileObjects).where(FileObjects.file_path.in_(all_relative_paths))
-                ).scalars().all()
+                results = (
+                    session.execute(
+                        select(FileObjects).where(
+                            FileObjects.file_path.in_(all_relative_paths)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
                 file_objects_by_path = {obj.file_path: obj for obj in results}
 
                 # Enrich with FileReferences so the admin storage UI can show
@@ -365,11 +387,15 @@ def list_storage_files_route(request: StorageFilesRequest) -> dict:
                     obj.file_hash for obj in results if obj.file_hash is not None
                 ]
                 if file_hashes:
-                    refs = session.execute(
-                        select(FileReferences)
-                        .where(FileReferences.file_hash.in_(file_hashes))
-                        .order_by(FileReferences.created_at.asc())
-                    ).scalars().all()
+                    refs = (
+                        session.execute(
+                            select(FileReferences)
+                            .where(FileReferences.file_hash.in_(file_hashes))
+                            .order_by(FileReferences.created_at.asc())
+                        )
+                        .scalars()
+                        .all()
+                    )
                     # Group by hash, keep the earliest reference per hash.
                     first_ref_by_hash: dict[str, FileReferences] = {}
                     for ref in refs:
@@ -398,9 +424,15 @@ def list_storage_files_route(request: StorageFilesRequest) -> dict:
                     # Batch-fetch Messages (sender_id + channel_id).
                     messages_by_id: dict[str, Messages] = {}
                     if message_ids:
-                        msg_rows = session.execute(
-                            select(Messages).where(Messages.message_id.in_(message_ids))
-                        ).scalars().all()
+                        msg_rows = (
+                            session.execute(
+                                select(Messages).where(
+                                    Messages.message_id.in_(message_ids)
+                                )
+                            )
+                            .scalars()
+                            .all()
+                        )
                         messages_by_id = {m.message_id: m for m in msg_rows}
                         # Sender user_ids from those messages join the user lookup set.
                         for m in msg_rows:
@@ -411,9 +443,13 @@ def list_storage_files_route(request: StorageFilesRequest) -> dict:
                     # direct-reference owners.
                     users_by_id: dict[str, Users] = {}
                     if direct_user_ids:
-                        user_rows = session.execute(
-                            select(Users).where(Users.user_id.in_(direct_user_ids))
-                        ).scalars().all()
+                        user_rows = (
+                            session.execute(
+                                select(Users).where(Users.user_id.in_(direct_user_ids))
+                            )
+                            .scalars()
+                            .all()
+                        )
                         users_by_id = {str(u.user_id): u for u in user_rows}
 
                     # Batch-fetch Channels referenced by any of those messages.
@@ -422,9 +458,15 @@ def list_storage_files_route(request: StorageFilesRequest) -> dict:
                     }
                     channels_by_id: dict[str, Channels] = {}
                     if channel_ids:
-                        ch_rows = session.execute(
-                            select(Channels).where(Channels.channel_id.in_(channel_ids))
-                        ).scalars().all()
+                        ch_rows = (
+                            session.execute(
+                                select(Channels).where(
+                                    Channels.channel_id.in_(channel_ids)
+                                )
+                            )
+                            .scalars()
+                            .all()
+                        )
                         channels_by_id = {c.channel_id: c for c in ch_rows}
 
                     # Assemble the per-hash provenance record.
@@ -478,10 +520,14 @@ def list_storage_files_route(request: StorageFilesRequest) -> dict:
                 "filename": original_filename,
                 "size": stat.st_size,
                 "uploaded_at": datetime.fromtimestamp(
-                    stat.st_mtime, tz=timezone.utc
+                    stat.st_mtime, tz=UTC
                 ).isoformat(),
                 "modified": stat.st_mtime,
-                "url": _build_public_storage_url(file_hash) if file_hash else f"/api/v1/storage/file/{relative_path}",
+                "url": (
+                    _build_public_storage_url(file_hash)
+                    if file_hash
+                    else f"/api/v1/storage/file/{relative_path}"
+                ),
                 "subdirectory": directory,
                 "type": mime_type,
                 # `uploader` stays as the human-readable username string for
@@ -516,13 +562,14 @@ def get_storage_file_info_route(request: StorageFileInfoRequest) -> dict:
     file_url = (request.file_url or "").strip()
     storage_base = api_initializer.config.STORAGE_BASE_URL.rstrip("/")
     if file_url.startswith(f"{storage_base}/"):
-        candidate = file_url[len(storage_base) + 1:]
+        candidate = file_url[len(storage_base) + 1 :]
     else:
         candidate = file_url.lstrip("/")
 
     if not is_sha256_hash(candidate):
         raise exceptions.HTTPException(
-            status_code=400, detail="file_url must be a hash-based storage URL (/storage/{hash})"
+            status_code=400,
+            detail="file_url must be a hash-based storage URL (/storage/{hash})",
         )
 
     file_obj = api_initializer.database_handler.get_file_object_by_hash(candidate)
@@ -544,7 +591,7 @@ def get_storage_file_info_route(request: StorageFileInfoRequest) -> dict:
             "size": file_obj.file_size,
             "mime_type": file_obj.mime_type,
             "created": file_obj.created_at.isoformat() if file_obj.created_at else None,
-            "modified": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
+            "modified": datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat(),
             "file_hash": candidate,
         },
     }
@@ -565,12 +612,16 @@ async def delete_storage_file_route(request: StorageDeleteFileRequest) -> dict:
     file_url = (request.file_url or "").strip()
     storage_base = api_initializer.config.STORAGE_BASE_URL.rstrip("/")
     if file_url.startswith(f"{storage_base}/"):
-        candidate = file_url[len(storage_base) + 1:]
+        candidate = file_url[len(storage_base) + 1 :]
     else:
         candidate = file_url.lstrip("/")
 
     file_hash: str | None = candidate if is_sha256_hash(candidate) else None
-    file_obj = api_initializer.database_handler.get_file_object_by_hash(file_hash) if file_hash else None
+    file_obj = (
+        api_initializer.database_handler.get_file_object_by_hash(file_hash)
+        if file_hash
+        else None
+    )
 
     if not file_obj:
         raise exceptions.HTTPException(status_code=404, detail="File not found")
@@ -608,7 +659,9 @@ async def cleanup_orphaned_storage_files_route(
         item.name for item in storage_root.iterdir() if item.is_dir()
     )
     requested = request.subdirectory or "all"
-    target_dirs = [d for d in _target_directories(requested, existing_dirs) if d in existing_dirs]
+    target_dirs = [
+        d for d in _target_directories(requested, existing_dirs) if d in existing_dirs
+    ]
 
     referenced_paths = _load_referenced_paths()
     deleted_count = 0
@@ -627,7 +680,9 @@ async def cleanup_orphaned_storage_files_route(
             try:
                 with api_initializer.database_handler.database_session() as session:
                     result = session.execute(
-                        select(FileObjects.file_hash).where(FileObjects.file_path == relative_path)
+                        select(FileObjects.file_hash).where(
+                            FileObjects.file_path == relative_path
+                        )
                     ).scalar_one_or_none()
                     file_hash_for_check = result
             except Exception:
@@ -686,9 +741,7 @@ async def serve_file_by_hash(file_hash: str, request: Request) -> responses.Resp
             },
         )
 
-    target_relative = (
-        file_object.lqip_path if serving_lqip else file_object.file_path
-    )
+    target_relative = file_object.lqip_path if serving_lqip else file_object.file_path
     try:
         normalized_path = normalize_storage_relative_path(target_relative)
     except ValueError:
@@ -715,7 +768,8 @@ async def serve_file_by_hash(file_hash: str, request: Request) -> responses.Resp
     # Use magic-detected MIME type stored at upload time for the
     # original; LQIPs are always WebP regardless of the source type.
     content_type = (
-        "image/webp" if serving_lqip
+        "image/webp"
+        if serving_lqip
         else (file_object.mime_type or "application/octet-stream")
     )
     filename = Path(normalized_path).name

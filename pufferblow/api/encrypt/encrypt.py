@@ -1,5 +1,4 @@
 import base64
-
 from os import urandom
 
 from cryptography.hazmat.backends import default_backend
@@ -127,4 +126,3 @@ class Encrypt:
         data = data[:-padding_length]
 
         return data
-

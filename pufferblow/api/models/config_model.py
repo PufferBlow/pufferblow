@@ -236,17 +236,16 @@ class Config:
         self.RTC_WS_PING_INTERVAL_SECONDS = int(
             rtc_section.get("ws_ping_interval_seconds", 20)
         )
-        self.RTC_WS_PONG_WAIT_SECONDS = int(
-            rtc_section.get("ws_pong_wait_seconds", 45)
-        )
+        self.RTC_WS_PONG_WAIT_SECONDS = int(rtc_section.get("ws_pong_wait_seconds", 45))
         self.RTC_WS_READ_LIMIT_BYTES = int(
             rtc_section.get("ws_read_limit_bytes", 1_048_576)
         )
         self.RTC_UDP_PORT_MIN = int(rtc_section.get("udp_port_min", 50000))
         self.RTC_UDP_PORT_MAX = int(rtc_section.get("udp_port_max", 51999))
-        self.RTC_DEFAULT_QUALITY_PROFILE = str(
-            rtc_section.get("default_quality_profile", "balanced")
-        ).strip() or "balanced"
+        self.RTC_DEFAULT_QUALITY_PROFILE = (
+            str(rtc_section.get("default_quality_profile", "balanced")).strip()
+            or "balanced"
+        )
         self.RTC_AUDIO_SAMPLE_RATE_HZ = int(
             rtc_section.get("audio_sample_rate_hz", 48000)
         )
@@ -254,12 +253,8 @@ class Config:
         self.RTC_AUDIO_STEREO_ENABLED = bool(
             rtc_section.get("audio_stereo_enabled", False)
         )
-        self.RTC_AUDIO_DTX_ENABLED = bool(
-            rtc_section.get("audio_dtx_enabled", True)
-        )
-        self.RTC_AUDIO_FEC_ENABLED = bool(
-            rtc_section.get("audio_fec_enabled", True)
-        )
+        self.RTC_AUDIO_DTX_ENABLED = bool(rtc_section.get("audio_dtx_enabled", True))
+        self.RTC_AUDIO_FEC_ENABLED = bool(rtc_section.get("audio_fec_enabled", True))
         self.RTC_AUDIO_BITRATE_LOW_KBPS = int(
             rtc_section.get("audio_bitrate_low_kbps", 24)
         )

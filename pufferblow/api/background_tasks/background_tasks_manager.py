@@ -21,7 +21,9 @@ from pufferblow.api.database.tables.users import Users
 from pufferblow.api.models.config_model import Config
 
 
-class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyticsMixin):
+class BackgroundTasksManager(
+    BackgroundTaskSchedulerMixin, BackgroundTaskAnalyticsMixin
+):
     """Background task coordinator for scheduled maintenance and analytics."""
 
     def __init__(
@@ -62,7 +64,9 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
         try:
             count = self.database_handler.purge_idempotency_keys()
             if count > 0:
-                logger.info(f"Idempotency purge removed {count} expired command records")
+                logger.info(
+                    f"Idempotency purge removed {count} expired command records"
+                )
         except Exception as exc:
             logger.warning(f"Idempotency purge failed: {exc}")
 
@@ -138,7 +142,9 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
                     )
             return files
         except Exception as exc:
-            logger.error(f"Failed to get directory files for {subdirectory}: {str(exc)}")
+            logger.error(
+                f"Failed to get directory files for {subdirectory}: {str(exc)}"
+            )
             return []
 
     def cleanup_expired_auth_tokens(self):
@@ -160,7 +166,9 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
             logger.error(f"Stale ping expiry task failed: {str(exc)}")
             raise
 
-    def optimize_image(self, file_path: str, file_hash: str, mime_type: str, category: str):
+    def optimize_image(
+        self, file_path: str, file_hash: str, mime_type: str, category: str
+    ):
         """Optimize uploaded images by converting them to AVIF format."""
         try:
             logger.info(
@@ -189,7 +197,9 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
                 return
 
             if hasattr(self.storage_manager.backend, "storage_path"):
-                full_file_path = Path(self.storage_manager.backend.storage_path) / file_path
+                full_file_path = (
+                    Path(self.storage_manager.backend.storage_path) / file_path
+                )
             else:
                 logger.error("Cannot determine file path for optimization")
                 return
@@ -208,7 +218,9 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
                 with Image.open(full_file_path) as img:
                     # AVIF here is a single still frame: converting an animated WebP/PNG would freeze it.
                     if getattr(img, "is_animated", False):
-                        logger.info(f"Skipping optimization for animated image: {file_path}")
+                        logger.info(
+                            f"Skipping optimization for animated image: {file_path}"
+                        )
                         return
                     if img.mode in ("RGBA", "LA", "P"):
                         background = Image.new("RGB", img.size, (255, 255, 255))
@@ -248,9 +260,13 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
                             file_obj.write(optimized_data)
 
                         full_file_path.unlink()
-                        new_file_hash = self.storage_manager.compute_file_hash(optimized_data)
+                        new_file_hash = self.storage_manager.compute_file_hash(
+                            optimized_data
+                        )
                         new_mime_type = "image/avif"
-                        new_relative_path = f"{full_file_path.parent.name}/{new_filename}"
+                        new_relative_path = (
+                            f"{full_file_path.parent.name}/{new_filename}"
+                        )
 
                         try:
                             self.database_handler.update_file_object(
@@ -279,10 +295,18 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
                             try:
                                 old_lqip_relative = f"{self.storage_manager.LQIP_DIRECTORY}/{file_hash}.webp"
                                 new_lqip_relative = f"{self.storage_manager.LQIP_DIRECTORY}/{new_file_hash}.webp"
-                                old_lqip_full = Path(self.storage_manager.backend.storage_path) / old_lqip_relative
-                                new_lqip_full = Path(self.storage_manager.backend.storage_path) / new_lqip_relative
+                                old_lqip_full = (
+                                    Path(self.storage_manager.backend.storage_path)
+                                    / old_lqip_relative
+                                )
+                                new_lqip_full = (
+                                    Path(self.storage_manager.backend.storage_path)
+                                    / new_lqip_relative
+                                )
                                 if old_lqip_full.exists():
-                                    new_lqip_full.parent.mkdir(parents=True, exist_ok=True)
+                                    new_lqip_full.parent.mkdir(
+                                        parents=True, exist_ok=True
+                                    )
                                     old_lqip_full.rename(new_lqip_full)
                                     self.database_handler.set_file_object_lqip_path(
                                         file_hash=new_file_hash,
@@ -328,11 +352,12 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
     async def create_database_backup(self) -> None:
         """Create a database backup file using pg_dump."""
         import os
-        import subprocess
         from datetime import datetime
         from pathlib import Path
 
-        backup_path = Path(getattr(self.config, "BACKUP_PATH", "~/.pufferblow/backups")).expanduser()
+        backup_path = Path(
+            getattr(self.config, "BACKUP_PATH", "~/.pufferblow/backups")
+        ).expanduser()
         backup_path.mkdir(parents=True, exist_ok=True)
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -344,18 +369,24 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
 
         cmd = [
             "pg_dump",
-            "-h", str(getattr(self.config, "DATABASE_HOST", "localhost")),
-            "-p", str(getattr(self.config, "DATABASE_PORT", 5432)),
-            "-U", str(getattr(self.config, "USERNAME", "postgres")),
+            "-h",
+            str(getattr(self.config, "DATABASE_HOST", "localhost")),
+            "-p",
+            str(getattr(self.config, "DATABASE_PORT", 5432)),
+            "-U",
+            str(getattr(self.config, "USERNAME", "postgres")),
             "-Fc",
-            "-f", str(filepath),
+            "-f",
+            str(filepath),
             str(getattr(self.config, "DATABASE_NAME", "pufferblow")),
         ]
 
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(
             self.executor,
-            lambda: __import__("subprocess").run(cmd, env=env, capture_output=True, text=True),
+            lambda: __import__("subprocess").run(
+                cmd, env=env, capture_output=True, text=True
+            ),
         )
 
         if result.returncode != 0:
@@ -381,9 +412,12 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
 
         dump_cmd = [
             "pg_dump",
-            "-h", str(getattr(self.config, "DATABASE_HOST", "localhost")),
-            "-p", str(getattr(self.config, "DATABASE_PORT", 5432)),
-            "-U", str(getattr(self.config, "USERNAME", "postgres")),
+            "-h",
+            str(getattr(self.config, "DATABASE_HOST", "localhost")),
+            "-p",
+            str(getattr(self.config, "DATABASE_PORT", 5432)),
+            "-U",
+            str(getattr(self.config, "USERNAME", "postgres")),
             str(getattr(self.config, "DATABASE_NAME", "pufferblow")),
         ]
         restore_cmd = ["psql", mirror_dsn]
@@ -392,8 +426,14 @@ class BackgroundTasksManager(BackgroundTaskSchedulerMixin, BackgroundTaskAnalyti
 
         def _run_mirror():
             import subprocess
+
             dump_proc = subprocess.Popen(dump_cmd, stdout=subprocess.PIPE, env=env)
-            restore_proc = subprocess.Popen(restore_cmd, stdin=dump_proc.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            restore_proc = subprocess.Popen(
+                restore_cmd,
+                stdin=dump_proc.stdout,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
             if dump_proc.stdout:
                 dump_proc.stdout.close()
             _, stderr = restore_proc.communicate()

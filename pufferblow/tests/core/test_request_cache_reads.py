@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import pickle
 
-from pufferblow.api.cache.memcache import MemcacheCache, begin_request_reads, end_request_reads
+from pufferblow.api.cache.memcache import (
+    MemcacheCache,
+    begin_request_reads,
+    end_request_reads,
+)
 
 
 class CountingClient:
@@ -61,7 +65,9 @@ def test_a_miss_is_remembered_too_until_the_request_writes_the_key():
         assert cache.get("k") is None and cache.get("k") is None
         assert client.gets == 1
         cache.set("k", {"v": 1})
-        assert cache.get("k") == {"v": 1} and client.gets == 1  # what it just wrote, without asking again
+        assert (
+            cache.get("k") == {"v": 1} and client.gets == 1
+        )  # what it just wrote, without asking again
     finally:
         end_request_reads(token)
 

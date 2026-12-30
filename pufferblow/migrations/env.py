@@ -24,13 +24,12 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from pufferblow.api.database.tables.declarative_base import Base
-
 # Make every table module register itself on `Base.metadata` before
 # autogenerate reads it. Importing the tables *package* isn't enough on
 # its own unless each module is actually imported somewhere; importing
 # `database_handler` (which imports every table module) guarantees it.
 import pufferblow.api.database.database_handler  # noqa: F401,E402
+from pufferblow.api.database.tables.declarative_base import Base
 
 config = context.config
 

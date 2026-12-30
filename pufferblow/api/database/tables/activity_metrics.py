@@ -13,7 +13,9 @@ class ActivityMetrics(Base):
     """Activity metrics table to track server liveness and popularity"""
 
     __tablename__ = "activity_metrics"
-    __table_args__ = (UniqueConstraint("period", "date", name="uq_activity_metrics_period_date"),)
+    __table_args__ = (
+        UniqueConstraint("period", "date", name="uq_activity_metrics_period_date"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
 

@@ -15,7 +15,7 @@ instead.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import format_datetime
 
 
@@ -27,8 +27,8 @@ def to_utc(value: datetime) -> datetime:
     - Tz-aware datetime in any zone: convert to UTC.
     """
     if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 def http_last_modified(value: datetime | None) -> str | None:

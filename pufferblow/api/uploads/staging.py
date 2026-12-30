@@ -69,7 +69,9 @@ class UploadStaging:
 
     def _purge_expired(self) -> None:
         now = self._clock()
-        for upload_id in [i for i, u in self._uploads.items() if now - u.created > self._ttl]:
+        for upload_id in [
+            i for i, u in self._uploads.items() if now - u.created > self._ttl
+        ]:
             self._drop(upload_id)
 
     def _drop(self, upload_id: str) -> None:
@@ -89,11 +91,15 @@ class UploadStaging:
         return sum(u.size for u in self._uploads.values())
 
     def open_count(self, owner: str | None = None) -> int:
-        return sum(1 for u in self._uploads.values() if owner is None or u.owner == owner)
+        return sum(
+            1 for u in self._uploads.values() if owner is None or u.owner == owner
+        )
 
     # ── the three commands ─────────────────────────────────────
 
-    def begin(self, owner: str, name: str, content_type: str | None, size: int) -> StagedUpload:
+    def begin(
+        self, owner: str, name: str, content_type: str | None, size: int
+    ) -> StagedUpload:
         self._purge_expired()
         limit = self._max_file_bytes()
         if size < 1 or size > limit:
@@ -126,7 +132,9 @@ class UploadStaging:
         self._uploads[upload.upload_id] = upload
         return upload
 
-    def append(self, owner: str, upload_id: str, index: int, raw: bytes) -> tuple[StagedUpload, bool]:
+    def append(
+        self, owner: str, upload_id: str, index: int, raw: bytes
+    ) -> tuple[StagedUpload, bool]:
         """Add the next chunk. Returns the upload and whether this exact chunk was already stored.
 
         A retry of the chunk just accepted (its acknowledgment was lost) is a no-op; any other index but the
@@ -174,13 +182,24 @@ class UploadStaging:
                 raise ApiError(
                     ErrorCode.VALIDATION_FIELD_RANGE,
                     user_message="An upload is not finished yet.",
-                    details={"field": "upload_ids", "upload_id": upload_id, "received": upload.received, "size": upload.size},
+                    details={
+                        "field": "upload_ids",
+                        "upload_id": upload_id,
+                        "received": upload.received,
+                        "size": upload.size,
+                    },
                 )
             upload.file.seek(0)
             # The storage layer reads the stream once; a copy keeps the staged bytes intact for a retry.
             payload = io.BytesIO(upload.file.read())
-            headers = Headers({"content-type": upload.content_type}) if upload.content_type else None
-            files.append(UploadFile(file=payload, filename=upload.name, headers=headers))
+            headers = (
+                Headers({"content-type": upload.content_type})
+                if upload.content_type
+                else None
+            )
+            files.append(
+                UploadFile(file=payload, filename=upload.name, headers=headers)
+            )
         return files
 
     def discard(self, owner: str, upload_ids: list[str]) -> None:

@@ -23,16 +23,28 @@ def app_that_fails_with(original: Exception) -> TestClient:
 
 
 def test_a_rule_the_database_enforces_reaches_the_person_as_a_plain_conflict():
-    reply = app_that_fails_with(Exception("pufferblow: the last owner cannot be removed. Hand the server over first\nCONTEXT: PL/pgSQL function ...")).get("/boom")
+    reply = app_that_fails_with(
+        Exception(
+            "pufferblow: the last owner cannot be removed. Hand the server over first\nCONTEXT: PL/pgSQL function ..."
+        )
+    ).get("/boom")
     body = reply.json()
     assert reply.status_code == 409 and body["error_code"] == "state.rule_violated"
-    assert body["user_message"] == "The last owner cannot be removed. Hand the server over first."
+    assert (
+        body["user_message"]
+        == "The last owner cannot be removed. Hand the server over first."
+    )
     assert "PL/pgSQL" not in reply.text  # nothing of the database's own text
 
 
 def test_any_other_database_error_is_still_a_generic_server_error():
-    reply = app_that_fails_with(Exception('relation "users" does not exist')).get("/boom")
-    assert reply.status_code == 500 and reply.json()["error_code"] == "server.internal_error"
+    reply = app_that_fails_with(Exception('relation "users" does not exist')).get(
+        "/boom"
+    )
+    assert (
+        reply.status_code == 500
+        and reply.json()["error_code"] == "server.internal_error"
+    )
     assert "relation" not in reply.text
 
 
@@ -49,4 +61,6 @@ def test_every_rule_says_so_in_words_the_handler_can_find():
 
 
 def test_the_membership_values_the_application_uses_are_allowed():
-    assert {"active", "pending", "denied", "remote", "kicked", "deleted"} <= set(db_rules.MEMBERSHIP_VALUES)
+    assert {"active", "pending", "denied", "remote", "kicked", "deleted"} <= set(
+        db_rules.MEMBERSHIP_VALUES
+    )

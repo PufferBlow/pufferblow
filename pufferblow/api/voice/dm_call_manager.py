@@ -68,7 +68,7 @@ class DmCallManager:
 
     @staticmethod
     def _now() -> datetime.datetime:
-        return datetime.datetime.now(datetime.timezone.utc)
+        return datetime.datetime.now(datetime.UTC)
 
     def _other_participant(self, call: dict[str, Any], user_id: str) -> str:
         caller_id, callee_id = call["caller_id"], call["callee_id"]
@@ -78,7 +78,9 @@ class DmCallManager:
             return caller_id
         raise ValueError("User is not a participant in this call")
 
-    def _record_finished_locked(self, call: dict[str, Any], *, by: str | None, expired: bool = False) -> None:
+    def _record_finished_locked(
+        self, call: dict[str, Any], *, by: str | None, expired: bool = False
+    ) -> None:
         """Note how a call ended, for its line in the conversation. Caller must hold the lock.
 
         ``by`` is who ended it (None when nobody did: it rang out). A call that was picked up *completed* and
@@ -121,7 +123,11 @@ class DmCallManager:
         """Drop calls nobody answered in time. Caller must hold the lock. Returns what was dropped."""
         now = self._now()
         limit = datetime.timedelta(seconds=self.ring_timeout_seconds)
-        expired = [c for c in self._calls.values() if c["status"] == "ringing" and now - c["created_at"] > limit]
+        expired = [
+            c
+            for c in self._calls.values()
+            if c["status"] == "ringing" and now - c["created_at"] > limit
+        ]
         for call in expired:
             self._record_finished_locked(call, by=None, expired=True)
             del self._calls[call["call_id"]]
@@ -136,7 +142,10 @@ class DmCallManager:
         """On a call, or ringing someone. Being rung does not count: that is not something the person chose."""
         return any(
             str(user_id) in (c["caller_id"], c["callee_id"])
-            and (c["status"] == "accepted" or (c["status"] == "ringing" and c["caller_id"] == str(user_id)))
+            and (
+                c["status"] == "accepted"
+                or (c["status"] == "ringing" and c["caller_id"] == str(user_id))
+            )
             for c in self._calls.values()
         )
 
@@ -188,9 +197,14 @@ class DmCallManager:
                 raise CallBusy("You are already on a call")
             pair = (str(caller_id), str(callee_id))
             last = self._recent.get(pair)
-            if last is not None and (now - last).total_seconds() < PAIR_COOLDOWN_SECONDS:
+            if (
+                last is not None
+                and (now - last).total_seconds() < PAIR_COOLDOWN_SECONDS
+            ):
                 raise CallBusy("Please wait a moment before calling them again")
-            self._recent = {p: t for p, t in self._recent.items() if (now - t).total_seconds() < 60}
+            self._recent = {
+                p: t for p, t in self._recent.items() if (now - t).total_seconds() < 60
+            }
             self._recent[pair] = now
             deliver = not self._in_call_locked(callee_id)
             self._calls[call_id] = {
@@ -254,7 +268,10 @@ class DmCallManager:
         interpret SDP/ICE content at all, it only enforces that the sender is
         one of the call's two participants and the call is still live.
         """
-        if len(json.dumps(payload, separators=(",", ":"), default=str)) > MAX_SIGNAL_BYTES:
+        if (
+            len(json.dumps(payload, separators=(",", ":"), default=str))
+            > MAX_SIGNAL_BYTES
+        ):
             raise ValueError("Signal is too large")
 
         with self._lock:

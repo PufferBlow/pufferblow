@@ -11,17 +11,10 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
+from pufferblow.api.database.channel_org_mixin import MAX_PINS_PER_CHANNEL
 from pufferblow.api.dependencies import get_current_user
 from pufferblow.api.errors import ApiError
-from pufferblow.api.database.channel_org_mixin import MAX_PINS_PER_CHANNEL
 from pufferblow.api.federation.peers import FederationRefused
-from pufferblow.api.schemas import (
-    ActivityPubFollowRequest,
-    DirectMessageForwardRequest,
-    DirectMessageLoadQuery,
-    DirectMessageReactionRequest,
-    DirectMessageSendRequest,
-)
 from pufferblow.api.messages.search_filters import build_filters
 from pufferblow.api.routes.messages import (
     SEARCH_DEFAULT_LIMIT,
@@ -29,6 +22,13 @@ from pufferblow.api.routes.messages import (
     SEARCH_MAX_LIMIT,
     SEARCH_MAX_QUERY_LENGTH,
     SEARCH_MIN_QUERY_LENGTH,
+)
+from pufferblow.api.schemas import (
+    ActivityPubFollowRequest,
+    DirectMessageForwardRequest,
+    DirectMessageLoadQuery,
+    DirectMessageReactionRequest,
+    DirectMessageSendRequest,
 )
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.constants import VERSION
@@ -125,9 +125,7 @@ def get_actor_document(user_id: str, request: Request):
 
 
 @router.get("/ap/users/{user_id}/outbox", status_code=200)
-def get_actor_outbox(
-    user_id: str, request: Request, page: int = 1, limit: int = 20
-):
+def get_actor_outbox(user_id: str, request: Request, page: int = 1, limit: int = 20):
     """
     ActivityPub outbox for a local actor.
 
@@ -220,9 +218,7 @@ def _ordered_collection_or_page(
 
 
 @router.get("/ap/users/{user_id}/followers", status_code=200)
-def get_actor_followers(
-    user_id: str, request: Request, page: int = 1, limit: int = 20
-):
+def get_actor_followers(user_id: str, request: Request, page: int = 1, limit: int = 20):
     """ActivityPub followers collection for a local actor."""
     if page < 1:
         raise HTTPException(status_code=400, detail="page must be >= 1")
@@ -242,14 +238,16 @@ def get_actor_followers(
     )
     items = [row.remote_actor_uri for row in rows]
     return _ordered_collection_or_page(
-        collection_uri=f"{actor.actor_uri}/followers", items=items, request=request, page=page, limit=limit
+        collection_uri=f"{actor.actor_uri}/followers",
+        items=items,
+        request=request,
+        page=page,
+        limit=limit,
     )
 
 
 @router.get("/ap/users/{user_id}/following", status_code=200)
-def get_actor_following(
-    user_id: str, request: Request, page: int = 1, limit: int = 20
-):
+def get_actor_following(user_id: str, request: Request, page: int = 1, limit: int = 20):
     """ActivityPub following collection for a local actor."""
     if page < 1:
         raise HTTPException(status_code=400, detail="page must be >= 1")
@@ -269,7 +267,11 @@ def get_actor_following(
     )
     items = [row.remote_actor_uri for row in rows]
     return _ordered_collection_or_page(
-        collection_uri=f"{actor.actor_uri}/following", items=items, request=request, page=page, limit=limit
+        collection_uri=f"{actor.actor_uri}/following",
+        items=items,
+        request=request,
+        page=page,
+        limit=limit,
     )
 
 
@@ -316,14 +318,18 @@ async def _verify_and_parse_inbox_request(request: Request) -> dict:
     return payload
 
 
-async def _process_inbox(payload: dict, base_url: str, target_actor_uri: str | None) -> dict:
+async def _process_inbox(
+    payload: dict, base_url: str, target_actor_uri: str | None
+) -> dict:
     """Hand a verified activity to the manager; a peer this instance does not federate with gets a 403."""
     try:
         return await api_initializer.activitypub_manager.process_inbox_activity(
             activity=payload, base_url=base_url, target_actor_uri=target_actor_uri
         )
     except FederationRefused as exc:
-        raise HTTPException(status_code=403, detail=f"{exc.host} is not federating with this instance")
+        raise HTTPException(
+            status_code=403, detail=f"{exc.host} is not federating with this instance"
+        )
 
 
 @router.post("/ap/users/{user_id}/inbox", status_code=202)
@@ -380,7 +386,9 @@ async def follow_remote_actor(request_body: ActivityPubFollowRequest, request: R
 
 
 @router.post("/api/v1/federation/unfollow", status_code=200)
-async def unfollow_remote_actor(request_body: ActivityPubFollowRequest, request: Request):
+async def unfollow_remote_actor(
+    request_body: ActivityPubFollowRequest, request: Request
+):
     """
     Unfollow a remote ActivityPub account from a local user — sends
     Undo(Follow) and drops the local follow row.
@@ -444,7 +452,7 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
     # client's file picker. Both end up as dicts so the read path's
     # render layer can rely on a consistent shape.
     merged_attachments: list[dict] = []
-    for raw in (request_body.attachments or []):
+    for raw in request_body.attachments or []:
         if isinstance(raw, str):
             # Bare URL string — wrap into the minimal dict. Filename
             # / MIME are unknown here; the renderer will fall back to
@@ -477,15 +485,17 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
             # attachments — `type: "sticker"` is what the client
             # renderer keys off to use the inline sticker bubble
             # instead of the generic image bubble.
-            merged_attachments.append({
-                "url": sticker_row.sticker_url,
-                "filename": sticker_row.filename,
-                "type": "sticker",
-                "size": 0,
-                "sticker_id": sticker_row.sticker_id,
-                "display_name": sticker_row.display_name,
-                "alias": sticker_row.alias,
-            })
+            merged_attachments.append(
+                {
+                    "url": sticker_row.sticker_url,
+                    "filename": sticker_row.filename,
+                    "type": "sticker",
+                    "size": 0,
+                    "sticker_id": sticker_row.sticker_id,
+                    "display_name": sticker_row.display_name,
+                    "alias": sticker_row.alias,
+                }
+            )
 
     try:
         result = await api_initializer.activitypub_manager.send_direct_message(
@@ -510,7 +520,9 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
 
 @router.post("/api/v1/messages/{message_id}/forward", status_code=201)
 async def forward_message(
-    message_id: str, request: Request, request_body: DirectMessageForwardRequest = Body(...)
+    message_id: str,
+    request: Request,
+    request_body: DirectMessageForwardRequest = Body(...),
 ):
     """Forward an existing message (channel or DM) into a DM with `peer`.
 
@@ -528,16 +540,25 @@ async def forward_message(
         raise HTTPException(status_code=404, detail="Message not found")
 
     if row.channel_id:
-        principal = api_initializer.user_principal_resolver.resolve(request_body.auth_token)
+        principal = api_initializer.user_principal_resolver.resolve(
+            request_body.auth_token
+        )
         try:
             api_initializer.authorizer.require_channel_access(principal, row.channel_id)
         except ApiError as exc:
             raise HTTPException(status_code=403, detail=str(exc))
     elif row.conversation_id:
-        if not api_initializer.activitypub_manager.user_can_access_dm_message(user_id, row, base_url):
-            raise HTTPException(status_code=403, detail="Not a participant in this conversation")
+        if not api_initializer.activitypub_manager.user_can_access_dm_message(
+            user_id, row, base_url
+        ):
+            raise HTTPException(
+                status_code=403, detail="Not a participant in this conversation"
+            )
     else:
-        raise HTTPException(status_code=400, detail="Message has no channel or conversation to forward from")
+        raise HTTPException(
+            status_code=400,
+            detail="Message has no channel or conversation to forward from",
+        )
 
     if request_body.channel_id:
         # Into a channel of this instance: the same text and attachments, posted as the caller
@@ -547,7 +568,9 @@ async def forward_message(
             message_id=row.message_id,
             encrypted_message=base64.b64decode(row.hashed_message),
         )
-        principal = api_initializer.user_principal_resolver.resolve(request_body.auth_token)
+        principal = api_initializer.user_principal_resolver.resolve(
+            request_body.auth_token
+        )
         outcome = api_initializer.message_service.create(
             principal,
             request_body.channel_id,
@@ -560,12 +583,18 @@ async def forward_message(
         return {
             "status_code": 201,
             "message": "Message forwarded",
-            "result": {"channel_id": request_body.channel_id, "message_id": message_dict["message_id"]},
+            "result": {
+                "channel_id": request_body.channel_id,
+                "message_id": message_dict["message_id"],
+            },
         }
 
     try:
         result = await api_initializer.activitypub_manager.forward_message(
-            local_user_id=user_id, source_message=row, peer=request_body.peer, base_url=base_url
+            local_user_id=user_id,
+            source_message=row,
+            peer=request_body.peer,
+            base_url=base_url,
         )
     except Exception as exc:
         logger.error(f"Message forward failed: {str(exc)}")
@@ -576,7 +605,9 @@ async def forward_message(
 
 @router.post("/api/v1/dms/messages/{message_id}/reactions", status_code=201)
 async def add_dm_message_reaction(
-    message_id: str, request: Request, request_body: DirectMessageReactionRequest = Body(...)
+    message_id: str,
+    request: Request,
+    request_body: DirectMessageReactionRequest = Body(...),
 ):
     """Add a reaction emoji to a DM message.
 
@@ -587,7 +618,10 @@ async def add_dm_message_reaction(
     base_url = _request_base_url(request)
     try:
         result = await api_initializer.activitypub_manager.add_dm_reaction(
-            local_user_id=user_id, message_id=message_id, emoji=request_body.emoji, base_url=base_url
+            local_user_id=user_id,
+            message_id=message_id,
+            emoji=request_body.emoji,
+            base_url=base_url,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
@@ -680,9 +714,7 @@ async def edit_direct_message(
     """
     cleaned = (message or "").strip()
     if not cleaned:
-        raise HTTPException(
-            status_code=400, detail="Edited message cannot be empty."
-        )
+        raise HTTPException(status_code=400, detail="Edited message cannot be empty.")
     user_id = await run_in_threadpool(get_current_user, auth_token)
     try:
         result = api_initializer.messages_manager.edit_message(
@@ -742,11 +774,15 @@ async def delete_direct_message(message_id: str, request: Request, auth_token: s
     if row is None:
         raise HTTPException(status_code=404, detail="Message not found")
     if str(row.sender_id) != str(user_id):
-        raise HTTPException(status_code=403, detail="Only the original sender can delete this message.")
+        raise HTTPException(
+            status_code=403, detail="Only the original sender can delete this message."
+        )
 
     try:
         await api_initializer.activitypub_manager.send_delete(
-            local_user_id=user_id, message_id=message_id, base_url=_request_base_url(request)
+            local_user_id=user_id,
+            message_id=message_id,
+            base_url=_request_base_url(request),
         )
     except Exception as exc:
         logger.warning(f"Federation Delete for DM failed: {exc}")
@@ -759,7 +795,9 @@ async def delete_direct_message(message_id: str, request: Request, auth_token: s
         base_url=_request_base_url(request),
     )
 
-    api_initializer.messages_manager.delete_message(message_id=message_id, channel_id=row.channel_id)
+    api_initializer.messages_manager.delete_message(
+        message_id=message_id, channel_id=row.channel_id
+    )
     return {"status_code": 200, "message_id": message_id, "deleted": True}
 
 
@@ -881,18 +919,33 @@ def search_direct_messages(
     query = (q or "").strip()
     try:
         filters = build_filters(
-            from_user_id=from_user_id, mentions=mentions, has=has, before=before, after=after, author_type=author_type
+            from_user_id=from_user_id,
+            mentions=mentions,
+            has=has,
+            before=before,
+            after=after,
+            author_type=author_type,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if not query and not filters.active:
-        raise HTTPException(status_code=400, detail="Give a search text or at least one filter.")
+        raise HTTPException(
+            status_code=400, detail="Give a search text or at least one filter."
+        )
     if query and len(query) < SEARCH_MIN_QUERY_LENGTH:
-        raise HTTPException(status_code=400, detail=f"`q` must be at least {SEARCH_MIN_QUERY_LENGTH} characters.")
+        raise HTTPException(
+            status_code=400,
+            detail=f"`q` must be at least {SEARCH_MIN_QUERY_LENGTH} characters.",
+        )
     if len(query) > SEARCH_MAX_QUERY_LENGTH:
-        raise HTTPException(status_code=400, detail=f"`q` exceeds the {SEARCH_MAX_QUERY_LENGTH}-character maximum.")
+        raise HTTPException(
+            status_code=400,
+            detail=f"`q` exceeds the {SEARCH_MAX_QUERY_LENGTH}-character maximum.",
+        )
     if limit < 1 or limit > SEARCH_MAX_LIMIT:
-        raise HTTPException(status_code=400, detail=f"`limit` must be between 1 and {SEARCH_MAX_LIMIT}.")
+        raise HTTPException(
+            status_code=400, detail=f"`limit` must be between 1 and {SEARCH_MAX_LIMIT}."
+        )
     user_id = get_current_user(auth_token)
     _require_dm_member(user_id, conversation_id)
     matches, scanned, truncated = api_initializer.messages_manager.search_messages(
@@ -904,7 +957,13 @@ def search_direct_messages(
         conversation=True,
         filters=filters,
     )
-    return {"status_code": 200, "messages": matches, "query": query, "scanned": scanned, "truncated_scan": truncated}
+    return {
+        "status_code": 200,
+        "messages": matches,
+        "query": query,
+        "scanned": scanned,
+        "truncated_scan": truncated,
+    }
 
 
 @router.get("/api/v1/dms/conversations/{conversation_id}/pins", status_code=200)
@@ -913,39 +972,65 @@ def list_direct_message_pins(conversation_id: str, auth_token: str):
     user_id = get_current_user(auth_token)
     _require_dm_member(user_id, conversation_id)
     rows = api_initializer.database_handler.list_pinned(conversation_id)
-    hydrated = api_initializer.messages_manager._hydrate_messages([(message, user) for message, user, _ in rows], viewer_user_id=user_id)
+    hydrated = api_initializer.messages_manager._hydrate_messages(
+        [(message, user) for message, user, _ in rows], viewer_user_id=user_id
+    )
     pins = [{**message, **pin} for message, (_, _, pin) in zip(hydrated, rows)]
     return {"status_code": 200, "pins": pins, "limit": MAX_PINS_PER_CHANNEL}
 
 
-async def _tell_dm_peer_about_pins(user_id: str, message_id: str, request: Request) -> None:
+async def _tell_dm_peer_about_pins(
+    user_id: str, message_id: str, request: Request
+) -> None:
     await api_initializer.activitypub_manager.notify_local_dm_peer(
-        local_user_id=user_id, message_id=message_id, payload={"type": "pins_changed"}, base_url=_request_base_url(request)
+        local_user_id=user_id,
+        message_id=message_id,
+        payload={"type": "pins_changed"},
+        base_url=_request_base_url(request),
     )
 
 
-@router.put("/api/v1/dms/conversations/{conversation_id}/messages/{message_id}/pin", status_code=200)
-async def pin_direct_message(conversation_id: str, message_id: str, request: Request, auth_token: str):
+@router.put(
+    "/api/v1/dms/conversations/{conversation_id}/messages/{message_id}/pin",
+    status_code=200,
+)
+async def pin_direct_message(
+    conversation_id: str, message_id: str, request: Request, auth_token: str
+):
     """Pin a message in a conversation. Either person may; it is idempotent and a conversation holds up to 50."""
     user_id = await run_in_threadpool(get_current_user, auth_token)
     _require_dm_member(user_id, conversation_id)
     message = api_initializer.database_handler.get_message_by_id(message_id)
     if message is None or str(message.conversation_id or "") != conversation_id:
-        raise HTTPException(status_code=404, detail="That message is not in this conversation.")
-    outcome = api_initializer.database_handler.pin_message(conversation_id, message_id, str(user_id))
+        raise HTTPException(
+            status_code=404, detail="That message is not in this conversation."
+        )
+    outcome = api_initializer.database_handler.pin_message(
+        conversation_id, message_id, str(user_id)
+    )
     if outcome == "full":
-        raise HTTPException(status_code=409, detail=f"A conversation can have at most {MAX_PINS_PER_CHANNEL} pins. Unpin one first.")
+        raise HTTPException(
+            status_code=409,
+            detail=f"A conversation can have at most {MAX_PINS_PER_CHANNEL} pins. Unpin one first.",
+        )
     if outcome == "pinned":
         await _tell_dm_peer_about_pins(user_id, message_id, request)
     return {"status_code": 200, "pinned": True, "already": outcome == "already"}
 
 
-@router.delete("/api/v1/dms/conversations/{conversation_id}/messages/{message_id}/pin", status_code=200)
-async def unpin_direct_message(conversation_id: str, message_id: str, request: Request, auth_token: str):
+@router.delete(
+    "/api/v1/dms/conversations/{conversation_id}/messages/{message_id}/pin",
+    status_code=200,
+)
+async def unpin_direct_message(
+    conversation_id: str, message_id: str, request: Request, auth_token: str
+):
     """Unpin a message in a conversation (either person may). Idempotent."""
     user_id = await run_in_threadpool(get_current_user, auth_token)
     _require_dm_member(user_id, conversation_id)
-    removed = api_initializer.database_handler.unpin_message(conversation_id, message_id)
+    removed = api_initializer.database_handler.unpin_message(
+        conversation_id, message_id
+    )
     if removed:
         await _tell_dm_peer_about_pins(user_id, message_id, request)
     return {"status_code": 200, "pinned": False, "removed": removed}

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from loguru import logger
-from rich.prompt import Confirm, Prompt
+from rich.prompt import Prompt
 
 if TYPE_CHECKING:
     from pufferblow.api.config.config_handler import ConfigHandler
@@ -120,12 +120,8 @@ def _prompt_media_sfu_config() -> dict[str, str | int]:
     max_total_peers = int(
         Prompt.ask("Max total peers across all rooms", default="1000").strip()
     )
-    max_room_peers = int(
-        Prompt.ask("Max peers per room", default="100").strip()
-    )
-    event_workers = int(
-        Prompt.ask("Event workers", default="4").strip()
-    )
+    max_room_peers = int(Prompt.ask("Max peers per room", default="100").strip())
+    event_workers = int(Prompt.ask("Event workers", default="4").strip())
 
     if not bootstrap_secret:
         _ui_error("Bootstrap secret is required.")
@@ -141,9 +137,7 @@ def _prompt_media_sfu_config() -> dict[str, str | int]:
     }
 
 
-def _apply_server_configuration(
-    *, server: ServerDetails, is_update: bool
-) -> None:
+def _apply_server_configuration(*, server: ServerDetails, is_update: bool) -> None:
     """Create or update server information."""
     api_initializer = _api_initializer()
 
@@ -207,7 +201,7 @@ def _run_full_setup(
             "RTC_BOOTSTRAP_SECRET", ""
         )
     )
-    
+
     media_sfu_config = {
         "bootstrap_config_url": "http://localhost:7575/api/internal/v1/voice/bootstrap-config",
         "bootstrap_secret": bootstrap_secret,
@@ -259,7 +253,9 @@ def _is_default_secret(value: str | None) -> bool:
     return normalized.startswith("change-this-")
 
 
-def _ensure_runtime_security_settings(*, config_handler: ConfigHandler) -> dict[str, str]:
+def _ensure_runtime_security_settings(
+    *, config_handler: ConfigHandler
+) -> dict[str, str]:
     """
     Ensure critical runtime secrets are generated and persisted in DB.
     """
@@ -305,9 +301,7 @@ def _run_server_only_setup(
     api_initializer = _api_initializer()
     database_uri = config_handler.resolve_database_uri()
     if not database_uri:
-        _ui_error(
-            "No bootstrap database URI found. Run `pufferblow setup` first."
-        )
+        _ui_error("No bootstrap database URI found. Run `pufferblow setup` first.")
         raise SystemExit(1)
 
     ensure_database_exists(database_uri)
@@ -356,9 +350,7 @@ def _run_memcache_only_setup(
     """Execute setup flow that only updates the [memcache] section."""
     database_uri = config_handler.resolve_database_uri()
     if not database_uri:
-        _ui_error(
-            "No bootstrap database URI found. Run `pufferblow setup` first."
-        )
+        _ui_error("No bootstrap database URI found. Run `pufferblow setup` first.")
         raise SystemExit(1)
 
     config_handler.write_config_toml(
@@ -377,9 +369,7 @@ def _run_media_sfu_only_setup(
     """Execute setup flow that only updates the shared Pufferblow config [media-sfu] section."""
     database_uri = config_handler.resolve_database_uri()
     if not database_uri:
-        _ui_error(
-            "No bootstrap database URI found. Run `pufferblow setup` first."
-        )
+        _ui_error("No bootstrap database URI found. Run `pufferblow setup` first.")
         raise SystemExit(1)
 
     # Update only the shared Pufferblow config [media-sfu] section.
@@ -392,7 +382,6 @@ def _run_media_sfu_only_setup(
     logger.info("  bind_addr={addr}", addr=media_sfu_config["bind_addr"])
 
 
-
 def _run_setup_payload(payload, *, config_handler: ConfigHandler) -> None:
     """Execute setup using values produced by the setup wizard."""
     from pufferblow.cli.common import DatabaseCredentials
@@ -400,7 +389,9 @@ def _run_setup_payload(payload, *, config_handler: ConfigHandler) -> None:
     # Handle media-sfu only mode
     if payload.mode == "media_sfu_only":
         if payload.media_sfu_config is None:
-            _ui_error("No shared Pufferblow config values were provided for the [media-sfu] section.")
+            _ui_error(
+                "No shared Pufferblow config values were provided for the [media-sfu] section."
+            )
             raise SystemExit(1)
         _run_media_sfu_only_setup(
             config_handler=config_handler,
@@ -473,7 +464,9 @@ def _run_backup_setup(*, config_handler: ConfigHandler) -> None:
         backup_config["path"] = path
         backup_config["max_files"] = max_files
     else:
-        mirror_dsn = Prompt.ask("Mirror database DSN (postgresql://user:pass@host/db)").strip()
+        mirror_dsn = Prompt.ask(
+            "Mirror database DSN (postgresql://user:pass@host/db)"
+        ).strip()
         if not mirror_dsn:
             _ui_error("Mirror DSN is required for mirror mode.")
             raise SystemExit(1)
@@ -525,9 +518,7 @@ def setup_command(
 
     if is_setup_media_sfu:
         if not has_bootstrap_config:
-            _ui_error(
-                "No bootstrap database URI found. Run `pufferblow setup` first."
-            )
+            _ui_error("No bootstrap database URI found. Run `pufferblow setup` first.")
             raise SystemExit(1)
         media_sfu_config = _prompt_media_sfu_config()
         _run_media_sfu_only_setup(
@@ -538,9 +529,7 @@ def setup_command(
 
     if is_setup_memcache:
         if not has_bootstrap_config:
-            _ui_error(
-                "No bootstrap database URI found. Run `pufferblow setup` first."
-            )
+            _ui_error("No bootstrap database URI found. Run `pufferblow setup` first.")
             raise SystemExit(1)
         memcache_config = _prompt_memcache_config()
         _run_memcache_only_setup(

@@ -8,11 +8,11 @@ from pufferblow.api.database.database_handler import DatabaseHandler
 
 # Tables
 from pufferblow.api.database.tables.server import Server
+from pufferblow.api.models.config_model import instance_id_of
 
 # Appearance defaults
 from pufferblow.api.utils.appearance import derive_accent_color
 from pufferblow.api.utils.default_art import default_avatar_url, default_banner_url
-from pufferblow.api.models.config_model import instance_id_of
 
 
 class ServerManager:

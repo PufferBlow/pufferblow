@@ -1,35 +1,52 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.notifications.notifications_manager import extract_mention_usernames, mentions_everyone
+from pufferblow.api.notifications.notifications_manager import (
+    extract_mention_usernames,
+    mentions_everyone,
+)
 from pufferblow.core.bootstrap import api_initializer
 
 
 def _user(username: str, *, owner: bool = False):
-    user = api_initializer.user_manager.sign_up(username=username, password="a-long-password", is_owner=owner)
+    user = api_initializer.user_manager.sign_up(
+        username=username, password="a-long-password", is_owner=owner
+    )
     tokens = api_initializer.auth_token_manager.issue_session_tokens(
         user_id=str(user.user_id), origin_server=user.origin_server
     )
     return user, tokens["access_token"]
 
 
-def _channel(client: TestClient, token: str, name: str, *, private: bool = False) -> str:
+def _channel(
+    client: TestClient, token: str, name: str, *, private: bool = False
+) -> str:
     response = client.post(
         "/api/v1/channels/create/",
-        json={"auth_token": token, "channel_name": name, "is_private": private, "channel_type": "text"},
+        json={
+            "auth_token": token,
+            "channel_name": name,
+            "is_private": private,
+            "channel_type": "text",
+        },
     )
     assert response.status_code == 200, response.text
     return response.json()["channel_data"]["channel_id"]
 
 
 def _send(client: TestClient, token: str, channel_id: str, text: str) -> str:
-    response = client.post(f"/api/v1/channels/{channel_id}/send_message", data={"auth_token": token, "message": text})
+    response = client.post(
+        f"/api/v1/channels/{channel_id}/send_message",
+        data={"auth_token": token, "message": text},
+    )
     assert response.status_code in (200, 201), response.text
     return response.json()["message_id"]
 
 
 def _notes(client: TestClient, token: str) -> list[dict]:
-    return client.get("/api/v1/notifications/", params={"auth_token": token}).json()["notifications"]
+    return client.get("/api/v1/notifications/", params={"auth_token": token}).json()[
+        "notifications"
+    ]
 
 
 def test_the_everyone_mention_is_recognised_as_its_own_word():
@@ -49,7 +66,11 @@ def test_a_mention_by_name_notifies_that_person(client: TestClient):
     message = _send(client, owner, channel, "@mention_ann have a look")
 
     [note] = _notes(client, ann)
-    assert (note["type"], note["channel_id"], note["message_id"]) == ("mention", channel, message)
+    assert (note["type"], note["channel_id"], note["message_id"]) == (
+        "mention",
+        channel,
+        message,
+    )
     assert _notes(client, owner) == []
 
 
@@ -85,7 +106,9 @@ def test_everyone_skips_people_who_muted_the_channel(client: TestClient, monkeyp
     channel = _channel(client, owner, "muting-room")
     # (Preferences can't round-trip through the SQLite test database, so the lookup is stubbed.)
     monkeypatch.setattr(
-        api_initializer.database_handler, "muted_user_ids_for_channel", lambda channel_id: {str(bob_user.user_id)}
+        api_initializer.database_handler,
+        "muted_user_ids_for_channel",
+        lambda channel_id: {str(bob_user.user_id)},
     )
 
     _send(client, owner, channel, "@everyone hi")
@@ -116,7 +139,9 @@ def test_in_a_private_channel_only_those_who_can_read_it_are_pinged(client: Test
 
 def test_nobody_can_sign_up_as_everyone(client: TestClient):
     with pytest.raises(ValueError, match="reserved"):
-        api_initializer.user_manager.sign_up(username="Everyone", password="a-long-password")
+        api_initializer.user_manager.sign_up(
+            username="Everyone", password="a-long-password"
+        )
 
 
 def test_the_username_validator_used_by_sign_up_and_renaming_refuses_a_reserved_name():
@@ -133,9 +158,16 @@ def test_the_username_validator_used_by_sign_up_and_renaming_refuses_a_reserved_
 def test_nobody_can_rename_themselves_to_everyone(client: TestClient):
     user, token = _user("rename_me")
 
-    over_http = client.put("/api/v1/users/profile", json={"auth_token": token, "new_username": "Everyone"})
+    over_http = client.put(
+        "/api/v1/users/profile", json={"auth_token": token, "new_username": "Everyone"}
+    )
     assert over_http.status_code == 400, over_http.text
 
     with pytest.raises(ValueError, match="reserved"):
-        api_initializer.user_manager.update_username(user_id=str(user.user_id), new_username="everyone")
-    assert api_initializer.database_handler.get_user(user_id=str(user.user_id)).username == "rename_me"
+        api_initializer.user_manager.update_username(
+            user_id=str(user.user_id), new_username="everyone"
+        )
+    assert (
+        api_initializer.database_handler.get_user(user_id=str(user.user_id)).username
+        == "rename_me"
+    )

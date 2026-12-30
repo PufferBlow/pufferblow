@@ -7,7 +7,7 @@ database does not create), the same way ``federation_settings`` is.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -16,7 +16,7 @@ from pufferblow.api.database.tables.declarative_base import Base
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class ServerAccess(Base):
@@ -24,9 +24,15 @@ class ServerAccess(Base):
 
     __tablename__ = "server_access"
 
-    access_id: Mapped[str] = mapped_column(String(16), primary_key=True, default="global")
-    join_mode: Mapped[str] = mapped_column(String(12), nullable=False, default="open", server_default="open")
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    access_id: Mapped[str] = mapped_column(
+        String(16), primary_key=True, default="global"
+    )
+    join_mode: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="open", server_default="open"
+    )
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class ServerInvites(Base):
@@ -38,14 +44,26 @@ class ServerInvites(Base):
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
     note: Mapped[str | None] = mapped_column(String(120), nullable=True)
     max_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    uses: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+    uses: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now
+    )
 
     def to_dict(self) -> dict:
         now = _now()
-        expires = self.expires_at.replace(tzinfo=timezone.utc) if self.expires_at and self.expires_at.tzinfo is None else self.expires_at
+        expires = (
+            self.expires_at.replace(tzinfo=UTC)
+            if self.expires_at and self.expires_at.tzinfo is None
+            else self.expires_at
+        )
         if self.revoked_at is not None:
             state = "revoked"
         elif expires is not None and expires <= now:
@@ -83,12 +101,20 @@ class ServerJoinRequests(Base):
     home_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
     actor_uri: Mapped[str | None] = mapped_column(String(512), nullable=True)
     message: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    status: Mapped[str] = mapped_column(String(12), nullable=False, default="pending", index=True)
+    status: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="pending", index=True
+    )
     decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     #: When an approval was used to let someone in. An approval is good once: leaving and coming back asks again.
-    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+    consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now
+    )
 
     def to_dict(self) -> dict:
         return {
@@ -112,4 +138,6 @@ class FederationAssertionNonces(Base):
     __tablename__ = "federation_assertion_nonces"
 
     nonce: Mapped[str] = mapped_column(String(64), primary_key=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )

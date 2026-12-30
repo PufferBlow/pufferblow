@@ -8,18 +8,19 @@ One nullable JSON column on ``roles``: ``{"tier", "tone", "glyph", "image_url"?}
 and the built-in Owner, Admin and Moderator roles are shown with theirs without storing anything.
 Defensive against ``create_all`` already having the column on a fresh install.
 """
+
 from __future__ import annotations
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0009"
-down_revision: Union[str, None] = "0008"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0008"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def _columns() -> set[str]:

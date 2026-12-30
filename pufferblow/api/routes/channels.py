@@ -9,15 +9,26 @@ This module handles all channel-related operations including:
 - Voice channel operations
 """
 
-import uuid
 import json
-
+import uuid
 from datetime import datetime
+
 from fastapi import APIRouter, exceptions
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
-from pufferblow.api.database.channel_org_mixin import MAX_PINS_PER_CHANNEL, CategoryNameTaken
+from pufferblow.api.database.channel_org_mixin import (
+    MAX_PINS_PER_CHANNEL,
+    CategoryNameTaken,
+)
+from pufferblow.api.database.tables.activity_audit import ActivityAudit
+from pufferblow.api.dependencies import (
+    check_channel_access,
+    get_current_user,
+    require_privilege,
+)
+from pufferblow.api.logger.msgs import info
+from pufferblow.api.protocol.events import CHANNEL_CREATED, CHANNEL_UPDATED, DomainEvent
 from pufferblow.api.schemas import (
     AuthTokenQuery,
     CategoryOrderRequest,
@@ -25,16 +36,8 @@ from pufferblow.api.schemas import (
     CreateChannelRequest,
     UpdateChannelRequest,
 )
-from pufferblow.api.dependencies import (
-    get_current_user,
-    require_privilege,
-    check_channel_access,
-)
-from pufferblow.api.protocol.events import CHANNEL_CREATED, CHANNEL_UPDATED, DomainEvent
-from pufferblow.core.bootstrap import api_initializer
-from pufferblow.api.logger.msgs import info
-from pufferblow.api.database.tables.activity_audit import ActivityAudit
 from pufferblow.api.utils.db_retry import read_with_retry
+from pufferblow.core.bootstrap import api_initializer
 
 # Create router for channel-related endpoints
 router = APIRouter(prefix="/api/v1/channels")
@@ -50,7 +53,7 @@ def channels_route():
 def list_channels_route(request: AuthTokenQuery):
     """
     Get list of all available channels.
-    
+
     Excludes private channels unless user is admin/owner or has been invited.
 
     Args:
@@ -109,10 +112,14 @@ def get_read_history_route(auth_token: str):
         if isinstance(channel, dict) and channel.get("channel_id")
     ]
 
-    viewed_message_ids = api_initializer.database_handler.get_user_read_messages_ids(user_id)
-    unread_counts = api_initializer.database_handler.get_unread_message_counts_by_channel(
-        user_id=user_id,
-        channel_ids=accessible_channel_ids,
+    viewed_message_ids = api_initializer.database_handler.get_user_read_messages_ids(
+        user_id
+    )
+    unread_counts = (
+        api_initializer.database_handler.get_unread_message_counts_by_channel(
+            user_id=user_id,
+            channel_ids=accessible_channel_ids,
+        )
     )
 
     return {
@@ -193,7 +200,9 @@ async def create_new_channel_route(request: CreateChannelRequest):
     logger.debug(f"Channel name: {request.channel_name}")
     logger.debug(f"Is private: {request.is_private}")
 
-    user_id = await run_in_threadpool(require_privilege, request.auth_token, "create_channels")
+    user_id = await run_in_threadpool(
+        require_privilege, request.auth_token, "create_channels"
+    )
     logger.debug(f"User {user_id} is authorized to create channels")
 
     # Check if channel name already exists
@@ -282,7 +291,9 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
         404 NOT FOUND: Channel does not exist
         409 CONFLICT: New channel name collides with an existing one
     """
-    user_id = await run_in_threadpool(require_privilege, request.auth_token, "edit_channels")
+    user_id = await run_in_threadpool(
+        require_privilege, request.auth_token, "edit_channels"
+    )
 
     existing = api_initializer.database_handler.get_channel_data(channel_id=channel_id)
     if existing is None:
@@ -290,7 +301,10 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
             status_code=404, detail=f"Channel '{channel_id}' not found."
         )
 
-    if request.channel_name is not None and request.channel_name != existing.channel_name:
+    if (
+        request.channel_name is not None
+        and request.channel_name != existing.channel_name
+    ):
         channels_names = api_initializer.database_handler.get_channels_names()
         if request.channel_name in channels_names:
             raise exceptions.HTTPException(
@@ -302,8 +316,12 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
     category_id = request.category_id
     if "category_id" in request.model_fields_set:
         category_id = category_id or ""
-        if category_id and not api_initializer.database_handler.category_exists(category_id):
-            raise exceptions.HTTPException(status_code=404, detail=f"Category '{category_id}' not found.")
+        if category_id and not api_initializer.database_handler.category_exists(
+            category_id
+        ):
+            raise exceptions.HTTPException(
+                status_code=404, detail=f"Category '{category_id}' not found."
+            )
 
     updated = api_initializer.database_handler.update_channel_metadata(
         channel_id=channel_id,
@@ -366,7 +384,10 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
 def list_categories_route(auth_token: str):
     """The channel categories, in order. Any signed-in member may read them; channels point at one with ``category_id``."""
     get_current_user(auth_token)
-    return {"status_code": 200, "categories": api_initializer.database_handler.list_categories()}
+    return {
+        "status_code": 200,
+        "categories": api_initializer.database_handler.list_categories(),
+    }
 
 
 @router.post("/categories", status_code=201)
@@ -374,9 +395,13 @@ def create_category_route(request: CategoryRequest):
     """Add a category at the end (needs ``edit_channels``). 409 if the name is taken."""
     require_privilege(request.auth_token, "edit_channels")
     try:
-        category = api_initializer.database_handler.create_category(request.name.strip())
+        category = api_initializer.database_handler.create_category(
+            request.name.strip()
+        )
     except CategoryNameTaken:
-        raise exceptions.HTTPException(status_code=409, detail="A category with that name already exists.")
+        raise exceptions.HTTPException(
+            status_code=409, detail="A category with that name already exists."
+        )
     return {"status_code": 201, "category": category}
 
 
@@ -384,7 +409,12 @@ def create_category_route(request: CategoryRequest):
 def reorder_categories_route(request: CategoryOrderRequest):
     """Put the named categories first, in the given order (needs ``edit_channels``)."""
     require_privilege(request.auth_token, "edit_channels")
-    return {"status_code": 200, "categories": api_initializer.database_handler.reorder_categories(request.category_ids)}
+    return {
+        "status_code": 200,
+        "categories": api_initializer.database_handler.reorder_categories(
+            request.category_ids
+        ),
+    }
 
 
 @router.put("/categories/{category_id}", status_code=200)
@@ -392,11 +422,17 @@ def rename_category_route(category_id: str, request: CategoryRequest):
     """Rename a category (needs ``edit_channels``)."""
     require_privilege(request.auth_token, "edit_channels")
     try:
-        category = api_initializer.database_handler.update_category(category_id, request.name.strip())
+        category = api_initializer.database_handler.update_category(
+            category_id, request.name.strip()
+        )
     except CategoryNameTaken:
-        raise exceptions.HTTPException(status_code=409, detail="A category with that name already exists.")
+        raise exceptions.HTTPException(
+            status_code=409, detail="A category with that name already exists."
+        )
     if category is None:
-        raise exceptions.HTTPException(status_code=404, detail=f"Category '{category_id}' not found.")
+        raise exceptions.HTTPException(
+            status_code=404, detail=f"Category '{category_id}' not found."
+        )
     return {"status_code": 200, "category": category}
 
 
@@ -405,7 +441,9 @@ def delete_category_route(category_id: str, auth_token: str):
     """Delete a category (needs ``edit_channels``). Its channels stay, uncategorised."""
     require_privilege(auth_token, "edit_channels")
     if not api_initializer.database_handler.delete_category(category_id):
-        raise exceptions.HTTPException(status_code=404, detail=f"Category '{category_id}' not found.")
+        raise exceptions.HTTPException(
+            status_code=404, detail=f"Category '{category_id}' not found."
+        )
     return {"status_code": 200, "message": "Category deleted"}
 
 
@@ -414,7 +452,16 @@ def delete_category_route(category_id: str, auth_token: str):
 
 async def _announce_pins(channel_id: str, message_id: str, pinned: bool) -> None:
     await api_initializer.event_publisher.publish_all(
-        [DomainEvent(name=CHANNEL_UPDATED, data={"channel_id": channel_id, "pin": {"message_id": message_id, "pinned": pinned}}, channel_id=channel_id)]
+        [
+            DomainEvent(
+                name=CHANNEL_UPDATED,
+                data={
+                    "channel_id": channel_id,
+                    "pin": {"message_id": message_id, "pinned": pinned},
+                },
+                channel_id=channel_id,
+            )
+        ]
     )
 
 
@@ -424,7 +471,9 @@ def list_pins_route(channel_id: str, auth_token: str):
     user_id = get_current_user(auth_token)
     check_channel_access(user_id=user_id, channel_id=channel_id)
     rows = api_initializer.database_handler.list_pinned(channel_id)
-    hydrated = api_initializer.messages_manager._hydrate_messages([(message, user) for message, user, _ in rows], viewer_user_id=user_id)
+    hydrated = api_initializer.messages_manager._hydrate_messages(
+        [(message, user) for message, user, _ in rows], viewer_user_id=user_id
+    )
     pins = []
     for message, (_, _, pin) in zip(hydrated, rows):
         pins.append({**message, **pin})
@@ -438,10 +487,17 @@ async def pin_message_route(channel_id: str, message_id: str, auth_token: str):
     check_channel_access(user_id=user_id, channel_id=channel_id)
     message = api_initializer.database_handler.get_message_by_id(message_id)
     if message is None or str(message.channel_id) != channel_id:
-        raise exceptions.HTTPException(status_code=404, detail="That message is not in this channel.")
-    outcome = api_initializer.database_handler.pin_message(channel_id, message_id, str(user_id))
+        raise exceptions.HTTPException(
+            status_code=404, detail="That message is not in this channel."
+        )
+    outcome = api_initializer.database_handler.pin_message(
+        channel_id, message_id, str(user_id)
+    )
     if outcome == "full":
-        raise exceptions.HTTPException(status_code=409, detail=f"A channel can have at most {MAX_PINS_PER_CHANNEL} pins. Unpin one first.")
+        raise exceptions.HTTPException(
+            status_code=409,
+            detail=f"A channel can have at most {MAX_PINS_PER_CHANNEL} pins. Unpin one first.",
+        )
     if outcome == "pinned":
         await _announce_pins(channel_id, message_id, True)
     return {"status_code": 200, "pinned": True, "already": outcome == "already"}
@@ -512,7 +568,9 @@ async def add_user_to_private_channel_route(
         403 FORBIDDEN: User is not admin/owner
         404 NOT FOUND: Channel or user not found
     """
-    user_id = await run_in_threadpool(require_privilege, auth_token, "manage_channel_users")
+    user_id = await run_in_threadpool(
+        require_privilege, auth_token, "manage_channel_users"
+    )
 
     # Check if targeted user exists
     if not api_initializer.user_manager.check_user(user_id=to_add_user_id):
@@ -577,7 +635,9 @@ async def remove_user_from_channel_route(
         403 FORBIDDEN: User is not admin/owner or trying to remove admin/owner
         404 NOT FOUND: Channel or user not found
     """
-    user_id = await run_in_threadpool(require_privilege, auth_token, "manage_channel_users")
+    user_id = await run_in_threadpool(
+        require_privilege, auth_token, "manage_channel_users"
+    )
 
     if api_initializer.user_manager.has_privilege(
         user_id=to_remove_user_id, privilege_id="view_private_channels"

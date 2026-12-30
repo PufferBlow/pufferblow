@@ -62,7 +62,10 @@ def merge_server_look(current: dict[str, Any] | None, changes: Any) -> dict[str,
     for key, value in changes.items():
         choices = _CHOICES.get(key)
         if choices is None:
-            raise ServerLookError(key, f"{key} is not a server look setting; use any of {sorted(_CHOICES)}")
+            raise ServerLookError(
+                key,
+                f"{key} is not a server look setting; use any of {sorted(_CHOICES)}",
+            )
         if value is None:
             result[key] = None
         elif isinstance(value, str) and value in choices:

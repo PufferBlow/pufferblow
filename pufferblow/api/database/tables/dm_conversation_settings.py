@@ -14,7 +14,7 @@ means "use the instance defaults" (currently: 24h expiry).
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -35,19 +35,17 @@ class DmConversationSettings(Base):
     # when a user explicitly turns the feature off. 0 isn't a
     # valid value (would mean "delete on send"); the route layer
     # rejects it.
-    disappear_after_seconds: Mapped[int | None] = mapped_column(
-        Integer, nullable=True
-    )
+    disappear_after_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
         nullable=False,
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
         nullable=False,
     )
 

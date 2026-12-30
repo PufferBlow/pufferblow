@@ -13,10 +13,18 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from pufferblow.api.database.identity_keys_mixin import IdentityKeyLimit, IdentityKeyOwnedByAnother
+from pufferblow.api.database.identity_keys_mixin import (
+    IdentityKeyLimit,
+    IdentityKeyOwnedByAnother,
+)
 from pufferblow.api.dependencies import get_current_user
 from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.identity.keys import MAX_KEYS_PER_USER, InvalidIdentityKey, to_json, validate_public_key
+from pufferblow.api.identity.keys import (
+    MAX_KEYS_PER_USER,
+    InvalidIdentityKey,
+    to_json,
+    validate_public_key,
+)
 from pufferblow.core.bootstrap import api_initializer
 
 router = APIRouter(prefix="/api/v1/identity-keys")
@@ -35,11 +43,21 @@ def register_identity_key(request: RegisterKeyRequest) -> dict:
     try:
         canonical, key_id = validate_public_key(request.public_key)
     except InvalidIdentityKey as exc:
-        raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message=str(exc), details={"field": "public_key"}) from exc
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message=str(exc),
+            details={"field": "public_key"},
+        ) from exc
     try:
-        key, created = api_initializer.database_handler.register_identity_key(user_id, key_id, to_json(canonical), request.label)
+        key, created = api_initializer.database_handler.register_identity_key(
+            user_id, key_id, to_json(canonical), request.label
+        )
     except IdentityKeyOwnedByAnother as exc:
-        raise ApiError(ErrorCode.RESOURCE_CONFLICT, message="That key belongs to another account.", details={"field": "public_key"}) from exc
+        raise ApiError(
+            ErrorCode.RESOURCE_CONFLICT,
+            message="That key belongs to another account.",
+            details={"field": "public_key"},
+        ) from exc
     except IdentityKeyLimit as exc:
         raise ApiError(
             ErrorCode.RESOURCE_CONFLICT,
@@ -53,7 +71,11 @@ def register_identity_key(request: RegisterKeyRequest) -> dict:
 def list_identity_keys(user_id: str, auth_token: str) -> dict:
     """A person's registered keys. Any signed-in user can read them: they are public."""
     get_current_user(auth_token)
-    return {"status_code": 200, "user_id": user_id, "keys": api_initializer.database_handler.list_identity_keys(user_id)}
+    return {
+        "status_code": 200,
+        "user_id": user_id,
+        "keys": api_initializer.database_handler.list_identity_keys(user_id),
+    }
 
 
 @router.delete("/{key_id}", status_code=200)
@@ -61,5 +83,9 @@ def delete_identity_key(key_id: str, auth_token: str) -> dict:
     """Remove one of the caller's own keys (a lost device, say)."""
     user_id = get_current_user(auth_token)
     if not api_initializer.database_handler.delete_identity_key(user_id, key_id):
-        raise ApiError(ErrorCode.RESOURCE_NOT_FOUND, message="You have no such key.", details={"key_id": key_id})
+        raise ApiError(
+            ErrorCode.RESOURCE_NOT_FOUND,
+            message="You have no such key.",
+            details={"key_id": key_id},
+        )
     return {"status_code": 200, "removed": True}

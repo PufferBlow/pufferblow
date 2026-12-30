@@ -11,7 +11,9 @@ from pufferblow.tests.conftest import ValueStorage
 def _says(response) -> str:
     """The human-readable text of an error, whichever envelope produced it."""
     body = response.json()
-    return " ".join(str(body.get(key, "")) for key in ("detail", "message", "user_message")).lower()
+    return " ".join(
+        str(body.get(key, "")) for key in ("detail", "message", "user_message")
+    ).lower()
 
 
 class TestStorageUploads:
@@ -196,7 +198,9 @@ class TestStorageUploads:
 
             # If the dimension check triggers, there will be an error
             if response.status_code == 400:
-                assert "dimensions too large" in _says(response) or "invalid image" in _says(response)
+                assert "dimensions too large" in _says(
+                    response
+                ) or "invalid image" in _says(response)
 
         except MemoryError:
             # PIL might fail to create very large images - that's expected

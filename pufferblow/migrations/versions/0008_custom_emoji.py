@@ -9,18 +9,19 @@ sticker) or ``emoji``. An emoji is a small picture with a ``:shortcode:`` that c
 or used as a reaction (``sticker:<id>``, as stickers already are). Defensive against ``create_all``
 already having the column on a fresh install, the same pattern as 0002-0007.
 """
+
 from __future__ import annotations
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0008"
-down_revision: Union[str, None] = "0007"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0007"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def _columns() -> set[str]:
@@ -33,7 +34,12 @@ def _columns() -> set[str]:
 def upgrade() -> None:
     columns = _columns()
     if columns and "kind" not in columns:
-        op.add_column("server_stickers", sa.Column("kind", sa.String(length=16), nullable=False, server_default="sticker"))
+        op.add_column(
+            "server_stickers",
+            sa.Column(
+                "kind", sa.String(length=16), nullable=False, server_default="sticker"
+            ),
+        )
 
 
 def downgrade() -> None:

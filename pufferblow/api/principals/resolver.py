@@ -25,7 +25,9 @@ class UserPrincipalResolver:
     def resolve(self, credential: str) -> Principal:
         from pufferblow.api.utils.extract_user_id import extract_user_id
 
-        if not credential or not self._tokens.check_auth_token_format(auth_token=credential):
+        if not credential or not self._tokens.check_auth_token_format(
+            auth_token=credential
+        ):
             raise ApiError(ErrorCode.AUTH_INVALID_TOKEN)
 
         user_id = extract_user_id(auth_token=credential)
@@ -75,7 +77,9 @@ class BotPrincipalResolver:
         if bot is None:
             raise ApiError(ErrorCode.AUTH_INVALID_TOKEN)
 
-        owner_privileges = set(self._users.get_user_privileges(user_id=bot.owner_user_id))
+        owner_privileges = set(
+            self._users.get_user_privileges(user_id=bot.owner_user_id)
+        )
         scopes = frozenset(bot.scopes)
         return Principal(
             id=f"bot:{bot.bot_id}",
@@ -95,7 +99,9 @@ class AnyPrincipalResolver:
     which a user token never is, so routing on that prefix is unambiguous.
     """
 
-    def __init__(self, user_resolver: UserPrincipalResolver, bot_resolver: BotPrincipalResolver) -> None:
+    def __init__(
+        self, user_resolver: UserPrincipalResolver, bot_resolver: BotPrincipalResolver
+    ) -> None:
         self._users = user_resolver
         self._bots = bot_resolver
 

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import Boolean, DateTime, Integer, String
-from pufferblow.api.database.tables.uuid_type import SA_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.api.database.tables.declarative_base import Base
+from pufferblow.api.database.tables.uuid_type import SA_UUID
 
 
 class ServerStickers(Base):
@@ -34,23 +34,35 @@ class ServerStickers(Base):
     # ``filename`` so admins can rename "smiling_cat_v2_FINAL.png" to
     # "Happy Cat" without touching the storage layer. Indexed so the
     # picker can prefix-search by name.
-    display_name: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    display_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", index=True
+    )
     # Optional shortcode for type-to-send (e.g. ``:party_parrot:``).
     # Nullable: not every sticker needs one. When set, must be unique
     # per instance so the chat input can map ``:foo:`` deterministically.
-    alias: Mapped[str | None] = mapped_column(String(48), nullable=True, unique=True, index=True)
+    alias: Mapped[str | None] = mapped_column(
+        String(48), nullable=True, unique=True, index=True
+    )
     # "sticker" or "emoji": a custom emoji is a small picture with a required shortcode, used inline and as a reaction.
-    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="sticker", server_default="sticker")
-    uploaded_by: Mapped[UUID] = mapped_column(SA_UUID(as_uuid=True), nullable=False, index=True)
-    usage_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False, index=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="sticker", server_default="sticker"
+    )
+    uploaded_by: Mapped[UUID] = mapped_column(
+        SA_UUID(as_uuid=True), nullable=False, index=True
+    )
+    usage_count: Mapped[int] = mapped_column(
+        Integer, default=1, nullable=False, index=True
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
     )
 
     def to_dict(self) -> dict:
@@ -87,16 +99,22 @@ class ServerGIFs(Base):
     gif_id: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
     gif_url: Mapped[str] = mapped_column(String, nullable=False, index=True)
     filename: Mapped[str] = mapped_column(String, nullable=False)
-    uploaded_by: Mapped[UUID] = mapped_column(SA_UUID(as_uuid=True), nullable=False, index=True)
-    usage_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False, index=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    uploaded_by: Mapped[UUID] = mapped_column(
+        SA_UUID(as_uuid=True), nullable=False, index=True
+    )
+    usage_count: Mapped[int] = mapped_column(
+        Integer, default=1, nullable=False, index=True
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
     )
 
     def __repr__(self) -> str:

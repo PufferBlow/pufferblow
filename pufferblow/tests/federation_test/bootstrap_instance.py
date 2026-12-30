@@ -53,7 +53,9 @@ def main() -> int:
     if api_initializer.server_manager.check_server_exists():
         print("Server row already exists — nothing to do.")
     else:
-        server_name = os.environ.get("FEDERATION_TEST_SERVER_NAME", "Federation Test Instance")
+        server_name = os.environ.get(
+            "FEDERATION_TEST_SERVER_NAME", "Federation Test Instance"
+        )
         api_initializer.server_manager.create_server(
             server_name=server_name,
             server_welcome_message=f"Local federation test instance ({server_name}).",
@@ -64,7 +66,9 @@ def main() -> int:
     admin_password = os.environ.get("FEDERATION_TEST_ADMIN_PASSWORD", "adminpass123")
     if api_initializer.user_manager.check_username(admin_username):
         print(f"Admin account {admin_username!r} already exists — nothing to do.")
-        admin_user_id = str(api_initializer.database_handler.get_user(username=admin_username).user_id)
+        admin_user_id = str(
+            api_initializer.database_handler.get_user(username=admin_username).user_id
+        )
     else:
         admin_user = api_initializer.user_manager.sign_up(
             username=admin_username, password=admin_password, is_owner=True
@@ -77,7 +81,10 @@ def main() -> int:
         print(f"Channel {channel_name!r} already exists — nothing to do.")
     else:
         channel = api_initializer.channels_manager.create_channel(
-            user_id=admin_user_id, channel_name=channel_name, is_private=False, channel_type="text"
+            user_id=admin_user_id,
+            channel_name=channel_name,
+            is_private=False,
+            channel_type="text",
         )
         api_initializer.messages_manager.send_message(
             channel_id=str(channel.channel_id),

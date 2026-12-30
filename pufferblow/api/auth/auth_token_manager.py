@@ -14,7 +14,9 @@ from pufferblow.api.models.config_model import instance_id_of
 class AuthTokenManager:
     """Authentication token manager with JWT access + refresh token support."""
 
-    def __init__(self, database_handler: DatabaseHandler, encrypt_manager: Encrypt) -> None:
+    def __init__(
+        self, database_handler: DatabaseHandler, encrypt_manager: Encrypt
+    ) -> None:
         """Initialize the instance."""
         self.database_handler = database_handler
         self.encrypt_manager = encrypt_manager
@@ -52,7 +54,7 @@ class AuthTokenManager:
 
     def create_access_token(self, user_id: str, origin_server: str) -> str:
         """Create access token."""
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         exp = now + datetime.timedelta(minutes=self.access_ttl_minutes)
         header = {"alg": "HS256", "typ": "JWT"}
         payload = {
@@ -103,7 +105,7 @@ class AuthTokenManager:
             raise ValueError("Token origin does not match current instance")
 
         if verify_exp:
-            now_ts = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+            now_ts = int(datetime.datetime.now(datetime.UTC).timestamp())
             if int(payload.get("exp", 0)) <= now_ts:
                 raise ValueError("JWT expired")
 
@@ -111,7 +113,7 @@ class AuthTokenManager:
 
     def create_refresh_token(self, user_id: str, origin_server: str) -> str:
         """Create refresh token."""
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         exp = now + datetime.timedelta(days=self.refresh_ttl_days)
         payload = {
             "uid": str(user_id),
@@ -130,7 +132,7 @@ class AuthTokenManager:
     def save_refresh_token(self, user_id: str, refresh_token: str) -> None:
         """Save refresh token."""
         token_hash = self._hash_refresh_token(refresh_token)
-        expires_at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
+        expires_at = datetime.datetime.now(datetime.UTC) + datetime.timedelta(
             days=self.refresh_ttl_days
         )
         self.database_handler.save_refresh_token(
@@ -153,7 +155,7 @@ class AuthTokenManager:
         if payload.get("origin_server") != self._instance_id():
             raise ValueError("Refresh token origin does not match current instance")
 
-        now_ts = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+        now_ts = int(datetime.datetime.now(datetime.UTC).timestamp())
         if int(payload.get("exp", 0)) <= now_ts:
             raise ValueError("Refresh token expired")
 
@@ -169,9 +171,7 @@ class AuthTokenManager:
         token_hash = self._hash_refresh_token(refresh_token)
         self.database_handler.delete_refresh_token(token_hash=token_hash)
 
-    def issue_session_tokens(
-        self, user_id: str, origin_server: str
-    ) -> dict[str, Any]:
+    def issue_session_tokens(self, user_id: str, origin_server: str) -> dict[str, Any]:
         """Issue session tokens."""
         access_token = self.create_access_token(
             user_id=str(user_id), origin_server=origin_server
@@ -181,7 +181,7 @@ class AuthTokenManager:
         )
         self.save_refresh_token(user_id=str(user_id), refresh_token=refresh_token)
 
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         return {
             "access_token": access_token,
             "refresh_token": refresh_token,
@@ -211,4 +211,3 @@ class AuthTokenManager:
         except Exception:
             return False
         return str(payload.get("sub")) == str(user_id)
-

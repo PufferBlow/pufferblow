@@ -25,23 +25,38 @@ class DmConversationMembers(Base):
 
 
 class DatabaseDmMembersMixin:
-    def record_dm_members(self, conversation_id: str, user_ids: list[str | None]) -> None:
+    def record_dm_members(
+        self, conversation_id: str, user_ids: list[str | None]
+    ) -> None:
         """Remember who is in a conversation. Safe to call on every message."""
         wanted = {str(u) for u in user_ids if u}
         if not wanted:
             return
         with self.database_session() as session:
-            have = set(session.execute(select(DmConversationMembers.user_id).where(DmConversationMembers.conversation_id == conversation_id)).scalars())
+            have = set(
+                session.execute(
+                    select(DmConversationMembers.user_id).where(
+                        DmConversationMembers.conversation_id == conversation_id
+                    )
+                ).scalars()
+            )
             for user_id in wanted - have:
-                session.add(DmConversationMembers(conversation_id=conversation_id, user_id=user_id))
+                session.add(
+                    DmConversationMembers(
+                        conversation_id=conversation_id, user_id=user_id
+                    )
+                )
             session.commit()
 
-    def get_dm_other_member(self, conversation_id: str, viewer_user_id: str) -> str | None:
+    def get_dm_other_member(
+        self, conversation_id: str, viewer_user_id: str
+    ) -> str | None:
         """The other person in a conversation, if it is known."""
         with self.database_session() as session:
             row = session.execute(
                 select(DmConversationMembers.user_id).where(
-                    DmConversationMembers.conversation_id == conversation_id, DmConversationMembers.user_id != str(viewer_user_id)
+                    DmConversationMembers.conversation_id == conversation_id,
+                    DmConversationMembers.user_id != str(viewer_user_id),
                 )
             ).first()
             return str(row[0]) if row else None
@@ -49,4 +64,7 @@ class DatabaseDmMembersMixin:
     def local_user_ids(self, limit: int = 5000) -> list[str]:
         """Ids of the users on this instance (for recovering a conversation's peer by its hash)."""
         with self.database_session() as session:
-            return [str(u) for u in session.execute(select(Users.user_id).limit(limit)).scalars()]
+            return [
+                str(u)
+                for u in session.execute(select(Users.user_id).limit(limit)).scalars()
+            ]

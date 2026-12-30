@@ -19,8 +19,8 @@ from __future__ import annotations
 import base64
 import hashlib
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime, parsedate_to_datetime
-from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidSignature
@@ -75,11 +75,13 @@ def sign_request(
     if parsed.query:
         path = f"{path}?{parsed.query}"
 
-    date = format_datetime(datetime.now(timezone.utc), usegmt=True)
+    date = format_datetime(datetime.now(UTC), usegmt=True)
     digest = digest_header(body)
     signing_string = _signing_string(method, path, host, date, digest)
 
-    private_key = serialization.load_pem_private_key(private_key_pem.encode("utf-8"), password=None)
+    private_key = serialization.load_pem_private_key(
+        private_key_pem.encode("utf-8"), password=None
+    )
     signature_bytes = private_key.sign(
         signing_string.encode("utf-8"), padding.PKCS1v15(), hashes.SHA256()
     )
@@ -108,7 +110,12 @@ class SignatureVerificationError(Exception):
 
 
 def verify_request(
-    *, method: str, path: str, headers: Mapping[str, str], body: bytes, public_key_pem: str
+    *,
+    method: str,
+    path: str,
+    headers: Mapping[str, str],
+    body: bytes,
+    public_key_pem: str,
 ) -> None:
     """Verify an inbound request's `Signature` header.
 
@@ -133,7 +140,9 @@ def verify_request(
         if required not in params:
             raise SignatureVerificationError(f"Signature header missing '{required}'")
     if params["algorithm"] not in ("rsa-sha256", "hs2019"):
-        raise SignatureVerificationError(f"unsupported algorithm {params['algorithm']!r}")
+        raise SignatureVerificationError(
+            f"unsupported algorithm {params['algorithm']!r}"
+        )
 
     date_value = lowered.get("date")
     if not date_value:
@@ -141,10 +150,10 @@ def verify_request(
     try:
         parsed_date = parsedate_to_datetime(date_value)
         if parsed_date.tzinfo is None:
-            parsed_date = parsed_date.replace(tzinfo=timezone.utc)
+            parsed_date = parsed_date.replace(tzinfo=UTC)
     except (TypeError, ValueError) as exc:
         raise SignatureVerificationError(f"unparseable Date header: {exc}") from exc
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if abs(now - parsed_date) > MAX_CLOCK_SKEW:
         raise SignatureVerificationError("Date header outside allowed clock skew")
 
@@ -168,7 +177,9 @@ def verify_request(
     try:
         lines = [f"{name}: {line_values[name]}" for name in signed_header_names]
     except KeyError as exc:
-        raise SignatureVerificationError(f"signed an unknown pseudo-header {exc}") from exc
+        raise SignatureVerificationError(
+            f"signed an unknown pseudo-header {exc}"
+        ) from exc
     signing_string = "\n".join(lines)
 
     try:

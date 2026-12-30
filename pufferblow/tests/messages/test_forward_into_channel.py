@@ -4,7 +4,9 @@ from pufferblow.core.bootstrap import api_initializer
 
 
 def _user(username: str, *, owner: bool = False):
-    user = api_initializer.user_manager.sign_up(username=username, password="a-long-password", is_owner=owner)
+    user = api_initializer.user_manager.sign_up(
+        username=username, password="a-long-password", is_owner=owner
+    )
     tokens = api_initializer.auth_token_manager.issue_session_tokens(
         user_id=str(user.user_id), origin_server=user.origin_server
     )
@@ -14,7 +16,12 @@ def _user(username: str, *, owner: bool = False):
 def _channel(client: TestClient, token: str, name: str) -> str:
     response = client.post(
         "/api/v1/channels/create/",
-        json={"auth_token": token, "channel_name": name, "is_private": False, "channel_type": "text"},
+        json={
+            "auth_token": token,
+            "channel_name": name,
+            "is_private": False,
+            "channel_type": "text",
+        },
     )
     assert response.status_code == 200
     return response.json()["channel_data"]["channel_id"]
@@ -22,13 +29,16 @@ def _channel(client: TestClient, token: str, name: str) -> str:
 
 def _history(client: TestClient, token: str, channel_id: str) -> list[dict]:
     response = client.get(
-        f"/api/v1/channels/{channel_id}/load_messages", params={"auth_token": token, "page": 1}
+        f"/api/v1/channels/{channel_id}/load_messages",
+        params={"auth_token": token, "page": 1},
     )
     assert response.status_code == 200
     return response.json()["messages"]
 
 
-def test_a_message_can_be_forwarded_into_another_channel_and_is_marked(client: TestClient):
+def test_a_message_can_be_forwarded_into_another_channel_and_is_marked(
+    client: TestClient,
+):
     _, token = _user("forwarder", owner=True)
     source = _channel(client, token, "forward-source")
     target = _channel(client, token, "forward-target")
@@ -58,12 +68,18 @@ def test_forwarding_needs_exactly_one_destination(client: TestClient):
     _, token = _user("forward_picky", owner=True)
     source = _channel(client, token, "picky-source")
     sent = client.post(
-        f"/api/v1/channels/{source}/send_message", data={"auth_token": token, "message": "hi"}
+        f"/api/v1/channels/{source}/send_message",
+        data={"auth_token": token, "message": "hi"},
     ).json()
     url = f"/api/v1/messages/{sent['message_id']}/forward"
 
     assert client.post(url, json={"auth_token": token}).status_code == 400
-    assert client.post(url, json={"auth_token": token, "peer": "someone", "channel_id": source}).status_code == 400
+    assert (
+        client.post(
+            url, json={"auth_token": token, "peer": "someone", "channel_id": source}
+        ).status_code
+        == 400
+    )
 
 
 def test_you_cannot_forward_into_a_channel_you_may_not_post_in(client: TestClient):
@@ -72,10 +88,16 @@ def test_you_cannot_forward_into_a_channel_you_may_not_post_in(client: TestClien
     source = _channel(client, owner_token, "open-source")
     private = client.post(
         "/api/v1/channels/create/",
-        json={"auth_token": owner_token, "channel_name": "staff-only", "is_private": True, "channel_type": "text"},
+        json={
+            "auth_token": owner_token,
+            "channel_name": "staff-only",
+            "is_private": True,
+            "channel_type": "text",
+        },
     ).json()["channel_data"]["channel_id"]
     sent = client.post(
-        f"/api/v1/channels/{source}/send_message", data={"auth_token": owner_token, "message": "hi"}
+        f"/api/v1/channels/{source}/send_message",
+        data={"auth_token": owner_token, "message": "hi"},
     ).json()
 
     response = client.post(

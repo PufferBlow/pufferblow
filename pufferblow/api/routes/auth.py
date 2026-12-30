@@ -46,11 +46,13 @@ def verify_decentralized_challenge_route(request: DecentralizedVerifyRequest):
     place of an `auth_token`. Returns 401 if the signature doesn't
     verify, 410 if the challenge expired before the node responded.
     """
-    result = api_initializer.decentralized_auth_manager.verify_challenge_and_issue_session(
-        challenge_id=request.challenge_id,
-        node_public_key=request.node_public_key,
-        challenge_signature=request.challenge_signature,
-        shared_secret=request.shared_secret,
+    result = (
+        api_initializer.decentralized_auth_manager.verify_challenge_and_issue_session(
+            challenge_id=request.challenge_id,
+            node_public_key=request.node_public_key,
+            challenge_signature=request.challenge_signature,
+            shared_secret=request.shared_secret,
+        )
     )
     return {"status_code": 200, **result}
 
@@ -70,8 +72,10 @@ def introspect_decentralized_session_route(
 def revoke_decentralized_session_route(request: DecentralizedSessionRevokeRequest):
     """Revoke decentralized session route."""
     user_id = get_current_user(request.auth_token)
-    active_sessions = api_initializer.database_handler.list_active_decentralized_node_sessions(
-        user_id=user_id
+    active_sessions = (
+        api_initializer.database_handler.list_active_decentralized_node_sessions(
+            user_id=user_id
+        )
     )
 
     target = None
@@ -86,7 +90,9 @@ def revoke_decentralized_session_route(request: DecentralizedSessionRevokeReques
             detail="Session not found for current user",
         )
 
-    api_initializer.database_handler.revoke_decentralized_node_session(request.session_id)
+    api_initializer.database_handler.revoke_decentralized_node_session(
+        request.session_id
+    )
     return {
         "status_code": 200,
         "message": "Session revoked successfully",

@@ -4,6 +4,7 @@ from loguru import logger
 from pufferblow.api.auth.auth_token_manager import AuthTokenManager
 from pufferblow.api.channels.channels_manager import ChannelsManager
 from pufferblow.api.database.database_handler import DatabaseHandler
+from pufferblow.api.user.status import SUPPORTED_USER_STATUSES, normalize_user_status
 
 # Models
 from pufferblow.api.user.user_manager import UserManager
@@ -11,7 +12,6 @@ from pufferblow.api.user.user_manager import UserManager
 # Utils
 from pufferblow.api.utils.extract_user_id import extract_user_id
 from pufferblow.api.utils.is_able_to_update import is_able_to_update
-from pufferblow.api.user.status import SUPPORTED_USER_STATUSES, normalize_user_status
 
 
 class SecurityChecksHandler:

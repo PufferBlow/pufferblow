@@ -9,7 +9,6 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-
 # ============================================================================
 # User Authentication Schemas
 # ============================================================================
@@ -17,6 +16,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 class SignupRequest(BaseModel):
     """SignupRequest class."""
+
     username: str
     password: str
     # Needed when the server is invite-only (and lets someone skip the wait on a request-to-join server).
@@ -27,18 +27,21 @@ class SignupRequest(BaseModel):
 
 class SigninRequest(BaseModel):
     """SigninRequest class."""
+
     username: str
     password: str
 
 
 class SigninQuery(BaseModel):
     """SigninQuery class."""
+
     username: str = Field(min_length=1)
     password: str = Field(min_length=1)
 
 
 class AuthTokenQuery(BaseModel):
     """AuthTokenQuery class."""
+
     auth_token: str = Field(min_length=1)
 
 
@@ -57,17 +60,20 @@ class JoinServerRequest(BaseModel):
 
 class RefreshTokenRequest(BaseModel):
     """RefreshTokenRequest class."""
+
     refresh_token: str = Field(min_length=1)
 
 
 class DecentralizedChallengeRequest(BaseModel):
     """DecentralizedChallengeRequest class."""
+
     auth_token: str = Field(min_length=1)
     node_id: str = Field(min_length=1, max_length=255)
 
 
 class DecentralizedVerifyRequest(BaseModel):
     """DecentralizedVerifyRequest class."""
+
     challenge_id: str = Field(min_length=1)
     node_public_key: str = Field(min_length=1)
     challenge_signature: str = Field(min_length=1)
@@ -76,11 +82,13 @@ class DecentralizedVerifyRequest(BaseModel):
 
 class DecentralizedSessionIntrospectRequest(BaseModel):
     """DecentralizedSessionIntrospectRequest class."""
+
     session_token: str = Field(min_length=1)
 
 
 class DecentralizedSessionRevokeRequest(BaseModel):
     """DecentralizedSessionRevokeRequest class."""
+
     auth_token: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
 
@@ -92,18 +100,21 @@ class DecentralizedSessionRevokeRequest(BaseModel):
 
 class UserProfileRequest(BaseModel):
     """UserProfileRequest class."""
+
     auth_token: str = Field(min_length=1)
     user_id: str | None = None  # Optional for current user profile
 
 
 class UserProfileQuery(BaseModel):
     """UserProfileQuery class."""
+
     user_id: str = Field(min_length=1)
     auth_token: str = Field(min_length=1)
 
 
 class EditProfileRequest(BaseModel):
     """EditProfileRequest class."""
+
     auth_token: str
     new_username: str | None = None
     status: str | None = None
@@ -116,6 +127,7 @@ class EditProfileRequest(BaseModel):
 
 class EditProfileQuery(BaseModel):
     """EditProfileQuery class."""
+
     auth_token: str = Field(min_length=1)
     new_username: str | None = None
     status: str | None = None
@@ -126,17 +138,20 @@ class EditProfileQuery(BaseModel):
 
 class ResetTokenRequest(BaseModel):
     """ResetTokenRequest class."""
+
     auth_token: str
     password: str
 
 
 class ListUsersRequest(BaseModel):
     """ListUsersRequest class."""
+
     auth_token: str
 
 
 class ListUsersResponse(BaseModel):
     """ListUsersResponse class."""
+
     status_code: int
     users: list[dict]  # Keep as dict for now since complex nested user structure
 
@@ -148,17 +163,20 @@ class ListUsersResponse(BaseModel):
 
 class ListChannelsRequest(BaseModel):
     """ListChannelsRequest class."""
+
     auth_token: str
 
 
 class ListChannelsResponse(BaseModel):
     """ListChannelsResponse class."""
+
     status_code: int
     channels: list = []  # Keep as list for now since complex nested channel structure
 
 
 class CreateChannelRequest(BaseModel):
     """CreateChannelRequest class."""
+
     auth_token: str = Field(min_length=1)
     channel_name: str = Field(min_length=1)
     is_private: bool = False
@@ -175,6 +193,7 @@ class UpdateChannelRequest(BaseModel):
     semantics, different SFU plumbing) and the UI surfaces it as a
     fixed badge. To change a channel's medium, delete and recreate.
     """
+
     auth_token: str = Field(min_length=1)
     channel_name: str | None = Field(default=None, min_length=1)
     is_private: bool | None = None
@@ -188,18 +207,21 @@ class UpdateChannelRequest(BaseModel):
 
 class CategoryRequest(BaseModel):
     """Create or rename a channel category."""
+
     auth_token: str = Field(min_length=1)
     name: str = Field(min_length=1, max_length=64)
 
 
 class CategoryOrderRequest(BaseModel):
     """Put these categories first, in this order."""
+
     auth_token: str = Field(min_length=1)
     category_ids: list[str] = Field(max_length=200)
 
 
 class CreateChannelResponse(BaseModel):
     """CreateChannelResponse class."""
+
     status_code: int
     message: str
     channel_data: dict  # Keep complex dict structure for channel data
@@ -207,6 +229,7 @@ class CreateChannelResponse(BaseModel):
 
 class CreateChannelQuery(BaseModel):
     """CreateChannelQuery class."""
+
     auth_token: str = Field(min_length=1)
     channel_name: str = Field(min_length=1)
     is_private: bool = False
@@ -214,6 +237,7 @@ class CreateChannelQuery(BaseModel):
 
 class ChannelOperationsQuery(BaseModel):
     """ChannelOperationsQuery class."""
+
     auth_token: str = Field(min_length=1)
     target_user_id: str = Field(min_length=1)
 
@@ -359,6 +383,7 @@ class MessageData(BaseModel):
 
 class LoadMessagesQuery(BaseModel):
     """LoadMessagesQuery class."""
+
     auth_token: str = Field(min_length=1)
     page: int = Field(default=1, ge=1)
     messages_per_page: int = Field(default=20, ge=1, le=50)
@@ -391,6 +416,7 @@ class SearchMessagesResponse(BaseModel):
 
 class SendMessageQuery(BaseModel):
     """SendMessageQuery class."""
+
     auth_token: str = Field(min_length=1)
     message: str = Field(min_length=1)
 
@@ -443,6 +469,7 @@ class SendMessageForm(BaseModel):
 
 class MessageOperationsQuery(BaseModel):
     """MessageOperationsQuery class."""
+
     auth_token: str = Field(min_length=1)
     message_id: str = Field(min_length=1)
 
@@ -630,24 +657,28 @@ class UploadAuthForm(BaseModel):
 
 class StorageFilesRequest(BaseModel):
     """StorageFilesRequest class."""
+
     auth_token: str = Field(min_length=1)
     directory: str = Field(default="uploads", min_length=1)
 
 
 class StorageDeleteFileRequest(BaseModel):
     """StorageDeleteFileRequest class."""
+
     auth_token: str = Field(min_length=1)
     file_url: str = Field(min_length=1)
 
 
 class StorageFileInfoRequest(BaseModel):
     """StorageFileInfoRequest class."""
+
     auth_token: str = Field(min_length=1)
     file_url: str = Field(min_length=1)
 
 
 class CleanupOrphanedRequest(BaseModel):
     """CleanupOrphanedRequest class."""
+
     auth_token: str = Field(min_length=1)
     subdirectory: str = Field(default="", min_length=0)
 
@@ -669,8 +700,11 @@ def _normalized_ip(value: str) -> str:
 
 class BlockIPRequest(BaseModel):
     """BlockIPRequest class."""
+
     auth_token: str = Field(min_length=1)
-    ip: str = Field(min_length=2, max_length=45)  # IPv4/IPv6, checked by the validator below
+    ip: str = Field(
+        min_length=2, max_length=45
+    )  # IPv4/IPv6, checked by the validator below
     reason: str = Field(min_length=1, max_length=500)
 
     @field_validator("ip")
@@ -681,6 +715,7 @@ class BlockIPRequest(BaseModel):
 
 class UnblockIPRequest(BaseModel):
     """UnblockIPRequest class."""
+
     auth_token: str = Field(min_length=1)
     ip: str = Field(min_length=2, max_length=45)
 
@@ -692,6 +727,7 @@ class UnblockIPRequest(BaseModel):
 
 class ServerSettingsRequest(BaseModel):
     """ServerSettingsRequest class."""
+
     auth_token: str = Field(min_length=1)
     server_name: str | None = None
     server_description: str | None = None
@@ -714,6 +750,7 @@ class ServerSettingsRequest(BaseModel):
 
 class RunTaskRequest(BaseModel):
     """RunTaskRequest class."""
+
     auth_token: str = Field(min_length=1)
     task_id: str = Field(min_length=1)
 
@@ -740,6 +777,7 @@ class BackupConfigRequest(BaseModel):
 
 class ChartRequest(BaseModel):
     """ChartRequest class."""
+
     auth_token: str = Field(min_length=1)
     period: str | None = Field(
         default=None, description="Time period (daily, weekly, monthly, 24h, 7d)"
@@ -748,17 +786,20 @@ class ChartRequest(BaseModel):
 
 class UserStatusChartRequest(BaseModel):
     """UserStatusChartRequest class."""
+
     auth_token: str = Field(min_length=1)
 
 
 class RecentActivityRequest(BaseModel):
     """RecentActivityRequest class."""
+
     auth_token: str
     limit: int = 10
 
 
 class ServerLogsRequest(BaseModel):
     """ServerLogsRequest class."""
+
     auth_token: str = Field(min_length=1)
     lines: int = Field(default=50, ge=1, le=1000)
     search: str | None = Field(default=None)
@@ -807,7 +848,9 @@ class RoleCreateRequest(BaseModel):
     auth_token: str = Field(min_length=1)
     role_name: str = Field(min_length=1, max_length=64)
     privileges_ids: list[str] = Field(default_factory=list)
-    badge: dict | None = Field(default=None, description="tier, tone, glyph (and image_url for an image badge)")
+    badge: dict | None = Field(
+        default=None, description="tier, tone, glyph (and image_url for an image badge)"
+    )
 
 
 class RoleUpdateRequest(BaseModel):
@@ -929,4 +972,3 @@ class PingStatsResponse(BaseModel):
     acked_count: int
     timeout_count: int
     avg_latency_ms: float | None = None
-

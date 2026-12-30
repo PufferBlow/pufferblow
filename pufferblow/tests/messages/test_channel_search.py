@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 from pufferblow.api.utils.extract_user_id import extract_user_id
 from pufferblow.core.bootstrap import api_initializer
 
-
 SIGNUP_ROUTE = "/api/v1/users/signup"
 LIST_CHANNELS_ROUTE = "/api/v1/channels/list/"
 
@@ -16,7 +15,9 @@ def _make_user(client: TestClient) -> tuple[str, str]:
     """Sign up a fresh user and return (auth_token, user_id-shaped string)."""
     username = f"searcher_{uuid.uuid4().hex[:8]}"
     password = "12345678"
-    response = client.post(SIGNUP_ROUTE, json={"username": username, "password": password})
+    response = client.post(
+        SIGNUP_ROUTE, json={"username": username, "password": password}
+    )
     assert response.status_code == 201, response.text
     return response.json()["auth_token"], username
 
@@ -28,7 +29,10 @@ def _list_channels(client: TestClient, auth_token: str) -> list[dict]:
     channels = response.json().get("channels", [])
     if not channels:
         api_initializer.channels_manager.create_channel(
-            user_id=extract_user_id(auth_token), channel_name=f"general_{uuid.uuid4().hex[:6]}", is_private=False, channel_type="text"
+            user_id=extract_user_id(auth_token),
+            channel_name=f"general_{uuid.uuid4().hex[:6]}",
+            is_private=False,
+            channel_type="text",
         )
         response = client.post(LIST_CHANNELS_ROUTE, json={"auth_token": auth_token})
         channels = response.json().get("channels", [])
@@ -148,6 +152,8 @@ def test_search_respects_limit_cap(client: TestClient):
         [f"match {i}" for i in range(8)] + ["unrelated"],
     )
 
-    status, body = _search(client, channel_id, auth_token=auth_token, q="match", limit=3)
+    status, body = _search(
+        client, channel_id, auth_token=auth_token, q="match", limit=3
+    )
     assert status == 200, body
     assert len(body["messages"]) == 3

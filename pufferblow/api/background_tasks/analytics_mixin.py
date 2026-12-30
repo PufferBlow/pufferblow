@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-import httpx
 from datetime import datetime, timedelta
 from typing import Any
 
+import httpx
 from loguru import logger
 
 from pufferblow.api.database.tables.channels import Channels

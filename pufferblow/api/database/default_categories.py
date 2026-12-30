@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import sqlalchemy as sa
 
@@ -23,21 +23,35 @@ def seed_default_categories(connection) -> bool:
     if connection.execute(sa.text("SELECT COUNT(*) FROM channel_categories")).scalar():
         return False
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     made: dict[str, str] = {}
-    for position, (kind, name) in enumerate((("text", TEXT_NAME), ("voice", VOICE_NAME))):
+    for position, (kind, name) in enumerate(
+        (("text", TEXT_NAME), ("voice", VOICE_NAME))
+    ):
         category_id = str(uuid.uuid4())
         made[kind] = category_id
         connection.execute(
-            sa.text("INSERT INTO channel_categories (category_id, name, position, default_for, created_at) VALUES (:id, :name, :position, :kind, :now)").bindparams(
-                sa.bindparam("now", type_=sa.DateTime(timezone=True))
-            ),
-            {"id": category_id, "name": name, "position": position, "kind": kind, "now": now},
+            sa.text(
+                "INSERT INTO channel_categories (category_id, name, position, default_for, created_at) VALUES (:id, :name, :position, :kind, :now)"
+            ).bindparams(sa.bindparam("now", type_=sa.DateTime(timezone=True))),
+            {
+                "id": category_id,
+                "name": name,
+                "position": position,
+                "kind": kind,
+                "now": now,
+            },
         )
     connection.execute(
-        sa.text("UPDATE channels SET category_id = :id WHERE category_id IS NULL AND channel_type = 'voice'"), {"id": made["voice"]}
+        sa.text(
+            "UPDATE channels SET category_id = :id WHERE category_id IS NULL AND channel_type = 'voice'"
+        ),
+        {"id": made["voice"]},
     )
     connection.execute(
-        sa.text("UPDATE channels SET category_id = :id WHERE category_id IS NULL AND channel_type <> 'voice'"), {"id": made["text"]}
+        sa.text(
+            "UPDATE channels SET category_id = :id WHERE category_id IS NULL AND channel_type <> 'voice'"
+        ),
+        {"id": made["text"]},
     )
     return True

@@ -5,7 +5,9 @@ from fastapi.testclient import TestClient
 
 route = "/api/v1/users/list"
 NOT_A_TOKEN = "abcd"
-UNKNOWN_USER_TOKEN = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.apo0widnjtr456yjabmtoa02pgh6547heydbnh1ph"
+UNKNOWN_USER_TOKEN = (
+    "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.apo0widnjtr456yjabmtoa02pgh6547heydbnh1ph"
+)
 
 
 def test_list_users(client: TestClient, account, make_account):
@@ -29,4 +31,6 @@ def test_a_token_that_is_not_one_is_refused(client: TestClient, token):
 
 
 def test_empty_auth_token(client: TestClient):
-    assert client.get(route, params={"auth_token": ""}).status_code == 422  # fails validation
+    assert (
+        client.get(route, params={"auth_token": ""}).status_code == 422
+    )  # fails validation

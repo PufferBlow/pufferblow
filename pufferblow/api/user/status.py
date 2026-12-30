@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Final
 
-
 SUPPORTED_USER_STATUSES: Final[tuple[str, ...]] = (
     "online",
     "idle",
@@ -43,7 +42,9 @@ def normalize_user_status(status: str) -> str:
     normalized = _STATUS_ALIASES.get(normalized, normalized)
     if normalized not in SUPPORTED_USER_STATUSES:
         supported = ", ".join(SUPPORTED_USER_STATUSES)
-        raise ValueError(f"Unsupported status '{status}'. Supported values: {supported}")
+        raise ValueError(
+            f"Unsupported status '{status}'. Supported values: {supported}"
+        )
 
     return normalized
 

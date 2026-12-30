@@ -21,18 +21,19 @@ Three nullable, independent additions to `messages`:
 Defensive against `create_all` already having these columns on a fresh
 install, same as 0002.
 """
+
 from __future__ import annotations
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0003"
-down_revision: Union[str, None] = "0002"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0002"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 _COLUMNS = (
     ("reply_to_message_id", sa.String(), {"nullable": True}),
@@ -52,8 +53,13 @@ def upgrade() -> None:
         op.add_column("messages", sa.Column(name, col_type, **kwargs))
 
     existing_indexes = {ix["name"] for ix in inspector.get_indexes("messages")}
-    if "ix_messages_remote_object_uri" not in existing_indexes and "remote_object_uri" not in existing:
-        op.create_index("ix_messages_remote_object_uri", "messages", ["remote_object_uri"])
+    if (
+        "ix_messages_remote_object_uri" not in existing_indexes
+        and "remote_object_uri" not in existing
+    ):
+        op.create_index(
+            "ix_messages_remote_object_uri", "messages", ["remote_object_uri"]
+        )
 
 
 def downgrade() -> None:

@@ -48,7 +48,14 @@ def _bearer_from_subprotocols(value: str | None) -> tuple[str | None, bool]:
     if not value:
         return None, False
     offered = [part.strip() for part in value.split(",") if part.strip()]
-    token = next((p[len(_BEARER_PREFIX):] for p in offered if p.startswith(_BEARER_PREFIX) and len(p) > len(_BEARER_PREFIX)), None)
+    token = next(
+        (
+            p[len(_BEARER_PREFIX) :]
+            for p in offered
+            if p.startswith(_BEARER_PREFIX) and len(p) > len(_BEARER_PREFIX)
+        ),
+        None,
+    )
     return token, WS_SUBPROTOCOL in offered
 
 
@@ -64,13 +71,20 @@ class HeaderAuthMiddleware:
             scope = dict(scope)
             token = _bearer_from_authorization(_header(scope, b"authorization"))
             if scope["type"] == "websocket":
-                sub_token, offered = _bearer_from_subprotocols(_header(scope, b"sec-websocket-protocol"))
+                sub_token, offered = _bearer_from_subprotocols(
+                    _header(scope, b"sec-websocket-protocol")
+                )
                 token = token or sub_token
                 if offered:
                     scope[SCOPE_SUBPROTOCOL] = WS_SUBPROTOCOL
             if token:
                 query = scope.get("query_string", b"")
-                already = any(key == "auth_token" for key, _ in parse_qsl(query.decode("latin-1"), keep_blank_values=True))
+                already = any(
+                    key == "auth_token"
+                    for key, _ in parse_qsl(
+                        query.decode("latin-1"), keep_blank_values=True
+                    )
+                )
                 if not already:
                     extra = f"auth_token={quote(token, safe='')}".encode("ascii")
                     scope["query_string"] = query + (b"&" if query else b"") + extra

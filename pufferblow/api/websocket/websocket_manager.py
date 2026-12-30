@@ -1,8 +1,9 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from fastapi import WebSocket
 from loguru import logger
+
 from pufferblow.api.user.status import normalize_user_status
 
 #: Event names for the per-user (DM) frames, as protocol-v1 sessions receive them.
@@ -31,6 +32,7 @@ def as_protocol_event(message: dict) -> dict:
     name = DM_EVENT_NAMES.get(kind) if message.get("conversation_id") else None
     data = {key: value for key, value in message.items() if key != "type"}
     return build_event(name or f"user.{kind}", data)
+
 
 if TYPE_CHECKING:
     from pufferblow.api.user.user_manager import UserManager
@@ -64,7 +66,9 @@ class WebSocketsManager:
     def count_connections_from_ip(self, ip: str) -> int:
         """Open connections from one client address."""
         return sum(
-            1 for info in self.active_connections.values() if isinstance(info, dict) and info.get("ip") == ip
+            1
+            for info in self.active_connections.values()
+            if isinstance(info, dict) and info.get("ip") == ip
         )
 
     def _count_connections_for_user(self, user_id: str) -> int:
@@ -85,7 +89,7 @@ class WebSocketsManager:
             "user_id": str(user_id),
             "status": status,
             "source": source,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
 
     async def _broadcast_presence_message(self, message: dict) -> None:
@@ -157,7 +161,9 @@ class WebSocketsManager:
 
         return normalized_status
 
-    async def ensure_user_online(self, user_id: str, source: str = "ws_connect") -> None:
+    async def ensure_user_online(
+        self, user_id: str, source: str = "ws_connect"
+    ) -> None:
         """
         Mark user online when they establish their first websocket connection.
         Skips the update if the user has a manual status lock (DND or AFK).
@@ -232,7 +238,9 @@ class WebSocketsManager:
         """
         try:
             # A browser client offers `pufferblow.v1` next to its `bearer.<token>`; echo only the former.
-            await websocket.accept(subprotocol=websocket.scope.get("pufferblow.ws_subprotocol"))
+            await websocket.accept(
+                subprotocol=websocket.scope.get("pufferblow.ws_subprotocol")
+            )
 
             # The principal is the user or the bot; the token is not parsed to find out.
             user_id = context.principal.id
@@ -260,7 +268,11 @@ class WebSocketsManager:
 
     async def disconnect_user(self, user_id: str) -> int:
         """Close every connection a person has (they were removed, or deleted their account). How many were open."""
-        sockets = [ws for ws, info in list(self.active_connections.items()) if isinstance(info, dict) and str(info.get("user_id")) == str(user_id)]
+        sockets = [
+            ws
+            for ws, info in list(self.active_connections.items())
+            if isinstance(info, dict) and str(info.get("user_id")) == str(user_id)
+        ]
         for websocket in sockets:
             await self.disconnect(websocket)
         return len(sockets)
@@ -302,20 +314,31 @@ class WebSocketsManager:
             voice_manager = getattr(self, "voice_session_manager", None)
             if voice_manager is not None:
                 try:
-                    voice_manager.leave_all_active_sessions_for_user(user_id=str(user_id))
+                    voice_manager.leave_all_active_sessions_for_user(
+                        user_id=str(user_id)
+                    )
                 except Exception as exc:
-                    logger.warning(f"Voice session cleanup on disconnect failed for user {user_id}: {exc}")
+                    logger.warning(
+                        f"Voice session cleanup on disconnect failed for user {user_id}: {exc}"
+                    )
 
     async def _end_calls_if_offline(self, user_id: str) -> None:
         """A person with no connection left cannot be on a call: end theirs and tell the other side."""
         calls = getattr(self, "dm_call_manager", None)
         if calls is None or any(
-            isinstance(info, dict) and str(info.get("user_id")) == user_id for info in self.active_connections.values()
+            isinstance(info, dict) and str(info.get("user_id")) == user_id
+            for info in self.active_connections.values()
         ):
             return
         for call in calls.end_all_for_user(user_id):
-            if call.get("delivered", True) or call["other_user_id"] != call["callee_id"]:
-                await self.broadcast_to_user(call["other_user_id"], {"type": "dm_call_ended", "call_id": call["call_id"]})
+            if (
+                call.get("delivered", True)
+                or call["other_user_id"] != call["callee_id"]
+            ):
+                await self.broadcast_to_user(
+                    call["other_user_id"],
+                    {"type": "dm_call_ended", "call_id": call["call_id"]},
+                )
         # Their calls are over, so each gets its line in the conversation (no request here: the actors say where).
         logger_of_calls = getattr(self, "activitypub_manager", None)
         if logger_of_calls is not None:
@@ -333,7 +356,9 @@ class WebSocketsManager:
 
         kind = str(message.get("type") or "notice")
         data = {key: value for key, value in message.items() if key != "type"}
-        await self.deliver_channel_event(channel_id, build_event(f"channel.{kind}", data, channel_id=channel_id))
+        await self.deliver_channel_event(
+            channel_id, build_event(f"channel.{kind}", data, channel_id=channel_id)
+        )
 
     async def broadcast_to_user(self, user_id: str, message: dict) -> None:
         """
@@ -385,7 +410,9 @@ class WebSocketsManager:
         try:
             channel = self.channels_manager.get_channel(channel_id=channel_id)
         except Exception:
-            return set()  # when unsure, treat it as private with no members: do not leak
+            return (
+                set()
+            )  # when unsure, treat it as private with no members: do not leak
         if channel is None or not channel.is_private:
             return None
         return {str(user_id) for user_id in channel.allowed_users or []}
@@ -395,7 +422,9 @@ class WebSocketsManager:
             return False
         try:
             return bool(
-                self.user_manager.has_privilege(user_id=user_id, privilege_id="view_private_channels")
+                self.user_manager.has_privilege(
+                    user_id=user_id, privilege_id="view_private_channels"
+                )
             )
         except Exception:
             return False
@@ -431,10 +460,14 @@ class WebSocketsManager:
             except Exception as exc:
                 failed += 1
                 metrics.incr("delivery_failures")
-                logger.warning(f"Event delivery failed for one client in channel {channel_id}: {exc}")
+                logger.warning(
+                    f"Event delivery failed for one client in channel {channel_id}: {exc}"
+                )
 
         metrics.incr("events_delivered", sent)
-        logger.debug(f"Channel event delivered | channel={channel_id} sent={sent} failed={failed}")
+        logger.debug(
+            f"Channel event delivered | channel={channel_id} sent={sent} failed={failed}"
+        )
 
     async def deliver_user_event(self, user_id: str, v1_frame: dict) -> None:
         """Send an event addressed to one user to every connection that user has open."""
@@ -447,7 +480,9 @@ class WebSocketsManager:
             except Exception as exc:
                 logger.warning(f"User event delivery failed for {target}: {exc}")
 
-    async def grant_subscriptions(self, authorizer, channel_id: str, *, name: str, data: dict) -> int:
+    async def grant_subscriptions(
+        self, authorizer, channel_id: str, *, name: str, data: dict
+    ) -> int:
         """Subscribe every open session that may now read ``channel_id`` and tell it so.
 
         The counterpart of :meth:`revalidate_subscriptions`. Call after anything that can
@@ -462,15 +497,25 @@ class WebSocketsManager:
         granted = 0
         for websocket, info in list(self.active_connections.items()):
             context = info.get("context") if isinstance(info, dict) else None
-            if context is None or channel_id in context.subscriptions or not may_read(context.principal):
+            if (
+                context is None
+                or channel_id in context.subscriptions
+                or not may_read(context.principal)
+            ):
                 continue
             context.subscriptions.add(channel_id)
             granted += 1
             try:
-                await websocket.send_json(build_event(name, data, channel_id=channel_id))
+                await websocket.send_json(
+                    build_event(name, data, channel_id=channel_id)
+                )
             except Exception as exc:
-                logger.warning(f"Channel grant notice failed for one client in channel {channel_id}: {exc}")
-        logger.debug(f"Channel access granted | channel={channel_id} sessions={granted}")
+                logger.warning(
+                    f"Channel grant notice failed for one client in channel {channel_id}: {exc}"
+                )
+        logger.debug(
+            f"Channel access granted | channel={channel_id} sessions={granted}"
+        )
         return granted
 
     async def refresh_channel_access(self, authorizer) -> None:
@@ -493,7 +538,9 @@ class WebSocketsManager:
                 data={"channel_id": channel_id, "access": "granted"},
             )
 
-    async def revalidate_subscriptions(self, authorizer, channel_id: str | None = None) -> int:
+    async def revalidate_subscriptions(
+        self, authorizer, channel_id: str | None = None
+    ) -> int:
         """Drop subscriptions a connection is no longer allowed to hold.
 
         Call after anything that can change access (a channel made private, a role change).
@@ -522,7 +569,9 @@ class WebSocketsManager:
             for target in targets:
                 if target not in context.subscriptions:
                     continue
-                if credential_ok and authorizer.can_subscribe(context.principal, target):
+                if credential_ok and authorizer.can_subscribe(
+                    context.principal, target
+                ):
                     continue
                 context.subscriptions.discard(target)
                 removed += 1

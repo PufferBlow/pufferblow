@@ -85,6 +85,7 @@ def _make_manager() -> ap_module.ActivityPubManager:
 @pytest.fixture(autouse=True)
 def _silence_backoff(monkeypatch):
     """Skip real sleeps so the retry tests finish in milliseconds."""
+
     async def _no_sleep(_):
         return None
 
@@ -138,9 +139,7 @@ def test_post_gives_up_after_max_attempts(monkeypatch):
     with pytest.raises(httpx.HTTPStatusError):
         asyncio.run(manager._http_post_json("http://r/inbox", {"x": 1}))
 
-    assert (
-        len(_FakeAsyncClient.instances) == ap_module.OUTBOUND_POST_MAX_ATTEMPTS
-    )
+    assert len(_FakeAsyncClient.instances) == ap_module.OUTBOUND_POST_MAX_ATTEMPTS
 
 
 def test_post_retries_on_network_error(monkeypatch):
@@ -232,10 +231,7 @@ def test_process_inbox_activity_stores_when_id_unknown(monkeypatch):
         )
 
     assert len(handler.stored) == 1
-    assert (
-        handler.stored[0]["activity_uri"]
-        == "https://remote.test/ap/activities/new"
-    )
+    assert handler.stored[0]["activity_uri"] == "https://remote.test/ap/activities/new"
 
 
 def test_process_inbox_activity_synthetic_uri_when_id_missing(monkeypatch):

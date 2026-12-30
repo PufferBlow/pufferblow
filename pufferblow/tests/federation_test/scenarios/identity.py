@@ -4,7 +4,6 @@ trusting an instance at all. See docs/operator/federation.md."""
 from __future__ import annotations
 
 import httpx
-
 from common import Reporter
 from topology import ALICE, BOB
 
@@ -14,7 +13,9 @@ def run(reporter: Reporter) -> None:
 
     for user in (ALICE, BOB):
         discovery = httpx.get(f"{user.base_url}/.well-known/nodeinfo", timeout=5.0)
-        reporter.check(f"{user.base_url}: /.well-known/nodeinfo", discovery.status_code == 200)
+        reporter.check(
+            f"{user.base_url}: /.well-known/nodeinfo", discovery.status_code == 200
+        )
 
         doc = httpx.get(f"{user.base_url}/nodeinfo/2.0", timeout=5.0)
         reporter.check(
@@ -28,4 +29,8 @@ def run(reporter: Reporter) -> None:
             params={"resource": f"acct:{user.handle}"},
             timeout=5.0,
         )
-        reporter.check(f"{user.base_url}: webfinger resolves {user.username}", wf.status_code == 200, wf.text)
+        reporter.check(
+            f"{user.base_url}: webfinger resolves {user.username}",
+            wf.status_code == 200,
+            wf.text,
+        )

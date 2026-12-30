@@ -77,7 +77,9 @@ def test_a_bot_reads_a_private_channel_through_its_owner():
 
 def test_a_missing_channel_admits_no_one():
     authorizer = Authorizer(user_manager=None, channels_manager=CHANNELS)
-    assert not authorizer.can_read_channel(_user("admin", "view_private_channels"), "gone")
+    assert not authorizer.can_read_channel(
+        _user("admin", "view_private_channels"), "gone"
+    )
 
 
 # ── delivery ─────────────────────────────────────────────────────
@@ -89,10 +91,21 @@ def _manager(privileged: set[str] = frozenset()) -> WebSocketsManager:
     return manager
 
 
-def _connect(manager: WebSocketsManager, principal: Principal, *channels: str) -> FakeSocket:
+def _connect(
+    manager: WebSocketsManager, principal: Principal, *channels: str
+) -> FakeSocket:
     socket = FakeSocket()
-    context = ConnectionContext(principal=principal, session_id=principal.id, connection_key=principal.id, subscriptions=set(channels))
-    manager.active_connections[socket] = {"user_id": principal.id, "protocol": 1, "context": context}
+    context = ConnectionContext(
+        principal=principal,
+        session_id=principal.id,
+        connection_key=principal.id,
+        subscriptions=set(channels),
+    )
+    manager.active_connections[socket] = {
+        "user_id": principal.id,
+        "protocol": 1,
+        "context": context,
+    }
     return socket
 
 
@@ -100,9 +113,15 @@ def test_private_channel_events_reach_its_members():
     manager = _manager(privileged={"admin"})
     member = _connect(manager, _user("member"), "staff")
     admin = _connect(manager, _user("admin", "view_private_channels"), "staff")
-    stranger = _connect(manager, _user("stranger"), "staff")  # subscribed somehow, still not allowed
+    stranger = _connect(
+        manager, _user("stranger"), "staff"
+    )  # subscribed somehow, still not allowed
 
-    asyncio.run(manager.deliver_channel_event("staff", build_event("message.created", {}, channel_id="staff")))
+    asyncio.run(
+        manager.deliver_channel_event(
+            "staff", build_event("message.created", {}, channel_id="staff")
+        )
+    )
 
     assert len(member.sent) == 1
     assert len(admin.sent) == 1
@@ -114,7 +133,11 @@ def test_a_member_removed_from_the_list_stops_receiving_at_once():
     member = _connect(manager, _user("member"), "staff")
     CHANNELS.rows["staff"] = _channel(private=True, members=[])
     try:
-        asyncio.run(manager.deliver_channel_event("staff", build_event("message.created", {}, channel_id="staff")))
+        asyncio.run(
+            manager.deliver_channel_event(
+                "staff", build_event("message.created", {}, channel_id="staff")
+            )
+        )
     finally:
         CHANNELS.rows["staff"] = _channel(private=True, members=["member"])
     assert member.sent == []
@@ -130,7 +153,12 @@ def test_a_new_channel_subscribes_everyone_who_can_read_it_and_tells_them():
     bob = _connect(manager, _user("bob"))
 
     granted = asyncio.run(
-        manager.grant_subscriptions(authorizer, "general", name="channel.created", data={"channel_id": "general"})
+        manager.grant_subscriptions(
+            authorizer,
+            "general",
+            name="channel.created",
+            data={"channel_id": "general"},
+        )
     )
 
     assert granted == 2
@@ -150,7 +178,12 @@ def test_sharing_a_private_channel_reaches_only_the_people_it_was_shared_with():
     stranger = _connect(manager, _user("stranger"))
 
     asyncio.run(
-        manager.grant_subscriptions(authorizer, "staff", name="channel.updated", data={"channel_id": "staff", "access": "granted"})
+        manager.grant_subscriptions(
+            authorizer,
+            "staff",
+            name="channel.updated",
+            data={"channel_id": "staff", "access": "granted"},
+        )
     )
 
     assert "staff" in manager.active_connections[member]["context"].subscriptions
@@ -164,7 +197,11 @@ def test_sessions_already_subscribed_are_not_told_again():
     authorizer = Authorizer(user_manager=None, channels_manager=CHANNELS)
     socket = _connect(manager, _user("alice"), "general")
 
-    granted = asyncio.run(manager.grant_subscriptions(authorizer, "general", name="channel.updated", data={}))
+    granted = asyncio.run(
+        manager.grant_subscriptions(
+            authorizer, "general", name="channel.updated", data={}
+        )
+    )
 
     assert granted == 0
     assert socket.sent == []
@@ -188,14 +225,21 @@ def test_a_privilege_change_moves_open_sessions_both_ways():
     authorizer = Authorizer(user_manager=None, channels_manager=channels)
 
     promoted = _connect(manager, _user("bo"), "general")
-    demoted = _connect(manager, _user("cy", "view_private_channels"), "general", "staff")
+    demoted = _connect(
+        manager, _user("cy", "view_private_channels"), "general", "staff"
+    )
     # The role edit: bo gains view_private_channels, cy loses it.
-    manager.active_connections[promoted]["context"].revalidate = lambda: _user("bo", "view_private_channels")
+    manager.active_connections[promoted]["context"].revalidate = lambda: _user(
+        "bo", "view_private_channels"
+    )
     manager.active_connections[demoted]["context"].revalidate = lambda: _user("cy")
 
     asyncio.run(manager.refresh_channel_access(authorizer))
 
-    assert manager.active_connections[promoted]["context"].subscriptions == {"general", "staff"}
+    assert manager.active_connections[promoted]["context"].subscriptions == {
+        "general",
+        "staff",
+    }
     assert promoted.sent[-1]["data"] == {"channel_id": "staff", "access": "granted"}
     assert manager.active_connections[demoted]["context"].subscriptions == {"general"}
     assert demoted.sent[-1]["data"] == {"channel_id": "staff", "access": "revoked"}

@@ -23,8 +23,26 @@ TIERS = ("staff", "community", "system")
 CHOOSABLE_TIERS = ("staff", "community")
 TONES = ("brass", "coral", "rose", "violet", "sky", "sage", "white", "grey")
 GLYPHS = (
-    "crown", "key", "shield", "lifebuoy", "target", "star", "broadcast", "brush", "code", "heart", "trophy",
-    "flame", "bot", "check", "bubbles", "globe", "music", "film", "gamepad", "mic",
+    "crown",
+    "key",
+    "shield",
+    "lifebuoy",
+    "target",
+    "star",
+    "broadcast",
+    "brush",
+    "code",
+    "heart",
+    "trophy",
+    "flame",
+    "bot",
+    "check",
+    "bubbles",
+    "globe",
+    "music",
+    "film",
+    "gamepad",
+    "mic",
 )
 IMAGE_GLYPH = "image"
 
@@ -56,7 +74,11 @@ class RoleBadgeError(ValueError):
 def effective_badge(role_id: str, stored: Any) -> dict[str, Any] | None:
     """The badge a role is shown with: the one stored, else the built-in one for its id, else none."""
     if isinstance(stored, dict) and stored:
-        return {key: stored.get(key) for key in ("tier", "tone", "glyph", "image_url") if stored.get(key) is not None}
+        return {
+            key: stored.get(key)
+            for key in ("tier", "tone", "glyph", "image_url")
+            if stored.get(key) is not None
+        }
     return dict(BUILT_IN_BADGES[role_id]) if role_id in BUILT_IN_BADGES else None
 
 
@@ -71,18 +93,25 @@ def check_badge(raw: Any, privileges_ids: list[str]) -> dict[str, Any]:
     look like a moderator.
     """
     if not isinstance(raw, dict):
-        raise RoleBadgeError("badge", "A badge is an object with a tier, a tone and a glyph.")
+        raise RoleBadgeError(
+            "badge", "A badge is an object with a tier, a tone and a glyph."
+        )
     unknown = sorted(set(raw) - {"tier", "tone", "glyph", "image_url"})
     if unknown:
         raise RoleBadgeError(unknown[0], f"'{unknown[0]}' is not a badge setting.")
 
     tier = raw.get("tier", "community")
     if tier == "system":
-        raise RoleBadgeError("tier", "The system tier is given by Pufferblow and cannot be chosen.")
+        raise RoleBadgeError(
+            "tier", "The system tier is given by Pufferblow and cannot be chosen."
+        )
     if tier not in CHOOSABLE_TIERS:
         raise RoleBadgeError("tier", f"tier must be one of {list(CHOOSABLE_TIERS)}.")
     if tier == "staff" and not can_moderate(privileges_ids):
-        raise RoleBadgeError("tier", "The staff shape is for roles that can moderate: give the role a moderation privilege first.")
+        raise RoleBadgeError(
+            "tier",
+            "The staff shape is for roles that can moderate: give the role a moderation privilege first.",
+        )
 
     tone = raw.get("tone")
     if tone not in TONES:
@@ -95,8 +124,16 @@ def check_badge(raw: Any, privileges_ids: list[str]) -> dict[str, Any]:
     badge: dict[str, Any] = {"tier": tier, "tone": tone, "glyph": glyph}
     if glyph == IMAGE_GLYPH:
         url = raw.get("image_url")
-        if not isinstance(url, str) or not url.startswith(IMAGE_URL_PREFIX) or len(url) > 200 or ".." in url:
-            raise RoleBadgeError("image_url", "An image badge needs the address of an uploaded badge picture.")
+        if (
+            not isinstance(url, str)
+            or not url.startswith(IMAGE_URL_PREFIX)
+            or len(url) > 200
+            or ".." in url
+        ):
+            raise RoleBadgeError(
+                "image_url",
+                "An image badge needs the address of an uploaded badge picture.",
+            )
         badge["image_url"] = url
     elif raw.get("image_url") is not None:
         raise RoleBadgeError("image_url", "Only an image badge has an image address.")
@@ -108,7 +145,9 @@ def check_badge_image(content: bytes) -> None:
     if len(content) == 0:
         raise RoleBadgeError("file", "The file is empty.")
     if len(content) > IMAGE_MAX_BYTES:
-        raise RoleBadgeError("file", f"The picture is larger than {IMAGE_MAX_BYTES // 1024} KB.")
+        raise RoleBadgeError(
+            "file", f"The picture is larger than {IMAGE_MAX_BYTES // 1024} KB."
+        )
     if not content.startswith(b"\x89PNG\r\n\x1a\n"):
         raise RoleBadgeError("file", "A badge picture must be a PNG.")
     try:
@@ -121,4 +160,7 @@ def check_badge_image(content: bytes) -> None:
     except Exception as exc:  # a damaged picture is the person's to fix
         raise RoleBadgeError("file", "That PNG could not be read.") from exc
     if size != (IMAGE_SIZE, IMAGE_SIZE):
-        raise RoleBadgeError("file", f"A badge picture must be {IMAGE_SIZE} × {IMAGE_SIZE}; this one is {size[0]} × {size[1]}.")
+        raise RoleBadgeError(
+            "file",
+            f"A badge picture must be {IMAGE_SIZE} × {IMAGE_SIZE}; this one is {size[0]} × {size[1]}.",
+        )

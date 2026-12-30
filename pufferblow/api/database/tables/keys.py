@@ -1,17 +1,18 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import DateTime, ForeignKey, String
-from pufferblow.api.database.tables.uuid_type import SA_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.api.database.tables.declarative_base import Base
+from pufferblow.api.database.tables.uuid_type import SA_UUID
 
 
 class Keys(Base):
     """Keys class."""
+
     __tablename__ = "keys"
 
     key_value: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
@@ -31,7 +32,7 @@ class Keys(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
         nullable=False,
     )
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

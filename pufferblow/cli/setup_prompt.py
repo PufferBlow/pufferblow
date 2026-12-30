@@ -10,12 +10,12 @@ into an integer with a clear error message instead of crashing.
 from __future__ import annotations
 
 import getpass
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
 
 from loguru import logger
-
 
 T = TypeVar("T")
 
@@ -87,7 +87,6 @@ class SetupMode(str, Enum):
     MEDIA_SFU_ONLY = "media_sfu_only"
 
 
-
 @dataclass
 class SetupWizardResult:
     """Result from setup wizard prompts."""
@@ -135,7 +134,6 @@ def _get_setup_mode(has_existing_config: bool) -> str | None:
             logger.error("Invalid choice. Please try again.")
 
 
-
 def _get_database_config() -> dict[str, str] | None:
     """Prompt for database credentials."""
     logger.info("─── Database configuration ───")
@@ -175,6 +173,7 @@ def _get_database_config() -> dict[str, str] | None:
         }
     except (EOFError, KeyboardInterrupt):
         return None
+
 
 def _get_server_config() -> dict[str, str] | None:
     """Prompt for server metadata."""
@@ -295,7 +294,9 @@ def _get_security_config() -> dict[str, object] | None:
         return None
 
 
-def _confirm_test_database(host: str, port: str, username: str, password: str, database: str) -> bool:
+def _confirm_test_database(
+    host: str, port: str, username: str, password: str, database: str
+) -> bool:
     """Prompt to test database connection."""
     try:
         confirm = _confirm(
@@ -393,9 +394,7 @@ def run_setup_wizard(has_existing_config: bool) -> SetupWizardResult | None:
                 url=media_sfu_config["bootstrap_config_url"],
             )
             logger.info("  bind_addr={addr}", addr=media_sfu_config["bind_addr"])
-            logger.info(
-                "  max_total_peers={n}", n=media_sfu_config["max_total_peers"]
-            )
+            logger.info("  max_total_peers={n}", n=media_sfu_config["max_total_peers"])
             logger.info("  max_room_peers={n}", n=media_sfu_config["max_room_peers"])
 
             if not _confirm(
@@ -498,7 +497,9 @@ def run_setup_wizard(has_existing_config: bool) -> SetupWizardResult | None:
         cors_summary = (
             "Any web client origin"
             if security_config.get("cors_origin_regex")
-            else ", ".join(str(value) for value in security_config.get("cors_origins", []))
+            else ", ".join(
+                str(value) for value in security_config.get("cors_origins", [])
+            )
         )
         logger.info("  client_origins={c}", c=cors_summary)
 

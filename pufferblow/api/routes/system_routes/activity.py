@@ -90,9 +90,7 @@ def get_server_logs_route(request: ServerLogsRequest):
         if not _level_matches(line, request.level):
             continue
         stripped = line.strip()
-        logs_content.append(
-            {"content": _colorize_log_line(stripped), "raw": stripped}
-        )
+        logs_content.append({"content": _colorize_log_line(stripped), "raw": stripped})
 
     log_activity(
         activity_type="logs_viewed",
@@ -132,7 +130,9 @@ def get_recent_activity_route(request: RecentActivityRequest):
         recent_activities = database_handler.get_recent_activities(limit=request.limit)
         activities = []
         for activity in recent_activities:
-            metadata = json.loads(activity.metadata_json) if activity.metadata_json else {}
+            metadata = (
+                json.loads(activity.metadata_json) if activity.metadata_json else {}
+            )
             user_info = None
             if activity.user_id:
                 profile = user_manager.user_profile(activity.user_id)
@@ -170,7 +170,11 @@ def get_recent_activity_route(request: RecentActivityRequest):
             elif activity.activity_type == "server_settings_updated":
                 field = metadata.get("field", "unknown")
                 new_value = metadata.get("new_value", "unknown")
-                username = user_info.get("username", "Unknown User") if user_info else "Unknown User"
+                username = (
+                    user_info.get("username", "Unknown User")
+                    if user_info
+                    else "Unknown User"
+                )
                 title = f"Server settings updated by {username}: {field}"
                 description = f"{username} changed {field} to '{new_value}'"
 

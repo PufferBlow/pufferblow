@@ -72,10 +72,26 @@ TRIGGERS = (
                  OR OLD.username IS DISTINCT FROM NEW.username)
            EXECUTE FUNCTION pufferblow_notify_user()""",
     ),
-    ("users", "pufferblow_users_removed", "AFTER DELETE ON users FOR EACH ROW EXECUTE FUNCTION pufferblow_notify_user()"),
-    ("roles", "pufferblow_roles_changed", "AFTER INSERT OR UPDATE OR DELETE ON roles FOR EACH ROW EXECUTE FUNCTION pufferblow_notify_role()"),
-    ("server_settings", "pufferblow_settings_changed", "AFTER INSERT OR UPDATE ON server_settings FOR EACH STATEMENT EXECUTE FUNCTION pufferblow_notify_settings()"),
-    ("blocked_ips", "pufferblow_ips_changed", "AFTER INSERT OR UPDATE OR DELETE ON blocked_ips FOR EACH ROW EXECUTE FUNCTION pufferblow_notify_ip()"),
+    (
+        "users",
+        "pufferblow_users_removed",
+        "AFTER DELETE ON users FOR EACH ROW EXECUTE FUNCTION pufferblow_notify_user()",
+    ),
+    (
+        "roles",
+        "pufferblow_roles_changed",
+        "AFTER INSERT OR UPDATE OR DELETE ON roles FOR EACH ROW EXECUTE FUNCTION pufferblow_notify_role()",
+    ),
+    (
+        "server_settings",
+        "pufferblow_settings_changed",
+        "AFTER INSERT OR UPDATE ON server_settings FOR EACH STATEMENT EXECUTE FUNCTION pufferblow_notify_settings()",
+    ),
+    (
+        "blocked_ips",
+        "pufferblow_ips_changed",
+        "AFTER INSERT OR UPDATE OR DELETE ON blocked_ips FOR EACH ROW EXECUTE FUNCTION pufferblow_notify_ip()",
+    ),
 )
 
 

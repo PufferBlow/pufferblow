@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -25,13 +25,13 @@ _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _aware(value: datetime | None) -> datetime | None:
     if value is None:
         return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def new_invite_code() -> str:
@@ -63,7 +63,9 @@ class DatabaseServerAccessMixin:
         with self.database_session() as session:
             row = session.get(ServerAccess, "global")
             if row is None:
-                session.add(ServerAccess(access_id="global", join_mode=mode, updated_at=_now()))
+                session.add(
+                    ServerAccess(access_id="global", join_mode=mode, updated_at=_now())
+                )
             else:
                 row.join_mode = mode
                 row.updated_at = _now()
@@ -71,9 +73,22 @@ class DatabaseServerAccessMixin:
 
     # ── invitation codes ───────────────────────────────────────
 
-    def create_invite(self, *, created_by: str, note: str | None, max_uses: int | None, expires_at: datetime | None) -> dict:
+    def create_invite(
+        self,
+        *,
+        created_by: str,
+        note: str | None,
+        max_uses: int | None,
+        expires_at: datetime | None,
+    ) -> dict:
         with self.database_session() as session:
-            row = ServerInvites(code=new_invite_code(), created_by=str(created_by), note=(note or "").strip() or None, max_uses=max_uses, expires_at=expires_at)
+            row = ServerInvites(
+                code=new_invite_code(),
+                created_by=str(created_by),
+                note=(note or "").strip() or None,
+                max_uses=max_uses,
+                expires_at=expires_at,
+            )
             session.add(row)
             session.commit()
             session.refresh(row)
@@ -81,12 +96,18 @@ class DatabaseServerAccessMixin:
 
     def list_invites(self) -> list[dict]:
         with self.database_session() as session:
-            rows = session.execute(select(ServerInvites).order_by(ServerInvites.created_at.desc())).scalars()
+            rows = session.execute(
+                select(ServerInvites).order_by(ServerInvites.created_at.desc())
+            ).scalars()
             return [row.to_dict() for row in rows]
 
     def revoke_invite(self, code: str) -> bool:
         with self.database_session() as session:
-            result = session.execute(update(ServerInvites).where(ServerInvites.code == code, ServerInvites.revoked_at.is_(None)).values(revoked_at=_now()))
+            result = session.execute(
+                update(ServerInvites)
+                .where(ServerInvites.code == code, ServerInvites.revoked_at.is_(None))
+                .values(revoked_at=_now())
+            )
             session.commit()
             return bool(result.rowcount)
 
@@ -102,8 +123,14 @@ class DatabaseServerAccessMixin:
                 .where(
                     ServerInvites.code == cleaned,
                     ServerInvites.revoked_at.is_(None),
-                    or_(ServerInvites.expires_at.is_(None), ServerInvites.expires_at > now),
-                    or_(ServerInvites.max_uses.is_(None), ServerInvites.uses < ServerInvites.max_uses),
+                    or_(
+                        ServerInvites.expires_at.is_(None),
+                        ServerInvites.expires_at > now,
+                    ),
+                    or_(
+                        ServerInvites.max_uses.is_(None),
+                        ServerInvites.uses < ServerInvites.max_uses,
+                    ),
                 )
                 .values(uses=ServerInvites.uses + 1)
             )
@@ -112,7 +139,16 @@ class DatabaseServerAccessMixin:
 
     # ── join requests ──────────────────────────────────────────
 
-    def create_join_request(self, *, kind: str, handle: str, user_id: str | None = None, home_host: str | None = None, actor_uri: str | None = None, message: str | None = None) -> dict:
+    def create_join_request(
+        self,
+        *,
+        kind: str,
+        handle: str,
+        user_id: str | None = None,
+        home_host: str | None = None,
+        actor_uri: str | None = None,
+        message: str | None = None,
+    ) -> dict:
         with self.database_session() as session:
             row = ServerJoinRequests(
                 request_id=str(uuid.uuid4()),
@@ -129,16 +165,29 @@ class DatabaseServerAccessMixin:
             session.refresh(row)
             return row.to_dict()
 
-    def list_join_requests(self, status: str | None = None, limit: int = 200) -> list[dict]:
+    def list_join_requests(
+        self, status: str | None = None, limit: int = 200
+    ) -> list[dict]:
         with self.database_session() as session:
-            stmt = select(ServerJoinRequests).order_by(ServerJoinRequests.created_at.desc()).limit(limit)
+            stmt = (
+                select(ServerJoinRequests)
+                .order_by(ServerJoinRequests.created_at.desc())
+                .limit(limit)
+            )
             if status:
                 stmt = stmt.where(ServerJoinRequests.status == status)
             return [row.to_dict() for row in session.execute(stmt).scalars()]
 
     def count_join_requests(self, status: str = "pending") -> int:
         with self.database_session() as session:
-            return int(session.execute(select(func.count()).select_from(ServerJoinRequests).where(ServerJoinRequests.status == status)).scalar() or 0)
+            return int(
+                session.execute(
+                    select(func.count())
+                    .select_from(ServerJoinRequests)
+                    .where(ServerJoinRequests.status == status)
+                ).scalar()
+                or 0
+            )
 
     def get_join_request(self, request_id: str) -> dict | None:
         with self.database_session() as session:
@@ -147,24 +196,39 @@ class DatabaseServerAccessMixin:
 
     def latest_join_request_for(self, handle: str) -> dict | None:
         with self.database_session() as session:
-            row = session.execute(select(ServerJoinRequests).where(ServerJoinRequests.handle == handle).order_by(ServerJoinRequests.created_at.desc()).limit(1)).scalar()
+            row = session.execute(
+                select(ServerJoinRequests)
+                .where(ServerJoinRequests.handle == handle)
+                .order_by(ServerJoinRequests.created_at.desc())
+                .limit(1)
+            ).scalar()
             return row.to_dict() if row is not None else None
 
     def consume_join_request(self, request_id: str) -> bool:
         """An approval lets someone in once. False if it was already used."""
         with self.database_session() as session:
             result = session.execute(
-                update(ServerJoinRequests).where(ServerJoinRequests.request_id == request_id, ServerJoinRequests.consumed_at.is_(None)).values(consumed_at=_now())
+                update(ServerJoinRequests)
+                .where(
+                    ServerJoinRequests.request_id == request_id,
+                    ServerJoinRequests.consumed_at.is_(None),
+                )
+                .values(consumed_at=_now())
             )
             session.commit()
             return bool(result.rowcount)
 
-    def decide_join_request(self, request_id: str, *, status: str, decided_by: str) -> dict | None:
+    def decide_join_request(
+        self, request_id: str, *, status: str, decided_by: str
+    ) -> dict | None:
         """Mark a pending request approved or denied. None if it is gone or was already decided."""
         with self.database_session() as session:
             result = session.execute(
                 update(ServerJoinRequests)
-                .where(ServerJoinRequests.request_id == request_id, ServerJoinRequests.status == "pending")
+                .where(
+                    ServerJoinRequests.request_id == request_id,
+                    ServerJoinRequests.status == "pending",
+                )
                 .values(status=status, decided_by=str(decided_by), decided_at=_now())
             )
             session.commit()
@@ -177,18 +241,26 @@ class DatabaseServerAccessMixin:
 
     def set_membership_status(self, user_id: str, status: str) -> None:
         with self.database_session() as session:
-            session.execute(update(Users).values(membership_status=status).where(Users.user_id == uuid.UUID(str(user_id))))
+            session.execute(
+                update(Users)
+                .values(membership_status=status)
+                .where(Users.user_id == uuid.UUID(str(user_id)))
+            )
             session.commit()
         self._invalidate_user_cache(user_id)
         if status != "active":
             # Whoever is no longer a member cannot trade an old refresh token for a new session.
             self.delete_user_refresh_tokens(user_id)
 
-    def erase_account(self, user_id: str, ghost_name: str, avatar_url: str, banner_url: str) -> None:
+    def erase_account(
+        self, user_id: str, ghost_name: str, avatar_url: str, banner_url: str
+    ) -> None:
         """Blank an account out and drop what only made sense with it (friends, blocks, signing keys, sessions)."""
         from sqlalchemy.exc import OperationalError, ProgrammingError
 
-        from pufferblow.api.database.tables.friend_request_blocks import FriendRequestBlocks
+        from pufferblow.api.database.tables.friend_request_blocks import (
+            FriendRequestBlocks,
+        )
         from pufferblow.api.database.tables.friendships import Friendships
         from pufferblow.api.database.tables.identity_keys import IdentityKeys
         from pufferblow.api.database.tables.keys import Keys
@@ -221,18 +293,43 @@ class DatabaseServerAccessMixin:
                     auth_token_expire_time=None,
                 )
             )
-            session.execute(delete(Friendships).where(or_(Friendships.requester_id == fid, Friendships.addressee_id == fid)))
-            session.execute(delete(FriendRequestBlocks).where(or_(FriendRequestBlocks.blocker_id == fid, FriendRequestBlocks.blocked_id == fid)))
-            session.execute(delete(IdentityKeys).where(IdentityKeys.user_id == str(uid)))
+            session.execute(
+                delete(Friendships).where(
+                    or_(
+                        Friendships.requester_id == fid, Friendships.addressee_id == fid
+                    )
+                )
+            )
+            session.execute(
+                delete(FriendRequestBlocks).where(
+                    or_(
+                        FriendRequestBlocks.blocker_id == fid,
+                        FriendRequestBlocks.blocked_id == fid,
+                    )
+                )
+            )
+            session.execute(
+                delete(IdentityKeys).where(IdentityKeys.user_id == str(uid))
+            )
             # The keys that sealed their password and sign-in (not the ones for messages: those stay readable).
-            session.execute(delete(Keys).where(Keys.user_id == fid, Keys.associated_to.in_(["password", "auth_token"])))
+            session.execute(
+                delete(Keys).where(
+                    Keys.user_id == fid,
+                    Keys.associated_to.in_(["password", "auth_token"]),
+                )
+            )
             session.commit()
         try:
             # Their federation key pair goes too (the table is not there on a bare test database).
             from pufferblow.api.database.tables.activitypub import ActivityPubActor
 
             with self.database_session() as session:
-                session.execute(delete(ActivityPubActor).where(ActivityPubActor.user_id == uid, ActivityPubActor.is_local.is_(True)))
+                session.execute(
+                    delete(ActivityPubActor).where(
+                        ActivityPubActor.user_id == uid,
+                        ActivityPubActor.is_local.is_(True),
+                    )
+                )
                 session.commit()
         except (OperationalError, ProgrammingError):
             pass
@@ -245,7 +342,11 @@ class DatabaseServerAccessMixin:
 
         with self.database_session() as session:
             roles = session.execute(select(Roles.role_id, Roles.privileges_ids)).all()
-        wanted = {role_id for role_id, privileges in roles if privilege_id in (privileges or [])}
+        wanted = {
+            role_id
+            for role_id, privileges in roles
+            if privilege_id in (privileges or [])
+        }
         wanted.add("owner")
         return self.user_ids_with_roles(wanted)
 
@@ -256,7 +357,9 @@ class DatabaseServerAccessMixin:
             return []
         with self.database_session() as session:
             rows = session.execute(select(Users.user_id, Users.roles_ids)).all()
-        return [str(user_id) for user_id, roles in rows if wanted.intersection(roles or [])]
+        return [
+            str(user_id) for user_id, roles in rows if wanted.intersection(roles or [])
+        ]
 
     # ── used assertions ────────────────────────────────────────
 
@@ -264,7 +367,11 @@ class DatabaseServerAccessMixin:
         """Record an assertion as used. False if it already was (a replay)."""
         now = _now()
         with self.database_session() as session:
-            session.execute(delete(FederationAssertionNonces).where(FederationAssertionNonces.expires_at < now - timedelta(minutes=5)))
+            session.execute(
+                delete(FederationAssertionNonces).where(
+                    FederationAssertionNonces.expires_at < now - timedelta(minutes=5)
+                )
+            )
             session.add(FederationAssertionNonces(nonce=nonce, expires_at=expires_at))
             try:
                 session.commit()

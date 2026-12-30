@@ -15,7 +15,9 @@ def message_policy(database_handler, storage_manager, config):
         if storage_manager is not None:
             storage_manager.update_server_limits()
 
-        max_message_length = getattr(settings, "max_message_length", None) or config.MAX_MESSAGE_SIZE
+        max_message_length = (
+            getattr(settings, "max_message_length", None) or config.MAX_MESSAGE_SIZE
+        )
         max_attachment_mb = getattr(storage_manager, "MAX_TOTAL_ATTACHMENT_SIZE_MB", 50)
         return int(max_message_length), int(max_attachment_mb)
 

@@ -39,7 +39,15 @@ def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def sign_assertion(*, private_key_pem: str, handle: str, actor_uri: str, issuer: str, audience: str, now: float | None = None) -> str:
+def sign_assertion(
+    *,
+    private_key_pem: str,
+    handle: str,
+    actor_uri: str,
+    issuer: str,
+    audience: str,
+    now: float | None = None,
+) -> str:
     """The assertion for ``handle`` (``name@home``), good for ``audience`` (``host:port`` of the server being joined)."""
     issued = int(now if now is not None else time.time())
     payload = {
@@ -52,8 +60,12 @@ def sign_assertion(*, private_key_pem: str, handle: str, actor_uri: str, issuer:
         "iat": issued,
         "exp": issued + ASSERTION_TTL_SECONDS,
     }
-    body = _b64(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
-    key = serialization.load_pem_private_key(private_key_pem.encode("utf-8"), password=None)
+    body = _b64(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    key = serialization.load_pem_private_key(
+        private_key_pem.encode("utf-8"), password=None
+    )
     signature = key.sign(body.encode("ascii"), padding.PKCS1v15(), hashes.SHA256())
     return f"{body}.{_b64(signature)}"
 
@@ -75,20 +87,27 @@ def read_claims(token: str) -> dict[str, Any]:
     return claims
 
 
-def verify_assertion(token: str, *, public_key_pem: str, audience: str, now: float | None = None) -> dict[str, Any]:
+def verify_assertion(
+    token: str, *, public_key_pem: str, audience: str, now: float | None = None
+) -> dict[str, Any]:
     """The claims, once the signature, audience and time window all check out; otherwise ``AssertionInvalid``."""
     claims = read_claims(token)
     current = now if now is not None else time.time()
     if claims["aud"] != audience:
         raise AssertionInvalid("for another server")
-    if claims["exp"] < current - CLOCK_SKEW_SECONDS or claims["iat"] > current + CLOCK_SKEW_SECONDS:
+    if (
+        claims["exp"] < current - CLOCK_SKEW_SECONDS
+        or claims["iat"] > current + CLOCK_SKEW_SECONDS
+    ):
         raise AssertionInvalid("expired")
     if claims["exp"] - claims["iat"] > ASSERTION_TTL_SECONDS + CLOCK_SKEW_SECONDS:
         raise AssertionInvalid("lives too long")
     body, signature = token.split(".", 1)
     try:
         key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
-        key.verify(_unb64(signature), body.encode("ascii"), padding.PKCS1v15(), hashes.SHA256())
+        key.verify(
+            _unb64(signature), body.encode("ascii"), padding.PKCS1v15(), hashes.SHA256()
+        )
     except (InvalidSignature, ValueError, TypeError) as exc:
         raise AssertionInvalid("bad signature") from exc
     return claims

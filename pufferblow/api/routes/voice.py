@@ -48,7 +48,9 @@ def get_voice_channel_participants(channel_id: str, auth_token: str):
     user_id = get_current_user(auth_token)
     check_channel_access(user_id=user_id, channel_id=channel_id)
 
-    payload = api_initializer.voice_session_manager.get_active_session_for_channel(channel_id)
+    payload = api_initializer.voice_session_manager.get_active_session_for_channel(
+        channel_id
+    )
     if payload is None:
         return {
             "status_code": 200,
@@ -62,7 +64,9 @@ def get_voice_channel_participants(channel_id: str, auth_token: str):
     return {
         "status_code": 200,
         "channel_id": channel_id,
-        "participants": [p for p in payload.get("participants", []) if p.get("is_connected")],
+        "participants": [
+            p for p in payload.get("participants", []) if p.get("is_connected")
+        ],
         "participant_count": payload.get("participant_count", 0),
         "session_id": payload.get("session_id"),
         "started_at": payload.get("started_at"),

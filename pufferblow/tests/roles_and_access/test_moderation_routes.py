@@ -25,7 +25,9 @@ def _create_session_user(
     return user, tokens["access_token"]
 
 
-def _create_channel(client: TestClient, owner_token: str, name: str = "moderation-room") -> str:
+def _create_channel(
+    client: TestClient, owner_token: str, name: str = "moderation-room"
+) -> str:
     response = client.post(
         "/api/v1/channels/create/",
         json={

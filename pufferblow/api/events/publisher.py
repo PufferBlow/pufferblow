@@ -39,7 +39,9 @@ class EventPublisher(ABC):
             except Exception:
                 # The mutation is already committed; a failed fan-out is healed by client resync.
                 metrics.incr("publish_failures")
-                logger.exception(f"Event publication failed | event={event.name} channel={event.channel_id}")
+                logger.exception(
+                    f"Event publication failed | event={event.name} channel={event.channel_id}"
+                )
 
     @abstractmethod
     def current_seq(self, channel_id: str) -> int: ...
@@ -64,7 +66,8 @@ class InProcessPublisher(EventPublisher):
 
     def __init__(self, websockets_manager, seq_store=None) -> None:
         """``seq_store`` needs ``get_channel_event_high_water(channel_id)`` and
-        ``set_channel_event_high_water(channel_id, n)`` (the database handler); without it counters are in memory only."""
+        ``set_channel_event_high_water(channel_id, n)`` (the database handler); without it counters are in memory only.
+        """
         self._connections = websockets_manager
         self._store = seq_store
         self.epoch = secrets.token_urlsafe(8)
@@ -83,26 +86,37 @@ class InProcessPublisher(EventPublisher):
             if channel_id in self._reserved:
                 return
             try:
-                mark = await asyncio.to_thread(self._store.get_channel_event_high_water, channel_id)
+                mark = await asyncio.to_thread(
+                    self._store.get_channel_event_high_water, channel_id
+                )
             except Exception:
-                logger.exception(f"Could not read the event sequence mark | channel={channel_id}")
+                logger.exception(
+                    f"Could not read the event sequence mark | channel={channel_id}"
+                )
                 mark = 0
             self._seq[channel_id] = max(self._seq[channel_id], mark)
             self._reserved[channel_id] = mark
 
     async def _reserve_for_next(self, channel_id: str) -> None:
         """Make sure the number about to be used is covered by the persisted mark, writing a new block
-        when it is not. Done *before* the counter moves, so the number and its frame are taken together."""
-        if self._store is None or self._seq[channel_id] + 1 <= self._reserved.get(channel_id, 0):
+        when it is not. Done *before* the counter moves, so the number and its frame are taken together.
+        """
+        if self._store is None or self._seq[channel_id] + 1 <= self._reserved.get(
+            channel_id, 0
+        ):
             return
         target = self._seq[channel_id] + SEQ_BLOCK
         try:
-            await asyncio.to_thread(self._store.set_channel_event_high_water, channel_id, target)
+            await asyncio.to_thread(
+                self._store.set_channel_event_high_water, channel_id, target
+            )
             self._reserved[channel_id] = target
         except Exception:
             # Not worth losing the event over: the counter keeps working in memory, and the next
             # event tries to reserve again.
-            logger.exception(f"Could not persist the event sequence mark | channel={channel_id}")
+            logger.exception(
+                f"Could not persist the event sequence mark | channel={channel_id}"
+            )
 
     async def publish(self, event: DomainEvent) -> None:
         if event.target_user_id is not None:
@@ -114,7 +128,9 @@ class InProcessPublisher(EventPublisher):
             return
 
         if not event.sequenced:
-            frame = build_event(event.name, event.data, channel_id=event.channel_id, epoch=self.epoch)
+            frame = build_event(
+                event.name, event.data, channel_id=event.channel_id, epoch=self.epoch
+            )
             await self._connections.deliver_channel_event(event.channel_id, frame)
             return
 

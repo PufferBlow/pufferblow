@@ -39,19 +39,19 @@ from pathlib import Path
 # is imported.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from common import Reporter, wait_for_health, INSTANCE_A, INSTANCE_B  # noqa: E402
-from topology import sign_in_all  # noqa: E402
+from common import INSTANCE_A, INSTANCE_B, Reporter, wait_for_health  # noqa: E402
 from scenarios import (  # noqa: E402
-    identity,
-    follow,
-    dm_basic,
     dm_attachments,
-    dm_replies,
+    dm_basic,
     dm_reactions,
+    dm_replies,
+    follow,
     forwarding,
-    voice_channel,
+    identity,
     voice_calls_p2p,
+    voice_channel,
 )
+from topology import sign_in_all  # noqa: E402
 
 SCENARIOS = (
     identity,

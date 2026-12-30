@@ -151,8 +151,8 @@ class StickersManager:
 
     def __init__(
         self,
-        database_handler: "DatabaseHandler",
-        storage_manager: "StorageManager",
+        database_handler: DatabaseHandler,
+        storage_manager: StorageManager,
         config,
     ) -> None:
         self.database_handler = database_handler
@@ -209,9 +209,17 @@ class StickersManager:
         cleaned_name = _validate_display_name(display_name)
         cleaned_alias = _validate_alias(alias)
         if kind not in KINDS:
-            raise ApiError(ErrorCode.STICKERS_INVALID_ALIAS, user_message="The kind must be sticker or emoji.", details={"kind": kind})
+            raise ApiError(
+                ErrorCode.STICKERS_INVALID_ALIAS,
+                user_message="The kind must be sticker or emoji.",
+                details={"kind": kind},
+            )
         if kind == "emoji" and not cleaned_alias:
-            raise ApiError(ErrorCode.STICKERS_INVALID_ALIAS, user_message="An emoji needs a shortcode to be typed by.", details={"alias": alias})
+            raise ApiError(
+                ErrorCode.STICKERS_INVALID_ALIAS,
+                user_message="An emoji needs a shortcode to be typed by.",
+                details={"alias": alias},
+            )
 
         # Pre-check the alias uniqueness against the DB so we get a
         # clean 409 rather than letting the storage upload run and
@@ -360,9 +368,9 @@ class StickersManager:
             _validate_display_name(display_name) if display_name is not None else None
         )
         cleaned_alias = (
-            _validate_alias(alias) if alias is not None and alias.strip() else (
-                "" if alias is not None else None
-            )
+            _validate_alias(alias)
+            if alias is not None and alias.strip()
+            else ("" if alias is not None else None)
         )
         # Treat empty string explicitly as "clear the alias".
         if alias is not None and not alias.strip():
@@ -434,7 +442,8 @@ class StickersManager:
             except Exception as exc:
                 logger.debug(
                     "Failed to bump sticker usage_count for {sid}: {err}",
-                    sid=sid, err=str(exc),
+                    sid=sid,
+                    err=str(exc),
                 )
         if sticker_ids:
             # One invalidation per send is plenty — the cache will

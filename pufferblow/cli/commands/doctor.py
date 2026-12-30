@@ -135,10 +135,19 @@ def _check_secrets(config: Config) -> tuple[CheckLevel, str]:
     those are still in place the instance is reachable but unsafe to
     expose, so emit a hard failure rather than a warning.
     """
-    fields = ("JWT_SECRET", "RTC_JOIN_SECRET", "RTC_INTERNAL_SECRET", "RTC_BOOTSTRAP_SECRET")
+    fields = (
+        "JWT_SECRET",
+        "RTC_JOIN_SECRET",
+        "RTC_INTERNAL_SECRET",
+        "RTC_BOOTSTRAP_SECRET",
+    )
     stale = [
-        name for name in fields
-        if str(getattr(config, name, "") or "").strip().lower().startswith("change-this-")
+        name
+        for name in fields
+        if str(getattr(config, name, "") or "")
+        .strip()
+        .lower()
+        .startswith("change-this-")
     ]
     if not stale:
         return ("pass", "Runtime secrets look populated.")

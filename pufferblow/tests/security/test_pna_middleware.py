@@ -57,7 +57,9 @@ def test_pna_preflight_gets_allow_private_network_header():
     assert response.headers.get("access-control-allow-private-network") == "true"
     # And the regular CORS allow header is still present — PNA does not
     # replace CORS, it sits on top.
-    assert response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    assert (
+        response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    )
 
 
 def test_pna_header_not_added_when_browser_did_not_request_it():

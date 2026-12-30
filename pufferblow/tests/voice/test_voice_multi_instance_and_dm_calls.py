@@ -31,7 +31,11 @@ from pufferblow.api.database.tables.voice_sessions import VoiceSession
 from pufferblow.api.encrypt.encrypt import Encrypt
 from pufferblow.api.friends.friends_manager import FriendsManager
 from pufferblow.api.models.config_model import Config
-from pufferblow.api.voice.dm_call_manager import MAX_SIGNAL_BYTES, CallBusy, DmCallManager
+from pufferblow.api.voice.dm_call_manager import (
+    MAX_SIGNAL_BYTES,
+    CallBusy,
+    DmCallManager,
+)
 from pufferblow.api.voice.voice_session_manager import VoiceSessionManager
 from pufferblow.api.websocket.websocket_manager import WebSocketsManager
 
@@ -60,9 +64,13 @@ def db():
 
 @pytest.fixture
 def vsm(db):
-    auth_manager = AuthTokenManager(database_handler=db, encrypt_manager=db.encrypt_manager)
+    auth_manager = AuthTokenManager(
+        database_handler=db, encrypt_manager=db.encrypt_manager
+    )
     channels_manager = ChannelsManager(
-        database_handler=db, auth_token_manager=auth_manager, encrypt_manager=db.encrypt_manager
+        database_handler=db,
+        auth_token_manager=auth_manager,
+        encrypt_manager=db.encrypt_manager,
     )
     return VoiceSessionManager(
         database_handler=db,
@@ -78,7 +86,9 @@ def dm_calls(db, vsm):
     return DmCallManager(friends_manager=friends_manager, voice_session_manager=vsm)
 
 
-def _register(vsm, instance_id, region, signaling_url, current_peers, max_total_peers=100):
+def _register(
+    vsm, instance_id, region, signaling_url, current_peers, max_total_peers=100
+):
     vsm.record_instance_heartbeat(
         instance_id=instance_id,
         region=region,
@@ -97,7 +107,9 @@ def _new_user_id() -> str:
 
 
 def test_heartbeat_upserts_instance_row(db, vsm):
-    _register(vsm, "sfu-a", "eu-west", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50)
+    _register(
+        vsm, "sfu-a", "eu-west", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50
+    )
 
     with db.database_session() as session:
         row = session.get(MediaSFUInstance, "sfu-a")
@@ -108,9 +120,15 @@ def test_heartbeat_upserts_instance_row(db, vsm):
 
 
 def test_select_sfu_instance_picks_least_loaded(db, vsm):
-    _register(vsm, "sfu-a", "eu-west", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50)
-    _register(vsm, "sfu-b", "eu-west", "wss://sfu-b.example.com/rtc/v1/ws", current_peers=10)
-    _register(vsm, "sfu-c", "us-east", "wss://sfu-c.example.com/rtc/v1/ws", current_peers=0)
+    _register(
+        vsm, "sfu-a", "eu-west", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50
+    )
+    _register(
+        vsm, "sfu-b", "eu-west", "wss://sfu-b.example.com/rtc/v1/ws", current_peers=10
+    )
+    _register(
+        vsm, "sfu-c", "us-east", "wss://sfu-c.example.com/rtc/v1/ws", current_peers=0
+    )
 
     with db.database_session() as session:
         chosen = vsm._select_sfu_instance(session, region_hint=None)
@@ -119,9 +137,15 @@ def test_select_sfu_instance_picks_least_loaded(db, vsm):
 
 
 def test_select_sfu_instance_prefers_region_hint(db, vsm):
-    _register(vsm, "sfu-a", "eu-west", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50)
-    _register(vsm, "sfu-b", "eu-west", "wss://sfu-b.example.com/rtc/v1/ws", current_peers=10)
-    _register(vsm, "sfu-c", "us-east", "wss://sfu-c.example.com/rtc/v1/ws", current_peers=0)
+    _register(
+        vsm, "sfu-a", "eu-west", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50
+    )
+    _register(
+        vsm, "sfu-b", "eu-west", "wss://sfu-b.example.com/rtc/v1/ws", current_peers=10
+    )
+    _register(
+        vsm, "sfu-c", "us-east", "wss://sfu-c.example.com/rtc/v1/ws", current_peers=0
+    )
 
     with db.database_session() as session:
         chosen = vsm._select_sfu_instance(session, region_hint="eu-west")
@@ -131,14 +155,18 @@ def test_select_sfu_instance_prefers_region_hint(db, vsm):
 
 
 def test_stale_heartbeat_marks_instance_dead_and_excludes_it(db, vsm):
-    _register(vsm, "sfu-a", "eu-west", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50)
-    _register(vsm, "sfu-c", "us-east", "wss://sfu-c.example.com/rtc/v1/ws", current_peers=0)
+    _register(
+        vsm, "sfu-a", "eu-west", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50
+    )
+    _register(
+        vsm, "sfu-c", "us-east", "wss://sfu-c.example.com/rtc/v1/ws", current_peers=0
+    )
 
     with db.database_session() as session:
         row = session.get(MediaSFUInstance, "sfu-c")
-        row.last_heartbeat_at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
-            seconds=120
-        )
+        row.last_heartbeat_at = datetime.datetime.now(
+            datetime.UTC
+        ) - datetime.timedelta(seconds=120)
         session.commit()
 
     with db.database_session() as session:
@@ -152,8 +180,12 @@ def test_stale_heartbeat_marks_instance_dead_and_excludes_it(db, vsm):
 
 
 def test_dm_fallback_session_uses_instance_selection_and_is_shared(db, vsm):
-    _register(vsm, "sfu-a", "default", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50)
-    _register(vsm, "sfu-b", "default", "wss://sfu-b.example.com/rtc/v1/ws", current_peers=10)
+    _register(
+        vsm, "sfu-a", "default", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50
+    )
+    _register(
+        vsm, "sfu-b", "default", "wss://sfu-b.example.com/rtc/v1/ws", current_peers=10
+    )
 
     user1, user2 = _new_user_id(), _new_user_id()
     result1 = vsm.create_or_join_dm_fallback_session(user_id=user1, call_id="call-xyz")
@@ -171,7 +203,9 @@ def test_dm_fallback_session_uses_instance_selection_and_is_shared(db, vsm):
 
 
 def test_a_session_reports_when_it_started_and_a_new_one_starts_fresh(db, vsm):
-    _register(vsm, "sfu-a", "default", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=0)
+    _register(
+        vsm, "sfu-a", "default", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=0
+    )
     first, second = _new_user_id(), _new_user_id()
 
     one = vsm.create_or_join_dm_fallback_session(user_id=first, call_id="call-timer")
@@ -190,8 +224,12 @@ def test_a_session_reports_when_it_started_and_a_new_one_starts_fresh(db, vsm):
 
 
 def test_dm_fallback_session_migrates_off_a_draining_instance(db, vsm):
-    _register(vsm, "sfu-a", "default", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50)
-    _register(vsm, "sfu-b", "default", "wss://sfu-b.example.com/rtc/v1/ws", current_peers=10)
+    _register(
+        vsm, "sfu-a", "default", "wss://sfu-a.example.com/rtc/v1/ws", current_peers=50
+    )
+    _register(
+        vsm, "sfu-b", "default", "wss://sfu-b.example.com/rtc/v1/ws", current_peers=10
+    )
 
     user1 = _new_user_id()
     first = vsm.create_or_join_dm_fallback_session(user_id=user1, call_id="call-xyz")
@@ -222,7 +260,10 @@ def test_invite_accept_signal_end_flow(dm_calls):
         dm_calls.accept(call_id=call["call_id"], user_id=alice)
 
     relayed = dm_calls.relay_signal(
-        call_id=call["call_id"], user_id=alice, signal_type="offer", payload={"sdp": "..."}
+        call_id=call["call_id"],
+        user_id=alice,
+        signal_type="offer",
+        payload={"sdp": "..."},
     )
     assert relayed["to_user_id"] == bob
     assert relayed["from_user_id"] == alice
@@ -297,7 +338,10 @@ def test_a_call_nobody_answers_is_dropped_after_the_ring_timeout(dm_calls):
     assert [c["call_id"] for c in dropped] == [call["call_id"]]
     with pytest.raises(ValueError):
         dm_calls.accept(call_id=call["call_id"], user_id=bob)  # too late to pick up
-    assert dm_calls.invite(caller_id=alice, callee_id=_new_user_id())["status"] == "ringing"  # and the line is free again
+    assert (
+        dm_calls.invite(caller_id=alice, callee_id=_new_user_id())["status"]
+        == "ringing"
+    )  # and the line is free again
 
 
 def test_an_answered_call_does_not_time_out(dm_calls):
@@ -323,15 +367,31 @@ def test_someone_already_calling_or_on_a_call_cannot_start_another(dm_calls):
 
 
 def test_being_rung_does_not_lock_you_out_of_calling(dm_calls):
-    alice, bob, carol, dave = _new_user_id(), _new_user_id(), _new_user_id(), _new_user_id()
+    alice, bob, carol, dave = (
+        _new_user_id(),
+        _new_user_id(),
+        _new_user_id(),
+        _new_user_id(),
+    )
     dm_calls.invite(caller_id=alice, callee_id=bob)
 
-    assert dm_calls.invite(caller_id=dave, callee_id=bob)["deliver"] is True  # a second ring still reaches bob
-    assert dm_calls.invite(caller_id=bob, callee_id=carol)["status"] == "ringing"  # and bob can still call out
+    assert (
+        dm_calls.invite(caller_id=dave, callee_id=bob)["deliver"] is True
+    )  # a second ring still reaches bob
+    assert (
+        dm_calls.invite(caller_id=bob, callee_id=carol)["status"] == "ringing"
+    )  # and bob can still call out
 
 
-def test_someone_on_a_call_is_not_rung_and_the_caller_cannot_tell_busy_from_away(dm_calls):
-    alice, bob, carol, dave = _new_user_id(), _new_user_id(), _new_user_id(), _new_user_id()
+def test_someone_on_a_call_is_not_rung_and_the_caller_cannot_tell_busy_from_away(
+    dm_calls,
+):
+    alice, bob, carol, dave = (
+        _new_user_id(),
+        _new_user_id(),
+        _new_user_id(),
+        _new_user_id(),
+    )
     call = dm_calls.invite(caller_id=alice, callee_id=bob)
     dm_calls.accept(call_id=call["call_id"], user_id=bob)
 
@@ -339,7 +399,9 @@ def test_someone_on_a_call_is_not_rung_and_the_caller_cannot_tell_busy_from_away
     reachable = dm_calls.invite(caller_id=dave, callee_id=_new_user_id())
 
     assert unreachable["deliver"] is False  # the route skips the ring
-    assert unreachable["status"] == "ringing"  # and carol sees a call that rings out like any other
+    assert (
+        unreachable["status"] == "ringing"
+    )  # and carol sees a call that rings out like any other
     assert set(unreachable) == set(reachable)
 
 
@@ -371,9 +433,13 @@ def test_a_dropped_connection_ends_the_calls_that_person_was_in(dm_calls):
 
     ended = dm_calls.end_all_for_user(bob)
 
-    assert [(c["call_id"], c["other_user_id"]) for c in ended] == [(call["call_id"], alice)]
+    assert [(c["call_id"], c["other_user_id"]) for c in ended] == [
+        (call["call_id"], alice)
+    ]
     with pytest.raises(ValueError):
-        dm_calls.relay_signal(call_id=call["call_id"], user_id=alice, signal_type="candidate", payload={})
+        dm_calls.relay_signal(
+            call_id=call["call_id"], user_id=alice, signal_type="candidate", payload={}
+        )
     assert dm_calls.end_all_for_user(bob) == []
 
 
@@ -383,8 +449,21 @@ def test_an_oversized_signal_is_refused_not_relayed(dm_calls):
     dm_calls.accept(call_id=call["call_id"], user_id=bob)
 
     with pytest.raises(ValueError, match="too large"):
-        dm_calls.relay_signal(call_id=call["call_id"], user_id=alice, signal_type="offer", payload={"sdp": "x" * (MAX_SIGNAL_BYTES + 1)})
-    assert dm_calls.relay_signal(call_id=call["call_id"], user_id=alice, signal_type="relay", payload={"relay_key": {"v": 1}})["to_user_id"] == bob
+        dm_calls.relay_signal(
+            call_id=call["call_id"],
+            user_id=alice,
+            signal_type="offer",
+            payload={"sdp": "x" * (MAX_SIGNAL_BYTES + 1)},
+        )
+    assert (
+        dm_calls.relay_signal(
+            call_id=call["call_id"],
+            user_id=alice,
+            signal_type="relay",
+            payload={"relay_key": {"v": 1}},
+        )["to_user_id"]
+        == bob
+    )
 
 
 class _FakeSocket:
@@ -434,7 +513,12 @@ def test_nothing_is_signalled_before_the_callee_has_picked_up(dm_calls):
     call = dm_calls.invite(caller_id=alice, callee_id=bob)
 
     with pytest.raises(ValueError, match="not active"):
-        dm_calls.relay_signal(call_id=call["call_id"], user_id=alice, signal_type="offer", payload={"sdp": "x"})
+        dm_calls.relay_signal(
+            call_id=call["call_id"],
+            user_id=alice,
+            signal_type="offer",
+            payload={"sdp": "x"},
+        )
     with pytest.raises(ValueError, match="not active"):
         dm_calls.request_sfu_fallback(call_id=call["call_id"], user_id=alice)
 
@@ -447,4 +531,6 @@ def test_a_callee_who_was_never_rung_is_not_told_about_the_call_ending(dm_calls)
 
     ended = dm_calls.end(call_id=unreachable["call_id"], user_id=carol)
 
-    assert ended["delivered"] is False and ended["other_user_id"] == bob  # the route reads this and stays quiet
+    assert (
+        ended["delivered"] is False and ended["other_user_id"] == bob
+    )  # the route reads this and stays quiet

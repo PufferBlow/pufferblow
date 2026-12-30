@@ -23,7 +23,7 @@ class DecentralizedAuthManager:
     @staticmethod
     def _utcnow() -> datetime.datetime:
         """Utcnow."""
-        return datetime.datetime.now(datetime.timezone.utc)
+        return datetime.datetime.now(datetime.UTC)
 
     @staticmethod
     def _hash_session_token(raw_token: str) -> str:
@@ -42,12 +42,16 @@ class DecentralizedAuthManager:
         ).hexdigest()
         return hmac.compare_digest(expected, signature)
 
-    def issue_challenge(self, user_id: str, node_id: str, ttl_seconds: int = 120) -> dict:
+    def issue_challenge(
+        self, user_id: str, node_id: str, ttl_seconds: int = 120
+    ) -> dict:
         """Issue challenge."""
         try:
             UUID(str(user_id))
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Invalid user_id format") from exc
+            raise HTTPException(
+                status_code=400, detail="Invalid user_id format"
+            ) from exc
 
         nonce = secrets.token_urlsafe(32)
         expires_at = self._utcnow() + datetime.timedelta(seconds=ttl_seconds)
@@ -119,7 +123,9 @@ class DecentralizedAuthManager:
             token_hash
         )
         if session_obj is None:
-            raise HTTPException(status_code=401, detail="Invalid or expired session token")
+            raise HTTPException(
+                status_code=401, detail="Invalid or expired session token"
+            )
 
         return {
             "active": True,

@@ -33,7 +33,9 @@ DEFAULT_OUTPUT = Path("docs") / "developer" / "openapi.json"
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    parser = argparse.ArgumentParser(
+        description=__doc__.splitlines()[0] if __doc__ else None
+    )
     parser.add_argument(
         "output",
         nargs="?",

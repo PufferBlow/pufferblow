@@ -37,14 +37,14 @@ which is more machinery than the foundation pass needs.)
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, UniqueConstraint
-from pufferblow.api.database.tables.uuid_type import SA_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.api.database.tables.declarative_base import Base
+from pufferblow.api.database.tables.uuid_type import SA_UUID
 
 
 class Friendships(Base):
@@ -56,9 +56,7 @@ class Friendships(Base):
         # caught at the manager layer because a SQL-only swap-aware
         # uniqueness would require a normalized-pair expression index
         # (more machinery than the foundation pass needs).
-        UniqueConstraint(
-            "requester_id", "addressee_id", name="uq_friendships_pair"
-        ),
+        UniqueConstraint("requester_id", "addressee_id", name="uq_friendships_pair"),
         # The two hot reads — "list friends for user X" walks both
         # directions, so we want both columns indexed individually.
         # The pair UNIQUE constraint above already creates one of
@@ -71,9 +69,7 @@ class Friendships(Base):
         Index("ix_friendships_status", "status"),
     )
 
-    friendship_id: Mapped[str] = mapped_column(
-        String, primary_key=True, nullable=False
-    )
+    friendship_id: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
 
     # `requester_id` is the user who initiated the friend request.
     # `addressee_id` is the user it was sent to. Both stay set after
@@ -102,13 +98,13 @@ class Friendships(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
     )
 
     def to_dict(self) -> dict:

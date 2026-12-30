@@ -41,7 +41,10 @@ class ActivityAudit(Base):
         DateTime(timezone=True), default=date_in_gmt, nullable=False, index=True
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=date_in_gmt, onupdate=date_in_gmt, nullable=False
+        DateTime(timezone=True),
+        default=date_in_gmt,
+        onupdate=date_in_gmt,
+        nullable=False,
     )
 
     def __repr__(self) -> str:

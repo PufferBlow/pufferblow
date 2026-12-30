@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
-from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body
 from fastapi.concurrency import run_in_threadpool
@@ -59,23 +59,38 @@ def _invalid(why: str) -> ApiError:
 
 
 @router.post("/assertions", status_code=200)
-def issue_assertion_route(auth_token: str = Body(..., embed=True), audience: str = Body(..., embed=True)):
+def issue_assertion_route(
+    auth_token: str = Body(..., embed=True), audience: str = Body(..., embed=True)
+):
     """A signed statement that you are who you are, for one server, good for a minute. Asked of your own home server."""
     user_id = get_current_user(auth_token)
     user = api_initializer.database_handler.get_user(user_id=user_id)
     ours = _ours()
     if str(user.origin_server).lower() != ours:
         # Only people who live here can be vouched for; a member who came from elsewhere asks their own home.
-        raise ApiError(ErrorCode.AUTH_INSTANCE_MISMATCH, details={"home_server": user.origin_server})
+        raise ApiError(
+            ErrorCode.AUTH_INSTANCE_MISMATCH,
+            details={"home_server": user.origin_server},
+        )
     try:
         target = normalize_host(audience)
     except Exception as exc:
-        raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message="That isn't a server address.", details={"field": "audience"}) from exc
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message="That isn't a server address.",
+            details={"field": "audience"},
+        ) from exc
     if target == ours:
-        raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message="That is this server.", details={"field": "audience"})
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message="That is this server.",
+            details={"field": "audience"},
+        )
 
     activitypub = api_initializer.activitypub_manager
-    actor = activitypub.ensure_local_actor(user_id=str(user_id), base_url=activitypub.canonical_base_url())
+    actor = activitypub.ensure_local_actor(
+        user_id=str(user_id), base_url=activitypub.canonical_base_url()
+    )
     token = sign_assertion(
         private_key_pem=actor.private_key_pem,
         handle=f"{user.username}@{ours}",
@@ -83,7 +98,13 @@ def issue_assertion_route(auth_token: str = Body(..., embed=True), audience: str
         issuer=ours,
         audience=target,
     )
-    return {"status_code": 200, "assertion": token, "handle": f"{user.username}@{ours}", "audience": target, "expires_in": ASSERTION_TTL_SECONDS}
+    return {
+        "status_code": 200,
+        "assertion": token,
+        "handle": f"{user.username}@{ours}",
+        "audience": target,
+        "expires_in": ASSERTION_TTL_SECONDS,
+    }
 
 
 # ── on the server being joined ────────────────────────────────
@@ -120,30 +141,49 @@ async def _verified(token: str):
         raise _invalid("the actor is not a web address")
     decision = await run_in_threadpool(activitypub.peer_policy.decide_inbound, issuer)
     if not decision.allowed:
-        raise ApiError(ErrorCode.JOIN_REFUSED, message=f"Federation policy refused {issuer}: {decision.reason}")
+        raise ApiError(
+            ErrorCode.JOIN_REFUSED,
+            message=f"Federation policy refused {issuer}: {decision.reason}",
+        )
 
     try:
-        actor = await activitypub.fetch_remote_actor(actor_uri=claims["actor"], guarded=True)
+        actor = await activitypub.fetch_remote_actor(
+            actor_uri=claims["actor"], guarded=True
+        )
     except Exception as exc:
-        logger.info("Could not fetch the actor {actor}: {error}", actor=claims["actor"], error=exc)
+        logger.info(
+            "Could not fetch the actor {actor}: {error}",
+            actor=claims["actor"],
+            error=exc,
+        )
         raise _invalid("the home server's key could not be fetched") from exc
     if str(actor.preferred_username).lower() != name.lower():
         raise _invalid("the actor is not that person")
 
     try:
-        verify_assertion(token, public_key_pem=actor.public_key_pem, audience=claims["aud"])
+        verify_assertion(
+            token, public_key_pem=actor.public_key_pem, audience=claims["aud"]
+        )
     except AssertionInvalid as exc:
         raise _invalid(str(exc)) from exc
 
-    expires = datetime.fromtimestamp(claims["exp"] + CLOCK_SKEW_SECONDS, tz=timezone.utc) + timedelta(minutes=1)
-    if not await run_in_threadpool(api_initializer.database_handler.consume_assertion_nonce, claims["nonce"], expires):
+    expires = datetime.fromtimestamp(
+        claims["exp"] + CLOCK_SKEW_SECONDS, tz=UTC
+    ) + timedelta(minutes=1)
+    if not await run_in_threadpool(
+        api_initializer.database_handler.consume_assertion_nonce,
+        claims["nonce"],
+        expires,
+    ):
         raise _invalid("already used")
     return claims, actor
 
 
 def _session_for(user_id: str) -> dict:
     """This server's own tokens for a member who came from elsewhere (their claim names this server, so the normal check passes)."""
-    tokens = api_initializer.auth_token_manager.issue_session_tokens(user_id=str(user_id), origin_server=instance_id_of(api_initializer.config))
+    tokens = api_initializer.auth_token_manager.issue_session_tokens(
+        user_id=str(user_id), origin_server=instance_id_of(api_initializer.config)
+    )
     user = api_initializer.database_handler.get_user(user_id=str(user_id))
     return {
         "status_code": 200,
@@ -170,7 +210,13 @@ def _make_member(actor, handle: str) -> str:
             user_id=str(member_id),
             title=f"{handle} joined the server",
             description=f"{handle} joined with their account from {host_of(actor.actor_uri)}",
-            metadata_json=json.dumps({"handle": handle, "user_id": str(member_id), "home": host_of(actor.actor_uri)}),
+            metadata_json=json.dumps(
+                {
+                    "handle": handle,
+                    "user_id": str(member_id),
+                    "home": host_of(actor.actor_uri),
+                }
+            ),
         )
     )
     return str(member_id)
@@ -180,13 +226,21 @@ def _is_member(actor) -> bool:
     if not actor.user_id:
         return False
     user = api_initializer.database_handler.get_user(user_id=str(actor.user_id))
-    return user is not None and (getattr(user, "membership_status", "active") or "active") == ACTIVE
+    return (
+        user is not None
+        and (getattr(user, "membership_status", "active") or "active") == ACTIVE
+    )
 
 
 def _waiting(request: dict) -> JSONResponse:
     return JSONResponse(
         status_code=202,
-        content={"status_code": 202, "status": "pending", "request_id": request["request_id"], "message": "Your request to join was sent. Check again later."},
+        content={
+            "status_code": 202,
+            "status": "pending",
+            "request_id": request["request_id"],
+            "message": "Your request to join was sent. Check again later.",
+        },
     )
 
 
@@ -198,7 +252,9 @@ async def join_server_route(
 ):
     """Join this server with an account from another one. Returns this server's session tokens, or says the request is waiting."""
     claims, actor = await _verified(assertion)
-    outcome, value = await run_in_threadpool(_decide_join, actor, claims["sub"], invite_code, message)
+    outcome, value = await run_in_threadpool(
+        _decide_join, actor, claims["sub"], invite_code, message
+    )
     if outcome == "pending":
         await announce_join_request(value)
         return _waiting(value)
@@ -219,12 +275,22 @@ def _decide_join(actor, handle: str, invite_code: str | None, message: str | Non
             return "pending", latest
         if latest["status"] == "denied":
             raise ApiError(ErrorCode.AUTH_MEMBERSHIP_DENIED)
-        if latest["status"] == "approved" and not latest["consumed"] and database.consume_join_request(latest["request_id"]):
+        if (
+            latest["status"] == "approved"
+            and not latest["consumed"]
+            and database.consume_join_request(latest["request_id"])
+        ):
             return "joined", _session_for(_make_member(actor, handle))
 
     admission = JoinPolicy(database).admit(invite_code)
     if admission == PENDING:
-        request = database.create_join_request(kind="federated", handle=handle, home_host=host_of(actor.actor_uri), actor_uri=actor.actor_uri, message=message)
+        request = database.create_join_request(
+            kind="federated",
+            handle=handle,
+            home_host=host_of(actor.actor_uri),
+            actor_uri=actor.actor_uri,
+            message=message,
+        )
         return "pending", request
     return "joined", _session_for(_make_member(actor, handle))
 
@@ -247,7 +313,11 @@ def _status_of(actor, handle: str):
         return _waiting(latest)
     if latest["status"] == "denied":
         raise ApiError(ErrorCode.AUTH_MEMBERSHIP_DENIED)
-    if latest["status"] == "approved" and not latest["consumed"] and database.consume_join_request(latest["request_id"]):
+    if (
+        latest["status"] == "approved"
+        and not latest["consumed"]
+        and database.consume_join_request(latest["request_id"])
+    ):
         return _session_for(_make_member(actor, handle))
     return {"status_code": 200, "status": "none"}
 
@@ -259,6 +329,10 @@ def leave_server_route(auth_token: str = Body(..., embed=True)):
     database = api_initializer.database_handler
     user = database.get_user(user_id=user_id)
     if str(user.origin_server).lower() == _ours():
-        raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message="This is your home server; there is nothing to leave.", details={"field": "auth_token"})
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message="This is your home server; there is nothing to leave.",
+            details={"field": "auth_token"},
+        )
     database.set_membership_status(user_id, "remote")
     return {"status_code": 200, "left": True}

@@ -51,7 +51,9 @@ def create_bot(request: CreateBotRequest) -> dict:
     """Create a bot. The token in the response is shown once and cannot be recovered."""
     owner_id = require_server_owner(request.auth_token)
     try:
-        created = api_initializer.bot_manager.create_bot(owner_id, request.name, request.scopes)
+        created = api_initializer.bot_manager.create_bot(
+            owner_id, request.name, request.scopes
+        )
     except ValueError as exc:
         raise ApiError(
             ErrorCode.VALIDATION_FIELD_TYPE,
@@ -75,7 +77,10 @@ def create_bot(request: CreateBotRequest) -> dict:
 def list_bots(auth_token: str) -> dict:
     """The instance's bots, newest first. Tokens are never returned."""
     require_server_owner(auth_token)
-    return {"status_code": 200, "bots": [_public(bot) for bot in api_initializer.database_handler.list_bots()]}
+    return {
+        "status_code": 200,
+        "bots": [_public(bot) for bot in api_initializer.database_handler.list_bots()],
+    }
 
 
 @router.delete("/{bot_id}", status_code=200)
@@ -83,6 +88,13 @@ def revoke_bot(bot_id: str, auth_token: str) -> dict:
     """Revoke a bot. Its token stops verifying immediately; open sockets are closed at the next ping."""
     require_server_owner(auth_token)
     if api_initializer.database_handler.get_bot(bot_id) is None:
-        raise ApiError(ErrorCode.RESOURCE_NOT_FOUND, details={"resource": "bot", "bot_id": bot_id[:64]})
+        raise ApiError(
+            ErrorCode.RESOURCE_NOT_FOUND,
+            details={"resource": "bot", "bot_id": bot_id[:64]},
+        )
     revoked = api_initializer.bot_manager.revoke(bot_id)
-    return {"status_code": 200, "message": "Bot revoked." if revoked else "Bot was already revoked.", "revoked": revoked}
+    return {
+        "status_code": 200,
+        "message": "Bot revoked." if revoked else "Bot was already revoked.",
+        "revoked": revoked,
+    }

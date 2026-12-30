@@ -30,7 +30,9 @@ class SlowMessages:
 
     def create(self, principal, channel_id, content, **_kw):
         self._work()
-        return ServiceResult(value={"message": {"id": "m1", "content": content}}, events=[])
+        return ServiceResult(
+            value={"message": {"id": "m1", "content": content}}, events=[]
+        )
 
     def edit(self, *_a):
         self._work()
@@ -64,13 +66,24 @@ class SlowAuthorizer:
 def _setup(messages=None, authorizer=None, revalidate=None):
     messages = messages or SlowMessages()
     authorizer = authorizer or SlowAuthorizer()
+
     async def ensure_loaded(_channel_id):
         return None
 
-    publisher = SimpleNamespace(current_seq=lambda _c: 0, ensure_loaded=ensure_loaded, epoch="ep")
-    dispatcher = CommandDispatcher(build_registry(messages=messages, authorizer=authorizer, publisher=publisher))
+    publisher = SimpleNamespace(
+        current_seq=lambda _c: 0, ensure_loaded=ensure_loaded, epoch="ep"
+    )
+    dispatcher = CommandDispatcher(
+        build_registry(messages=messages, authorizer=authorizer, publisher=publisher)
+    )
     principal = Principal(id="u1", kind="user", privileges=frozenset({"send_messages"}))
-    ctx = ConnectionContext(principal=principal, session_id="s", connection_key="k", subscriptions=set(), revalidate=revalidate)
+    ctx = ConnectionContext(
+        principal=principal,
+        session_id="s",
+        connection_key="k",
+        subscriptions=set(),
+        revalidate=revalidate,
+    )
     return dispatcher, ctx, messages, authorizer
 
 
@@ -90,7 +103,9 @@ def test_a_slow_service_call_does_not_block_the_loop():
                 ticks += 1
 
         task = asyncio.create_task(ticker())
-        result = await dispatcher.dispatch(ctx, _command("message.create", {"channel_id": "c1", "content": "hi"}))
+        result = await dispatcher.dispatch(
+            ctx, _command("message.create", {"channel_id": "c1", "content": "hi"})
+        )
         task.cancel()
 
         assert result.reply["type"] == "ack"
@@ -110,7 +125,10 @@ def test_every_handler_that_touches_the_database_runs_in_a_worker_thread():
             ("message.edit", {"channel_id": "c1", "message_id": "m1", "content": "y"}),
             ("message.delete", {"channel_id": "c1", "message_id": "m1"}),
             ("reaction.add", {"channel_id": "c1", "message_id": "m1", "emoji": "🎉"}),
-            ("reaction.remove", {"channel_id": "c1", "message_id": "m1", "emoji": "🎉"}),
+            (
+                "reaction.remove",
+                {"channel_id": "c1", "message_id": "m1", "emoji": "🎉"},
+            ),
             ("events.resync", {"channel_id": "c1", "limit": 5}),
             ("channel.subscribe", {"channel_id": "c1"}),
         ]
@@ -119,7 +137,9 @@ def test_every_handler_that_touches_the_database_runs_in_a_worker_thread():
             assert reply["type"] == "ack", (name, reply)
         assert len(messages.threads) == 6 and len(authorizer.threads) == 1
         assert main_thread not in messages.threads + authorizer.threads
-        assert ctx.subscriptions == {"c1"}  # loop-owned state is still updated on the loop
+        assert ctx.subscriptions == {
+            "c1"
+        }  # loop-owned state is still updated on the loop
 
     asyncio.run(main())
 
@@ -133,7 +153,9 @@ def test_the_credential_check_between_commands_runs_in_a_worker_thread():
 
     async def main():
         dispatcher, ctx, *_ = _setup(revalidate=revalidate)
-        await dispatcher.dispatch(ctx, _command("message.create", {"channel_id": "c1", "content": "hi"}))
+        await dispatcher.dispatch(
+            ctx, _command("message.create", {"channel_id": "c1", "content": "hi"})
+        )
         assert seen and seen[0] != threading.get_ident()
 
     asyncio.run(main())
@@ -146,8 +168,12 @@ def test_two_connections_make_progress_at_the_same_time():
         dispatcher_b, ctx_b, *_ = _setup(messages=messages)
         started = time.perf_counter()
         await asyncio.gather(
-            dispatcher_a.dispatch(ctx_a, _command("message.create", {"channel_id": "c1", "content": "a"})),
-            dispatcher_b.dispatch(ctx_b, _command("message.create", {"channel_id": "c1", "content": "b"})),
+            dispatcher_a.dispatch(
+                ctx_a, _command("message.create", {"channel_id": "c1", "content": "a"})
+            ),
+            dispatcher_b.dispatch(
+                ctx_b, _command("message.create", {"channel_id": "c1", "content": "b"})
+            ),
         )
         # Back to back on the loop this would take 0.6 s.
         assert time.perf_counter() - started < 0.55
@@ -163,15 +189,21 @@ def test_a_check_that_straddles_an_access_change_is_run_again():
         def check():
             calls.append(len(calls))
             if len(calls) == 1:
-                time.sleep(0.1)  # the first answer is computed from permissions that then change
+                time.sleep(
+                    0.1
+                )  # the first answer is computed from permissions that then change
             return len(calls)
 
         async def revoke():
             await asyncio.sleep(0.03)
-            ctx.access_version += 1  # what WebSocketsManager.revalidate_subscriptions does
+            ctx.access_version += (
+                1  # what WebSocketsManager.revalidate_subscriptions does
+            )
 
         asyncio.create_task(revoke())
-        assert await ctx.in_thread_unless_access_changed(check) == 2  # the stale first answer was discarded
+        assert (
+            await ctx.in_thread_unless_access_changed(check) == 2
+        )  # the stale first answer was discarded
         assert len(calls) == 2
 
     asyncio.run(main())
@@ -183,7 +215,9 @@ def test_subscribe_does_not_resurrect_a_subscription_revoked_while_it_checked():
             allowed = True
 
             def can_subscribe(self, *_a):
-                answer = self.allowed  # read first, then "query": the answer predates a revocation
+                answer = (
+                    self.allowed
+                )  # read first, then "query": the answer predates a revocation
                 time.sleep(0.1)
                 return answer
 
@@ -193,10 +227,16 @@ def test_subscribe_does_not_resurrect_a_subscription_revoked_while_it_checked():
         async def revoke():
             await asyncio.sleep(0.03)
             authorizer.allowed = False
-            ctx.access_version += 1  # what WebSocketsManager.revalidate_subscriptions does
+            ctx.access_version += (
+                1  # what WebSocketsManager.revalidate_subscriptions does
+            )
 
         asyncio.create_task(revoke())
-        reply = (await dispatcher.dispatch(ctx, _command("channel.subscribe", {"channel_id": "c1"}))).reply
+        reply = (
+            await dispatcher.dispatch(
+                ctx, _command("channel.subscribe", {"channel_id": "c1"})
+            )
+        ).reply
         assert reply["type"] == "error"
         assert ctx.subscriptions == set()
 

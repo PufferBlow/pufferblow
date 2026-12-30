@@ -11,7 +11,16 @@ SUMMARY = [("command", "serve"), ("platform", "Linux")]
 
 
 def test_marks_are_the_sheets_sizes_and_stay_in_their_cell_width():
-    assert set(MARKS) == {("half", 40), ("half", 26), ("half", 16), ("braille", 24), ("braille", 12), ("braille", 8), ("ascii", 40), ("ascii", 24)}
+    assert set(MARKS) == {
+        ("half", 40),
+        ("half", 26),
+        ("half", 16),
+        ("braille", 24),
+        ("braille", 12),
+        ("braille", 8),
+        ("ascii", 40),
+        ("ascii", 24),
+    }
     for (_, width), rows in MARKS.items():
         assert max(len(r) for r in rows) <= width
 

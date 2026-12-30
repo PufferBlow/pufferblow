@@ -5,7 +5,9 @@ from fastapi.testclient import TestClient
 
 route = "/api/v1/channels/list/"
 NOT_A_TOKEN = "abcd"
-UNKNOWN_USER_TOKEN = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.apo0widnjtr456yjabmtoa02pgh6547heydbnh1ph"
+UNKNOWN_USER_TOKEN = (
+    "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.apo0widnjtr456yjabmtoa02pgh6547heydbnh1ph"
+)
 
 
 def test_list_server_channels(client: TestClient, account):
@@ -16,7 +18,9 @@ def test_list_server_channels(client: TestClient, account):
 
 
 def test_listing_is_a_post_not_a_get(client: TestClient, account):
-    assert client.get(route, params={"auth_token": account.auth_token}).status_code == 405
+    assert (
+        client.get(route, params={"auth_token": account.auth_token}).status_code == 405
+    )
 
 
 @pytest.mark.parametrize("token", [NOT_A_TOKEN, UNKNOWN_USER_TOKEN])

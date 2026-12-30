@@ -62,7 +62,9 @@ async def _upload_server_media(
     if field_name == "avatar_url":
         # Uploading is choosing the picture: flip the kind with the url so clients draw it.
         database_handler.update_server_appearance(
-            server_id=current_server.server_id, avatar_url=storage_url, avatar_kind="image"
+            server_id=current_server.server_id,
+            avatar_url=storage_url,
+            avatar_kind="image",
         )
         log_activity(
             activity_type="server_avatar_updated",

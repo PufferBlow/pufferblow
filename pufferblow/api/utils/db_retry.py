@@ -21,7 +21,8 @@ paths (channel list, user profile, settings reads) are safe.
 
 from __future__ import annotations
 
-from typing import Callable, TypeVar
+from collections.abc import Callable
+from typing import TypeVar
 
 from loguru import logger
 from sqlalchemy.exc import DisconnectionError, OperationalError

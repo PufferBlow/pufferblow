@@ -41,9 +41,7 @@ async def _chart_response(chart_type: str, period: str | None) -> dict:
         envelope = manager.get_chart_data(chart_type, period) or {}
         chart_payload = envelope.get("chart_data", [])
         raw_stats = (
-            envelope.get("raw_stats")
-            or manager.get_raw_stats(chart_type, period)
-            or {}
+            envelope.get("raw_stats") or manager.get_raw_stats(chart_type, period) or {}
         )
         return {
             "status_code": 200,

@@ -11,7 +11,9 @@ from pufferblow.api.protocol.envelopes import ProtocolErrorCode as Code
 class ProtocolError(Exception):
     """Raised by the dispatcher itself (malformed frame, unknown command, ...)."""
 
-    def __init__(self, code: str, message: str, *, retry_after: float | None = None) -> None:
+    def __init__(
+        self, code: str, message: str, *, retry_after: float | None = None
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
@@ -57,6 +59,10 @@ def to_wire_error(exc: BaseException) -> tuple[str, str, float | None]:
         return code, message, None
 
     if isinstance(exc, PermissionError):
-        return Code.PERMISSION_DENIED, str(exc) or "You are not allowed to do that.", None
+        return (
+            Code.PERMISSION_DENIED,
+            str(exc) or "You are not allowed to do that.",
+            None,
+        )
 
     return Code.INTERNAL, INTERNAL_MESSAGE, None

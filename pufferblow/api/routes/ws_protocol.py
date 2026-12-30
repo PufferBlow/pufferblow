@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import WebSocket, WebSocketDisconnect, exceptions
 from loguru import logger
@@ -44,43 +44,61 @@ def client_ip(websocket: WebSocket) -> str:
         return forwarded
     return websocket.client.host if websocket.client else "unknown"
 
+
 PRESENCE_TYPES = {"user_status_changed", "status_update", "presence_update"}
 CLOSE_UNAUTHENTICATED = 4401
 
 
-async def run_protocol_session(websocket: WebSocket, auth_token: str, version: int) -> None:
+async def run_protocol_session(
+    websocket: WebSocket, auth_token: str, version: int
+) -> None:
     manager = api_initializer.websockets_manager
     resolver = api_initializer.principal_resolver
 
     if version not in SUPPORTED_VERSIONS:
         metrics.incr("connections_rejected")
-        raise exceptions.WebSocketException(code=1008, reason=f"Unsupported protocol version {version}.")
+        raise exceptions.WebSocketException(
+            code=1008, reason=f"Unsupported protocol version {version}."
+        )
 
     # Before authenticating: cheap, and it also slows token guessing over sockets.
     ip = client_ip(websocket)
     if len(manager.active_connections) >= MAX_CONNECTIONS_TOTAL:
         metrics.incr("connections_rejected")
-        raise exceptions.WebSocketException(code=1013, reason="The server is at capacity. Try again later.")
+        raise exceptions.WebSocketException(
+            code=1013, reason="The server is at capacity. Try again later."
+        )
     if manager.count_connections_from_ip(ip) >= MAX_CONNECTIONS_PER_IP:
         metrics.incr("connections_rejected")
-        raise exceptions.WebSocketException(code=1008, reason="Too many open connections from this address.")
+        raise exceptions.WebSocketException(
+            code=1008, reason="Too many open connections from this address."
+        )
 
     try:
         principal = resolver.resolve(auth_token)
     except ApiError:
         metrics.incr("connections_rejected")
-        raise exceptions.WebSocketException(code=1008, reason="Authentication failed.") from None
+        raise exceptions.WebSocketException(
+            code=1008, reason="Authentication failed."
+        ) from None
 
     if manager._count_connections_for_user(principal.id) >= MAX_CONNECTIONS_PER_USER:
         metrics.incr("connections_rejected")
-        raise exceptions.WebSocketException(code=1008, reason="Too many open connections for this account.")
+        raise exceptions.WebSocketException(
+            code=1008, reason="Too many open connections for this account."
+        )
 
     # Access is computed against the accountable (owning) user: for a bot this is its
     # owner, since channel allow-lists hold real user ids, not bot principal ids.
     channels = api_initializer.channels_manager.list_channels(
-        user_id=principal.accountable_user_id, include_private_channels=principal.has("view_private_channels")
+        user_id=principal.accountable_user_id,
+        include_private_channels=principal.has("view_private_channels"),
     )
-    subscriptions = {c["channel_id"] for c in channels or [] if isinstance(c, dict) and c.get("channel_id")}
+    subscriptions = {
+        c["channel_id"]
+        for c in channels or []
+        if isinstance(c, dict) and c.get("channel_id")
+    }
 
     session_id = f"ses_{secrets.token_urlsafe(9)}"
     ctx = ConnectionContext(
@@ -93,16 +111,24 @@ async def run_protocol_session(websocket: WebSocket, auth_token: str, version: i
     )
 
     await manager.connect_global(
-        websocket=websocket, auth_token=auth_token, accessible_channels=list(subscriptions), context=ctx, ip=ip
+        websocket=websocket,
+        auth_token=auth_token,
+        accessible_channels=list(subscriptions),
+        context=ctx,
+        ip=ip,
     )
     metrics.incr("connections_opened")
-    logger.info(f"Protocol session opened | session={session_id} principal_kind={principal.kind} channels={len(subscriptions)}")
+    logger.info(
+        f"Protocol session opened | session={session_id} principal_kind={principal.kind} channels={len(subscriptions)}"
+    )
 
     dispatcher = api_initializer.command_dispatcher
     publisher = api_initializer.event_publisher
 
     try:
-        await websocket.send_json(build_hello(session_id=session_id, epoch=publisher.epoch))
+        await websocket.send_json(
+            build_hello(session_id=session_id, epoch=publisher.epoch)
+        )
 
         while True:
             text = await websocket.receive_text()
@@ -116,7 +142,10 @@ async def run_protocol_session(websocket: WebSocket, auth_token: str, version: i
             result = await dispatcher.dispatch(ctx, text)
             await websocket.send_json(result.reply)
 
-            if result.reply.get("type") == "error" and result.reply["error"]["code"] == ProtocolErrorCode.UNAUTHENTICATED:
+            if (
+                result.reply.get("type") == "error"
+                and result.reply["error"]["code"] == ProtocolErrorCode.UNAUTHENTICATED
+            ):
                 await websocket.close(code=CLOSE_UNAUTHENTICATED)
                 break
 
@@ -134,7 +163,9 @@ async def run_protocol_session(websocket: WebSocket, auth_token: str, version: i
         metrics.incr("connections_closed")
 
 
-async def _handle_housekeeping(websocket: WebSocket, ctx: ConnectionContext, text: str) -> bool | str:
+async def _handle_housekeeping(
+    websocket: WebSocket, ctx: ConnectionContext, text: str
+) -> bool | str:
     """Handle the housekeeping frames that are not commands: ping and presence.
 
     Returns True when the frame was consumed, ``"close"`` when the session must end.
@@ -155,23 +186,35 @@ async def _handle_housekeeping(websocket: WebSocket, ctx: ConnectionContext, tex
         try:
             ctx.principal = ctx.revalidate()
         except ApiError:
-            await websocket.send_json(build_error(None, ProtocolErrorCode.UNAUTHENTICATED, "Your session has expired."))
+            await websocket.send_json(
+                build_error(
+                    None, ProtocolErrorCode.UNAUTHENTICATED, "Your session has expired."
+                )
+            )
             await websocket.close(code=CLOSE_UNAUTHENTICATED)
             return "close"
-        await websocket.send_json({"type": "pong", "timestamp": datetime.now(timezone.utc).isoformat()})
+        await websocket.send_json(
+            {"type": "pong", "timestamp": datetime.now(UTC).isoformat()}
+        )
         return True
 
     if kind in PRESENCE_TYPES:
         status = frame.get("status")
         if status is None:
-            await websocket.send_json(build_error(None, ProtocolErrorCode.VALIDATION_FAILED, "Missing status field."))
+            await websocket.send_json(
+                build_error(
+                    None, ProtocolErrorCode.VALIDATION_FAILED, "Missing status field."
+                )
+            )
             return True
         try:
             await api_initializer.websockets_manager.update_user_presence_status(
                 user_id=ctx.principal.id, status=status, source="ws_client_update"
             )
         except ValueError as exc:
-            await websocket.send_json(build_error(None, ProtocolErrorCode.VALIDATION_FAILED, str(exc)))
+            await websocket.send_json(
+                build_error(None, ProtocolErrorCode.VALIDATION_FAILED, str(exc))
+            )
         return True
 
     return False

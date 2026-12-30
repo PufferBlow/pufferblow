@@ -104,12 +104,22 @@ def make_account(client: TestClient):
 
     def _make(prefix: str = "user", password: str = "12345678") -> Account:
         username = f"{prefix}_{uuid.uuid4().hex[:8]}"
-        response = client.post("/api/v1/users/signup", json={"username": username, "password": password})
+        response = client.post(
+            "/api/v1/users/signup", json={"username": username, "password": password}
+        )
         assert response.status_code == 201, response.text
         tokens = response.json()
-        profile = client.post("/api/v1/users/profile", json={"auth_token": tokens["auth_token"]})
+        profile = client.post(
+            "/api/v1/users/profile", json={"auth_token": tokens["auth_token"]}
+        )
         assert profile.status_code == 200, profile.text
-        return Account(username, password, tokens["auth_token"], tokens["refresh_token"], profile.json()["user_data"]["user_id"])
+        return Account(
+            username,
+            password,
+            tokens["auth_token"],
+            tokens["refresh_token"],
+            profile.json()["user_data"]["user_id"],
+        )
 
     return _make
 

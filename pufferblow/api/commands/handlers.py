@@ -18,11 +18,19 @@ import base64
 import binascii
 from collections.abc import Callable
 
-from pufferblow.api.commands.dispatcher import CommandSpec, ConnectionContext, HandlerOutput
+from pufferblow.api.commands.dispatcher import (
+    CommandSpec,
+    ConnectionContext,
+    HandlerOutput,
+)
 from pufferblow.api.errors import ApiError, ErrorCode
 from pufferblow.api.principals.authorizer import Authorizer
 from pufferblow.api.protocol import commands as schema
-from pufferblow.api.protocol.events import TYPING_EXPIRES_MS, TYPING_STARTED, DomainEvent
+from pufferblow.api.protocol.events import (
+    TYPING_EXPIRES_MS,
+    TYPING_STARTED,
+    DomainEvent,
+)
 from pufferblow.api.services.messages import MessageService
 from pufferblow.api.uploads.staging import CHUNK_BYTES, UploadStaging
 
@@ -41,15 +49,23 @@ def build_registry(
 
     ``staging`` and ``store_attachments`` (``async (principal, channel_id, files) -> [attachment dicts]``)
     switch on sending files over the socket: ``upload.begin`` / ``upload.chunk`` / ``upload.abort`` and
-    ``upload_ids`` on ``message.create``. Without them those commands are not registered."""
+    ``upload_ids`` on ``message.create``. Without them those commands are not registered.
+    """
 
-    async def message_create(ctx: ConnectionContext, data: schema.MessageCreate) -> HandlerOutput:
+    async def message_create(
+        ctx: ConnectionContext, data: schema.MessageCreate
+    ) -> HandlerOutput:
         attachments: list[dict] = []
         if data.upload_ids:
             if staging is None or store_attachments is None:
-                raise ApiError(ErrorCode.VALIDATION_FIELD_TYPE, user_message="Sending files over the socket is not available here.")
+                raise ApiError(
+                    ErrorCode.VALIDATION_FIELD_TYPE,
+                    user_message="Sending files over the socket is not available here.",
+                )
             # Refuse before any storage work if the sender could not post here anyway.
-            await ctx.in_thread_unless_access_changed(authorizer.require_send, ctx.principal, data.channel_id)
+            await ctx.in_thread_unless_access_changed(
+                authorizer.require_send, ctx.principal, data.channel_id
+            )
             files = staging.collect(ctx.principal.id, data.upload_ids)
             attachments = await store_attachments(ctx.principal, data.channel_id, files)
         outcome = await asyncio.to_thread(
@@ -62,49 +78,111 @@ def build_registry(
             reply_to_message_id=data.reply_to_message_id,
         )
         if data.upload_ids and staging is not None:
-            staging.discard(ctx.principal.id, data.upload_ids)  # kept until here so a failed send can be retried
-        return HandlerOutput(result={"message": outcome.value["message"]}, events=outcome.events)
+            staging.discard(
+                ctx.principal.id, data.upload_ids
+            )  # kept until here so a failed send can be retried
+        return HandlerOutput(
+            result={"message": outcome.value["message"]}, events=outcome.events
+        )
 
-    async def upload_begin(ctx: ConnectionContext, data: schema.UploadBegin) -> HandlerOutput:
-        upload = staging.begin(ctx.principal.id, data.name, data.content_type, data.size)
-        return HandlerOutput(result={"upload_id": upload.upload_id, "chunk_size": CHUNK_BYTES, "size": upload.size})
+    async def upload_begin(
+        ctx: ConnectionContext, data: schema.UploadBegin
+    ) -> HandlerOutput:
+        upload = staging.begin(
+            ctx.principal.id, data.name, data.content_type, data.size
+        )
+        return HandlerOutput(
+            result={
+                "upload_id": upload.upload_id,
+                "chunk_size": CHUNK_BYTES,
+                "size": upload.size,
+            }
+        )
 
-    async def upload_chunk(ctx: ConnectionContext, data: schema.UploadChunk) -> HandlerOutput:
+    async def upload_chunk(
+        ctx: ConnectionContext, data: schema.UploadChunk
+    ) -> HandlerOutput:
         try:
             raw = base64.b64decode(data.data, validate=True)
         except (binascii.Error, ValueError):
-            raise ApiError(ErrorCode.VALIDATION_FIELD_TYPE, user_message="`data` is not valid base64.", details={"field": "data"}) from None
-        upload, duplicate = staging.append(ctx.principal.id, data.upload_id, data.index, raw)
+            raise ApiError(
+                ErrorCode.VALIDATION_FIELD_TYPE,
+                user_message="`data` is not valid base64.",
+                details={"field": "data"},
+            ) from None
+        upload, duplicate = staging.append(
+            ctx.principal.id, data.upload_id, data.index, raw
+        )
         return HandlerOutput(
-            result={"upload_id": upload.upload_id, "received": upload.received, "size": upload.size, "complete": upload.complete, "duplicate": duplicate}
+            result={
+                "upload_id": upload.upload_id,
+                "received": upload.received,
+                "size": upload.size,
+                "complete": upload.complete,
+                "duplicate": duplicate,
+            }
         )
 
-    async def upload_abort(ctx: ConnectionContext, data: schema.UploadAbort) -> HandlerOutput:
+    async def upload_abort(
+        ctx: ConnectionContext, data: schema.UploadAbort
+    ) -> HandlerOutput:
         staging.abort(ctx.principal.id, data.upload_id)
         return HandlerOutput(result={"upload_id": data.upload_id, "aborted": True})
 
-    async def message_edit(ctx: ConnectionContext, data: schema.MessageEdit) -> HandlerOutput:
-        outcome = await asyncio.to_thread(messages.edit, ctx.principal, data.channel_id, data.message_id, data.content)
+    async def message_edit(
+        ctx: ConnectionContext, data: schema.MessageEdit
+    ) -> HandlerOutput:
+        outcome = await asyncio.to_thread(
+            messages.edit, ctx.principal, data.channel_id, data.message_id, data.content
+        )
         return HandlerOutput(result=outcome.value, events=outcome.events)
 
-    async def message_delete(ctx: ConnectionContext, data: schema.MessageDelete) -> HandlerOutput:
-        outcome = await asyncio.to_thread(messages.delete, ctx.principal, data.channel_id, data.message_id)
+    async def message_delete(
+        ctx: ConnectionContext, data: schema.MessageDelete
+    ) -> HandlerOutput:
+        outcome = await asyncio.to_thread(
+            messages.delete, ctx.principal, data.channel_id, data.message_id
+        )
         return HandlerOutput(result=outcome.value, events=outcome.events)
 
-    async def reaction_add(ctx: ConnectionContext, data: schema.ReactionChange) -> HandlerOutput:
-        outcome = await asyncio.to_thread(messages.add_reaction, ctx.principal, data.channel_id, data.message_id, data.emoji)
+    async def reaction_add(
+        ctx: ConnectionContext, data: schema.ReactionChange
+    ) -> HandlerOutput:
+        outcome = await asyncio.to_thread(
+            messages.add_reaction,
+            ctx.principal,
+            data.channel_id,
+            data.message_id,
+            data.emoji,
+        )
         return HandlerOutput(result=outcome.value, events=outcome.events)
 
-    async def reaction_remove(ctx: ConnectionContext, data: schema.ReactionChange) -> HandlerOutput:
-        outcome = await asyncio.to_thread(messages.remove_reaction, ctx.principal, data.channel_id, data.message_id, data.emoji)
+    async def reaction_remove(
+        ctx: ConnectionContext, data: schema.ReactionChange
+    ) -> HandlerOutput:
+        outcome = await asyncio.to_thread(
+            messages.remove_reaction,
+            ctx.principal,
+            data.channel_id,
+            data.message_id,
+            data.emoji,
+        )
         return HandlerOutput(result=outcome.value, events=outcome.events)
 
-    async def channel_subscribe(ctx: ConnectionContext, data: schema.ChannelRef) -> HandlerOutput:
-        if not await ctx.in_thread_unless_access_changed(authorizer.can_subscribe, ctx.principal, data.channel_id):
+    async def channel_subscribe(
+        ctx: ConnectionContext, data: schema.ChannelRef
+    ) -> HandlerOutput:
+        if not await ctx.in_thread_unless_access_changed(
+            authorizer.can_subscribe, ctx.principal, data.channel_id
+        ):
             # Same answer for "does not exist" and "not yours": existence is not disclosed.
-            raise ApiError(ErrorCode.CHANNELS_NOT_FOUND, details={"channel_id": data.channel_id})
+            raise ApiError(
+                ErrorCode.CHANNELS_NOT_FOUND, details={"channel_id": data.channel_id}
+            )
         ctx.subscriptions.add(data.channel_id)
-        await publisher.ensure_loaded(data.channel_id)  # so `seq` is the channel's real position after a restart
+        await publisher.ensure_loaded(
+            data.channel_id
+        )  # so `seq` is the channel's real position after a restart
         return HandlerOutput(
             result={
                 "channel_id": data.channel_id,
@@ -114,12 +192,20 @@ def build_registry(
             }
         )
 
-    async def channel_unsubscribe(ctx: ConnectionContext, data: schema.ChannelRef) -> HandlerOutput:
+    async def channel_unsubscribe(
+        ctx: ConnectionContext, data: schema.ChannelRef
+    ) -> HandlerOutput:
         ctx.subscriptions.discard(data.channel_id)
-        return HandlerOutput(result={"channel_id": data.channel_id, "subscribed": False})
+        return HandlerOutput(
+            result={"channel_id": data.channel_id, "subscribed": False}
+        )
 
-    async def events_resync(ctx: ConnectionContext, data: schema.EventsResync) -> HandlerOutput:
-        recent = await asyncio.to_thread(messages.recent, ctx.principal, data.channel_id, data.limit)
+    async def events_resync(
+        ctx: ConnectionContext, data: schema.EventsResync
+    ) -> HandlerOutput:
+        recent = await asyncio.to_thread(
+            messages.recent, ctx.principal, data.channel_id, data.limit
+        )
         await publisher.ensure_loaded(data.channel_id)
         return HandlerOutput(
             result={
@@ -130,14 +216,20 @@ def build_registry(
             }
         )
 
-    async def typing_start(ctx: ConnectionContext, data: schema.TypingStart) -> HandlerOutput:
+    async def typing_start(
+        ctx: ConnectionContext, data: schema.TypingStart
+    ) -> HandlerOutput:
         user_id = ctx.principal.accountable_user_id
         typing = {"user_id": ctx.principal.id, "expires_in_ms": TYPING_EXPIRES_MS}
 
         if data.channel_id is not None:
             # Only someone who could send here may announce they are about to.
-            await asyncio.to_thread(authorizer.require_send, ctx.principal, data.channel_id)
-            await asyncio.to_thread(authorizer.require_not_timed_out, ctx.principal, "send messages")
+            await asyncio.to_thread(
+                authorizer.require_send, ctx.principal, data.channel_id
+            )
+            await asyncio.to_thread(
+                authorizer.require_not_timed_out, ctx.principal, "send messages"
+            )
             event = DomainEvent(
                 name=TYPING_STARTED,
                 data={"channel_id": data.channel_id, **typing},
@@ -148,7 +240,11 @@ def build_registry(
 
         # A DM: the same answer whether the conversation is unknown, not yours, or with a
         # remote peer (typing is not federated), so nothing about it is disclosed.
-        peer = None if ctx.principal.is_bot or dm_peer is None else await asyncio.to_thread(dm_peer, data.conversation_id, user_id)
+        peer = (
+            None
+            if ctx.principal.is_bot or dm_peer is None
+            else await asyncio.to_thread(dm_peer, data.conversation_id, user_id)
+        )
         if peer is None:
             return HandlerOutput(result={"delivered": False})
         event = DomainEvent(
@@ -162,7 +258,12 @@ def build_registry(
         return data.nonce
 
     specs = [
-        CommandSpec("message.create", schema.MessageCreate, message_create, idempotency_key=nonce_key),
+        CommandSpec(
+            "message.create",
+            schema.MessageCreate,
+            message_create,
+            idempotency_key=nonce_key,
+        ),
         CommandSpec("message.edit", schema.MessageEdit, message_edit),
         CommandSpec("message.delete", schema.MessageDelete, message_delete),
         CommandSpec("reaction.add", schema.ReactionChange, reaction_add),

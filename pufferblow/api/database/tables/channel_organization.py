@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -22,11 +22,18 @@ class ChannelCategories(Base):
     #: ``"text"`` or ``"voice"`` on the category that new channels of that type land in, so it survives being renamed.
     default_for: Mapped[str | None] = mapped_column(String(8), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
     )
 
     def to_dict(self) -> dict:
-        return {"category_id": self.category_id, "name": self.name, "position": self.position, "default_for": self.default_for}
+        return {
+            "category_id": self.category_id,
+            "name": self.name,
+            "position": self.position,
+            "default_for": self.default_for,
+        }
 
 
 class PinnedMessages(Base):
@@ -38,5 +45,7 @@ class PinnedMessages(Base):
     message_id: Mapped[str] = mapped_column(String, primary_key=True)
     pinned_by: Mapped[str] = mapped_column(String, nullable=False)
     pinned_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
     )

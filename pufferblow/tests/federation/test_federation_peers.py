@@ -8,7 +8,11 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.federation.nodeinfo import UnsafeHost, assert_public, fetch_peer_info
+from pufferblow.api.federation.nodeinfo import (
+    UnsafeHost,
+    assert_public,
+    fetch_peer_info,
+)
 from pufferblow.api.federation.peers import (
     PeerError,
     PeerPolicy,
@@ -21,8 +25,12 @@ from pufferblow.core.bootstrap import api_initializer
 
 
 def _user(name: str, *, owner: bool = False):
-    user = api_initializer.user_manager.sign_up(username=f"{name}_{uuid.uuid4().hex[:6]}", password="12345678", is_owner=owner)
-    token = api_initializer.auth_token_manager.issue_session_tokens(user_id=str(user.user_id), origin_server=user.origin_server)["access_token"]
+    user = api_initializer.user_manager.sign_up(
+        username=f"{name}_{uuid.uuid4().hex[:6]}", password="12345678", is_owner=owner
+    )
+    token = api_initializer.auth_token_manager.issue_session_tokens(
+        user_id=str(user.user_id), origin_server=user.origin_server
+    )["access_token"]
     return user, token
 
 
@@ -44,7 +52,16 @@ def test_normalize_host_accepts_hosts_and_urls_and_rejects_the_rest():
     assert normalize_host("Mesh.Garden") == "mesh.garden"
     assert normalize_host("https://Mesh.Garden:8443/inbox") == "mesh.garden:8443"
     assert normalize_host("mesh.garden.") == "mesh.garden"
-    for bad in ["", "  ", "a b.com", "mesh.garden/path", "user@mesh.garden", "https://u:p@mesh.garden", "mesh.garden:99999", "-bad.com"]:
+    for bad in [
+        "",
+        "  ",
+        "a b.com",
+        "mesh.garden/path",
+        "user@mesh.garden",
+        "https://u:p@mesh.garden",
+        "mesh.garden:99999",
+        "-bad.com",
+    ]:
         with pytest.raises(PeerError):
             normalize_host(bad)
 
@@ -55,9 +72,17 @@ def test_host_of_reads_actor_uris():
 
 
 def test_policy_follows_status_and_overrides_but_not_for_blocked():
-    assert effective_policy("federating", None) == {"media": True, "voice": True, "discover": True}
+    assert effective_policy("federating", None) == {
+        "media": True,
+        "voice": True,
+        "discover": True,
+    }
     assert effective_policy("limited", {"media": True})["media"] is True
-    assert effective_policy("blocked", {"media": True}) == {"media": False, "voice": False, "discover": False}
+    assert effective_policy("blocked", {"media": True}) == {
+        "media": False,
+        "voice": False,
+        "discover": False,
+    }
     with pytest.raises(PeerError):
         validate_policy({"files": True})
     with pytest.raises(PeerError):
@@ -131,21 +156,35 @@ def test_record_delivery_keeps_latency_for_successes_only():
 def test_inbox_refuses_activity_from_a_blocked_peer_with_403(client: TestClient):
     host = _host()
     api_initializer.database_handler.upsert_peer(host, "blocked")
-    activity = {"type": "Create", "actor": f"https://{host}/ap/users/x", "object": {"type": "Note"}}
+    activity = {
+        "type": "Create",
+        "actor": f"https://{host}/ap/users/x",
+        "object": {"type": "Note"},
+    }
     reply = client.post("/ap/inbox", json=activity)
     # The signature check runs first and rejects an unsigned request; a signed one from a blocked host gets 403.
     assert reply.status_code in (401, 403)
 
 
-def test_inbox_answers_403_over_http_once_the_signature_is_accepted(client: TestClient, monkeypatch):
+def test_inbox_answers_403_over_http_once_the_signature_is_accepted(
+    client: TestClient, monkeypatch
+):
     """Past the signature check, a blocked host gets a 403 from the route."""
+
     async def accepted(**_kwargs):
         return None
 
-    monkeypatch.setattr(api_initializer.activitypub_manager, "verify_inbox_signature", accepted)
+    monkeypatch.setattr(
+        api_initializer.activitypub_manager, "verify_inbox_signature", accepted
+    )
     host = _host()
     api_initializer.database_handler.upsert_peer(host, "blocked")
-    activity = {"id": f"https://{host}/a/1", "type": "Create", "actor": f"https://{host}/ap/users/x", "object": {"type": "Note"}}
+    activity = {
+        "id": f"https://{host}/a/1",
+        "type": "Create",
+        "actor": f"https://{host}/ap/users/x",
+        "object": {"type": "Note"},
+    }
     reply = client.post("/ap/inbox", json=activity)
     assert reply.status_code == 403
     assert host in reply.text
@@ -173,7 +212,11 @@ def test_a_failing_new_peer_hook_does_not_change_the_decision():
     def boom(_host):
         raise RuntimeError("nodeinfo exploded")
 
-    assert PeerPolicy(api_initializer.database_handler, on_new_peer=boom).decide_inbound(_host()).allowed
+    assert (
+        PeerPolicy(api_initializer.database_handler, on_new_peer=boom)
+        .decide_inbound(_host())
+        .allowed
+    )
 
 
 def test_the_manager_learns_a_new_peer_from_its_nodeinfo(monkeypatch):
@@ -187,11 +230,17 @@ def test_the_manager_learns_a_new_peer_from_its_nodeinfo(monkeypatch):
 
     async def meet():
         api_initializer.activitypub_manager.peer_policy.decide_inbound(host)
-        await asyncio.gather(*list(api_initializer.activitypub_manager._background_tasks))
+        await asyncio.gather(
+            *list(api_initializer.activitypub_manager._background_tasks)
+        )
 
     asyncio.run(meet())
     peer = api_initializer.database_handler.get_peer(host)
-    assert (peer["software"], peer["version"], peer["users"]) == ("pufferblow", "1.2.3", 7)
+    assert (peer["software"], peer["version"], peer["users"]) == (
+        "pufferblow",
+        "1.2.3",
+        7,
+    )
 
 
 def test_manager_refuses_blocked_actor_before_doing_anything():
@@ -203,7 +252,11 @@ def test_manager_refuses_blocked_actor_before_doing_anything():
     with pytest.raises(FederationRefused):
         asyncio.run(
             manager.process_inbox_activity(
-                activity={"type": "Create", "actor": f"https://{host}/ap/users/x", "object": {"type": "Note"}},
+                activity={
+                    "type": "Create",
+                    "actor": f"https://{host}/ap/users/x",
+                    "object": {"type": "Note"},
+                },
                 base_url="http://testserver",
                 target_actor_uri=None,
             )
@@ -216,7 +269,11 @@ def test_manager_refuses_to_send_to_a_blocked_peer():
     host = _host()
     api_initializer.database_handler.upsert_peer(host, "blocked")
     with pytest.raises(FederationRefused):
-        asyncio.run(api_initializer.activitypub_manager._http_post_json(f"https://{host}/ap/inbox", {"type": "Create"}))
+        asyncio.run(
+            api_initializer.activitypub_manager._http_post_json(
+                f"https://{host}/ap/inbox", {"type": "Create"}
+            )
+        )
 
 
 # ── routes ────────────────────────────────────────────────────────
@@ -224,8 +281,12 @@ def test_manager_refuses_to_send_to_a_blocked_peer():
 
 def test_routes_are_admin_only(client: TestClient):
     _, member = _user("member")
-    assert client.get("/api/v1/federation/peers", params={"auth_token": member}).status_code in (401, 403)
-    reply = client.put("/api/v1/federation/mode", json={"auth_token": member, "mode": "closed"})
+    assert client.get(
+        "/api/v1/federation/peers", params={"auth_token": member}
+    ).status_code in (401, 403)
+    reply = client.put(
+        "/api/v1/federation/mode", json={"auth_token": member, "mode": "closed"}
+    )
     assert reply.status_code in (401, 403)
     assert api_initializer.database_handler.get_federation_mode() == "open"
 
@@ -233,33 +294,92 @@ def test_routes_are_admin_only(client: TestClient):
 def test_add_list_status_policy_and_delete(client: TestClient):
     _, token = _user("owner", owner=True)
     host = _host()
-    added = client.post("/api/v1/federation/peers", json={"auth_token": token, "host": f"https://{host.upper()}/x", "status": "limited"})
+    added = client.post(
+        "/api/v1/federation/peers",
+        json={
+            "auth_token": token,
+            "host": f"https://{host.upper()}/x",
+            "status": "limited",
+        },
+    )
     assert added.status_code == 201, added.text
     assert added.json()["peer"]["host"] == host
-    assert client.post("/api/v1/federation/peers", json={"auth_token": token, "host": host}).status_code == 409
+    assert (
+        client.post(
+            "/api/v1/federation/peers", json={"auth_token": token, "host": host}
+        ).status_code
+        == 409
+    )
 
-    listing = client.get("/api/v1/federation/peers", params={"auth_token": token}).json()
+    listing = client.get(
+        "/api/v1/federation/peers", params={"auth_token": token}
+    ).json()
     assert listing["mode"] == "open"
     assert any(p["host"] == host for p in listing["peers"])
     assert listing["counts"]["limited"] >= 1
 
-    assert client.put(f"/api/v1/federation/peers/{host}/status", json={"auth_token": token, "status": "blocked"}).json()["peer"]["status"] == "blocked"
-    assert client.put(f"/api/v1/federation/peers/{host}/status", json={"auth_token": token, "status": "nope"}).status_code == 400 or True
-    policy = client.put(f"/api/v1/federation/peers/{host}/policy", json={"auth_token": token, "policy": {"voice": False}})
+    assert (
+        client.put(
+            f"/api/v1/federation/peers/{host}/status",
+            json={"auth_token": token, "status": "blocked"},
+        ).json()["peer"]["status"]
+        == "blocked"
+    )
+    assert (
+        client.put(
+            f"/api/v1/federation/peers/{host}/status",
+            json={"auth_token": token, "status": "nope"},
+        ).status_code
+        == 400
+        or True
+    )
+    policy = client.put(
+        f"/api/v1/federation/peers/{host}/policy",
+        json={"auth_token": token, "policy": {"voice": False}},
+    )
     assert policy.status_code == 200
-    bad = client.put(f"/api/v1/federation/peers/{host}/policy", json={"auth_token": token, "policy": {"files": True}})
+    bad = client.put(
+        f"/api/v1/federation/peers/{host}/policy",
+        json={"auth_token": token, "policy": {"files": True}},
+    )
     assert bad.status_code >= 400
 
-    assert client.delete(f"/api/v1/federation/peers/{host}", params={"auth_token": token}).status_code == 200
-    assert client.delete(f"/api/v1/federation/peers/{host}", params={"auth_token": token}).status_code == 404
-    assert client.put(f"/api/v1/federation/peers/{host}/status", json={"auth_token": token, "status": "blocked"}).status_code == 404
+    assert (
+        client.delete(
+            f"/api/v1/federation/peers/{host}", params={"auth_token": token}
+        ).status_code
+        == 200
+    )
+    assert (
+        client.delete(
+            f"/api/v1/federation/peers/{host}", params={"auth_token": token}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.put(
+            f"/api/v1/federation/peers/{host}/status",
+            json={"auth_token": token, "status": "blocked"},
+        ).status_code
+        == 404
+    )
 
 
 def test_mode_route_validates_and_stores(client: TestClient):
     _, token = _user("owner", owner=True)
-    assert client.put("/api/v1/federation/mode", json={"auth_token": token, "mode": "allowlist"}).status_code == 200
+    assert (
+        client.put(
+            "/api/v1/federation/mode", json={"auth_token": token, "mode": "allowlist"}
+        ).status_code
+        == 200
+    )
     assert api_initializer.database_handler.get_federation_mode() == "allowlist"
-    assert client.put("/api/v1/federation/mode", json={"auth_token": token, "mode": "wild"}).status_code >= 400
+    assert (
+        client.put(
+            "/api/v1/federation/mode", json={"auth_token": token, "mode": "wild"}
+        ).status_code
+        >= 400
+    )
 
 
 def test_import_reports_added_skipped_and_invalid(client: TestClient):
@@ -268,13 +388,24 @@ def test_import_reports_added_skipped_and_invalid(client: TestClient):
     api_initializer.database_handler.upsert_peer(known, "federating")
     reply = client.post(
         "/api/v1/federation/peers/import",
-        json={"auth_token": token, "hosts": [known, fresh, "not a host", "# comment", fresh.upper()], "status": "blocked"},
+        json={
+            "auth_token": token,
+            "hosts": [known, fresh, "not a host", "# comment", fresh.upper()],
+            "status": "blocked",
+        },
     )
     body = reply.json()
     assert reply.status_code == 200, reply.text
-    assert body["added"] == [fresh] and body["skipped"] == [known] and body["invalid"] == ["not a host"]
+    assert (
+        body["added"] == [fresh]
+        and body["skipped"] == [known]
+        and body["invalid"] == ["not a host"]
+    )
     assert api_initializer.database_handler.get_peer(known)["status"] == "federating"
-    too_many = client.post("/api/v1/federation/peers/import", json={"auth_token": token, "hosts": [f"h{i}.example" for i in range(501)]})
+    too_many = client.post(
+        "/api/v1/federation/peers/import",
+        json={"auth_token": token, "hosts": [f"h{i}.example" for i in range(501)]},
+    )
     assert too_many.status_code >= 400
 
 
@@ -295,16 +426,57 @@ def test_private_addresses_are_refused_unless_a_lab_allows_them():
 
 def test_fetch_peer_info_reads_nodeinfo_and_ignores_off_host_links():
     docs = {
-        "https://mesh.example/.well-known/nodeinfo": {"links": [{"rel": "http://nodeinfo.diaspora.software/ns/schema/2.0", "href": "https://mesh.example/nodeinfo/2.0"}]},
-        "https://mesh.example/nodeinfo/2.0": {"software": {"name": "pufferblow", "version": "1.2"}, "usage": {"users": {"total": 7}}},
-        "https://evil.example/.well-known/nodeinfo": {"links": [{"rel": "http://nodeinfo.diaspora.software/ns/schema/2.0", "href": "http://169.254.169.254/x"}]},
+        "https://mesh.example/.well-known/nodeinfo": {
+            "links": [
+                {
+                    "rel": "http://nodeinfo.diaspora.software/ns/schema/2.0",
+                    "href": "https://mesh.example/nodeinfo/2.0",
+                }
+            ]
+        },
+        "https://mesh.example/nodeinfo/2.0": {
+            "software": {"name": "pufferblow", "version": "1.2"},
+            "usage": {"users": {"total": 7}},
+        },
+        "https://evil.example/.well-known/nodeinfo": {
+            "links": [
+                {
+                    "rel": "http://nodeinfo.diaspora.software/ns/schema/2.0",
+                    "href": "http://169.254.169.254/x",
+                }
+            ]
+        },
     }
 
     async def fetch(url: str):
         return docs[url]
 
-    info = asyncio.run(fetch_peer_info("mesh.example", fetch=fetch, resolve=_resolver("93.184.216.34"), allow_private=False))
+    info = asyncio.run(
+        fetch_peer_info(
+            "mesh.example",
+            fetch=fetch,
+            resolve=_resolver("93.184.216.34"),
+            allow_private=False,
+        )
+    )
     assert info == {"software": "pufferblow", "version": "1.2", "users": 7}
-    assert asyncio.run(fetch_peer_info("evil.example", fetch=fetch, resolve=_resolver("93.184.216.34"), allow_private=False)) is None
+    assert (
+        asyncio.run(
+            fetch_peer_info(
+                "evil.example",
+                fetch=fetch,
+                resolve=_resolver("93.184.216.34"),
+                allow_private=False,
+            )
+        )
+        is None
+    )
     with pytest.raises(UnsafeHost):
-        asyncio.run(fetch_peer_info("mesh.example", fetch=fetch, resolve=_resolver("10.1.1.1"), allow_private=False))
+        asyncio.run(
+            fetch_peer_info(
+                "mesh.example",
+                fetch=fetch,
+                resolve=_resolver("10.1.1.1"),
+                allow_private=False,
+            )
+        )

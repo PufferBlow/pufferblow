@@ -43,7 +43,7 @@ async def run(instance: str, token: str) -> None:
             if not content.startswith(PREFIX):
                 continue
 
-            command, _, _rest = content[len(PREFIX):].partition(" ")
+            command, _, _rest = content[len(PREFIX) :].partition(" ")
             if command == "ping":
                 await client.create_message(event.channel_id, "pong")
 
@@ -52,7 +52,10 @@ def main() -> int:
     instance = os.environ.get("PUFFERBLOW_INSTANCE", "").strip()
     token = os.environ.get("PUFFERBLOW_BOT_TOKEN", "").strip()
     if not instance or not token:
-        print("Set PUFFERBLOW_INSTANCE and PUFFERBLOW_BOT_TOKEN (see the top of this file).", file=sys.stderr)
+        print(
+            "Set PUFFERBLOW_INSTANCE and PUFFERBLOW_BOT_TOKEN (see the top of this file).",
+            file=sys.stderr,
+        )
         return 2
     try:
         asyncio.run(run(instance, token))

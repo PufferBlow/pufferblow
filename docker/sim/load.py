@@ -33,15 +33,26 @@ async def main() -> None:
     parser.add_argument("--host", default="host.docker.internal:7576")
     parser.add_argument("--workers", type=int, default=60)
     parser.add_argument("--seconds", type=int, default=20)
-    parser.add_argument("--no-user-list", action="store_true", help="leave the member list out of the mix (its cost grows with the number of members)")
+    parser.add_argument(
+        "--no-user-list",
+        action="store_true",
+        help="leave the member list out of the mix (its cost grows with the number of members)",
+    )
     args = parser.parse_args()
     base = f"http://{args.host}"
 
     limits = httpx.Limits(max_connections=args.workers + 10)
     async with httpx.AsyncClient(timeout=60.0, limits=limits) as client:
-        signin = await client.get(f"{base}/api/v1/users/signin", params={"username": "owner", "password": PASSWORD})
+        signin = await client.get(
+            f"{base}/api/v1/users/signin",
+            params={"username": "owner", "password": PASSWORD},
+        )
         token = signin.json()["auth_token"]
-        channels = (await client.post(f"{base}/api/v1/channels/list/", json={"auth_token": token})).json()["channels"]
+        channels = (
+            await client.post(
+                f"{base}/api/v1/channels/list/", json={"auth_token": token}
+            )
+        ).json()["channels"]
         text = [c["channel_id"] for c in channels if c["channel_type"] == "text"]
 
         durations: dict[str, list[float]] = {}
@@ -64,15 +75,46 @@ async def main() -> None:
                 channel = random.choice(text)
                 choice = random.random()
                 if choice < 0.25:
-                    await timed("profile", client.post(f"{base}/api/v1/users/profile", json={"auth_token": token}))
+                    await timed(
+                        "profile",
+                        client.post(
+                            f"{base}/api/v1/users/profile", json={"auth_token": token}
+                        ),
+                    )
                 elif choice < 0.45:
-                    await timed("channel list", client.post(f"{base}/api/v1/channels/list/", json={"auth_token": token}))
+                    await timed(
+                        "channel list",
+                        client.post(
+                            f"{base}/api/v1/channels/list/", json={"auth_token": token}
+                        ),
+                    )
                 elif choice < 0.75:
-                    await timed("history", client.get(f"{base}/api/v1/channels/{channel}/load_messages", params={"auth_token": token, "page": 1, "messages_per_page": 30}))
+                    await timed(
+                        "history",
+                        client.get(
+                            f"{base}/api/v1/channels/{channel}/load_messages",
+                            params={
+                                "auth_token": token,
+                                "page": 1,
+                                "messages_per_page": 30,
+                            },
+                        ),
+                    )
                 elif choice < 0.85 and not args.no_user_list:
-                    await timed("user list", client.get(f"{base}/api/v1/users/list", params={"auth_token": token}))
+                    await timed(
+                        "user list",
+                        client.get(
+                            f"{base}/api/v1/users/list", params={"auth_token": token}
+                        ),
+                    )
                 else:
-                    await timed("send", client.post(f"{base}/api/v1/channels/{channel}/send_message", data={"auth_token": token, "message": "load"}))
+                    await timed(
+                        "send",
+                        client.post(
+                            f"{base}/api/v1/channels/{channel}/send_message",
+                            data={"auth_token": token, "message": "load"},
+                        ),
+                    )
 
         probes: list[float] = []
 
@@ -86,7 +128,9 @@ async def main() -> None:
                     probes.append(60.0)
                 await asyncio.sleep(0.2)
 
-        tasks = [asyncio.create_task(worker()) for _ in range(args.workers)] + [asyncio.create_task(probe())]
+        tasks = [asyncio.create_task(worker()) for _ in range(args.workers)] + [
+            asyncio.create_task(probe())
+        ]
         started = time.perf_counter()
         await asyncio.sleep(args.seconds)
         stop.set()
@@ -94,11 +138,17 @@ async def main() -> None:
         elapsed = time.perf_counter() - started
 
     total = sum(len(v) for v in durations.values())
-    print(f"{args.workers} workers for {elapsed:.0f}s: {total} requests, {total / elapsed:.0f}/s, {sum(failures.values())} failed")
+    print(
+        f"{args.workers} workers for {elapsed:.0f}s: {total} requests, {total / elapsed:.0f}/s, {sum(failures.values())} failed"
+    )
     print(f"{'request':14} {'count':>6} {'median':>8} {'p95':>8} {'max':>8}  failed")
     for label, values in sorted(durations.items()):
-        print(f"{label:14} {len(values):6} {statistics.median(values) * 1000:7.0f}ms {pct(values, 0.95) * 1000:7.0f}ms {max(values) * 1000:7.0f}ms  {failures.get(label, 0)}")
-    print(f"health probe: {len(probes)} asks, median {statistics.median(probes) * 1000:.0f}ms, p95 {pct(probes, 0.95) * 1000:.0f}ms, longest wait {max(probes):.1f}s")
+        print(
+            f"{label:14} {len(values):6} {statistics.median(values) * 1000:7.0f}ms {pct(values, 0.95) * 1000:7.0f}ms {max(values) * 1000:7.0f}ms  {failures.get(label, 0)}"
+        )
+    print(
+        f"health probe: {len(probes)} asks, median {statistics.median(probes) * 1000:.0f}ms, p95 {pct(probes, 0.95) * 1000:.0f}ms, longest wait {max(probes):.1f}s"
+    )
 
 
 if __name__ == "__main__":

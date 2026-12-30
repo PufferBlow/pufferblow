@@ -10,8 +10,8 @@ import boto3
 import botocore.exceptions
 from fastapi import HTTPException
 
-from .storage_backend import StorageBackend
 from .path_utils import normalize_storage_relative_path
+from .storage_backend import StorageBackend
 
 
 class S3StorageBackend(StorageBackend):

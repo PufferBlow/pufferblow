@@ -34,7 +34,9 @@ async def consume_join_token(request: Request):
     _verify_signature_or_fail(body=body, signature=signature)
 
     try:
-        payload = VoiceJoinTokenConsumeRequest.model_validate(json.loads(body.decode("utf-8")))
+        payload = VoiceJoinTokenConsumeRequest.model_validate(
+            json.loads(body.decode("utf-8"))
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid request payload") from exc
 
@@ -59,7 +61,9 @@ async def ingest_voice_event(request: Request):
     _verify_signature_or_fail(body=body, signature=signature)
 
     try:
-        event = InternalVoiceEventRequest.model_validate(json.loads(body.decode("utf-8")))
+        event = InternalVoiceEventRequest.model_validate(
+            json.loads(body.decode("utf-8"))
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid request payload") from exc
 
@@ -115,7 +119,9 @@ async def get_sfu_bootstrap_config(request: Request):
             json.loads(body.decode("utf-8"))
         )
     except Exception as exc:
-        raise HTTPException(status_code=400, detail="Invalid bootstrap payload") from exc
+        raise HTTPException(
+            status_code=400, detail="Invalid bootstrap payload"
+        ) from exc
 
     if payload.service != "media-sfu":
         raise HTTPException(status_code=400, detail="Unsupported bootstrap service")
@@ -140,7 +146,9 @@ async def record_instance_heartbeat(request: Request):
             json.loads(body.decode("utf-8"))
         )
     except Exception as exc:
-        raise HTTPException(status_code=400, detail="Invalid heartbeat payload") from exc
+        raise HTTPException(
+            status_code=400, detail="Invalid heartbeat payload"
+        ) from exc
 
     api_initializer.voice_session_manager.record_instance_heartbeat(
         instance_id=payload.instance_id,

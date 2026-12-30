@@ -35,10 +35,7 @@ SEARCH_MAX_SCAN_LIMIT = 5000
 # matches the ``message_reactions.emoji`` column width — anything
 # over 64 would truncate at the DB layer.
 REACTION_EMOJI_MAX_LENGTH = 64
-from pufferblow.api.dependencies import (
-    check_channel_access,
-    get_current_user,
-)
+from pufferblow.api.dependencies import check_channel_access, get_current_user
 from pufferblow.api.messages.search_filters import build_filters
 from pufferblow.api.services.attachments import clean_descriptions, store_attachments
 from pufferblow.core.bootstrap import api_initializer
@@ -52,7 +49,9 @@ def _get_message_and_attachment_policy() -> tuple[int, int]:
     from pufferblow.api.services.policy import message_policy
 
     return message_policy(
-        api_initializer.database_handler, api_initializer.storage_manager, api_initializer.config
+        api_initializer.database_handler,
+        api_initializer.storage_manager,
+        api_initializer.config,
     )()
 
 
@@ -81,7 +80,8 @@ async def parse_send_message_form(
         ),
     ),
     reply_to_message_id: str = Form(
-        "", description="message_id (in the same channel) this message replies to, if any"
+        "",
+        description="message_id (in the same channel) this message replies to, if any",
     ),
     nonce: str = Form(
         "",
@@ -110,7 +110,12 @@ async def parse_send_message_form(
     parsed_sticker_ids = [
         sid.strip() for sid in (sticker_ids or "").split(",") if sid.strip()
     ]
-    return form_data, attachments, parsed_sticker_ids, clean_descriptions(attachment_descriptions, len(attachments))
+    return (
+        form_data,
+        attachments,
+        parsed_sticker_ids,
+        clean_descriptions(attachment_descriptions, len(attachments)),
+    )
 
 
 @router.get("/load_messages", status_code=200, response_model=LoadMessagesResponse)
@@ -255,12 +260,19 @@ def channel_search_messages(
     normalized_query = (q or "").strip()
     try:
         filters = build_filters(
-            from_user_id=from_user_id, mentions=mentions, has=has, before=before, after=after, author_type=author_type
+            from_user_id=from_user_id,
+            mentions=mentions,
+            has=has,
+            before=before,
+            after=after,
+            author_type=author_type,
         )
     except ValueError as exc:
         raise exceptions.HTTPException(detail=str(exc), status_code=400)
     if not normalized_query and not filters.active:
-        raise exceptions.HTTPException(detail="Give a search text or at least one filter.", status_code=400)
+        raise exceptions.HTTPException(
+            detail="Give a search text or at least one filter.", status_code=400
+        )
     if normalized_query and len(normalized_query) < SEARCH_MIN_QUERY_LENGTH:
         raise exceptions.HTTPException(
             detail=f"`q` must be at least {SEARCH_MIN_QUERY_LENGTH} characters.",
@@ -374,20 +386,33 @@ async def channel_send_message(
             detail="Either a message or attachments must be provided.", status_code=400
         )
 
-    principal = await run_in_threadpool(api_initializer.user_principal_resolver.resolve, auth_token)
+    principal = await run_in_threadpool(
+        api_initializer.user_principal_resolver.resolve, auth_token
+    )
     # Fail before any upload work if the sender could not post here anyway.
-    await run_in_threadpool(api_initializer.authorizer.require_send, principal, channel_id)
+    await run_in_threadpool(
+        api_initializer.authorizer.require_send, principal, channel_id
+    )
 
     nonce = validated_form.nonce
     if nonce is None:
-        return await _send_channel_message(principal, channel_id, validated_form, attachments, sticker_ids, descriptions)
+        return await _send_channel_message(
+            principal,
+            channel_id,
+            validated_form,
+            attachments,
+            sticker_ids,
+            descriptions,
+        )
 
     # Same guarantee as the socket's `message.create`: a client retrying after a lost response gets
     # the first result back instead of a second message. Keyed per channel so a nonce reused
     # elsewhere is not mistaken for this send.
     store = api_initializer.database_handler
     operation = f"http.send_message:{channel_id}"
-    state, stored = await run_in_threadpool(store.reserve_idempotency_key, principal.id, operation, nonce)
+    state, stored = await run_in_threadpool(
+        store.reserve_idempotency_key, principal.id, operation, nonce
+    )
     if state == "completed":
         return {**(stored or {}), "duplicate": True}
     if state == "in_progress":
@@ -395,12 +420,27 @@ async def channel_send_message(
             status_code=409, detail="This message is still being sent. Retry shortly."
         )
     try:
-        response = await _send_channel_message(principal, channel_id, validated_form, attachments, sticker_ids, descriptions)
+        response = await _send_channel_message(
+            principal,
+            channel_id,
+            validated_form,
+            attachments,
+            sticker_ids,
+            descriptions,
+        )
     except BaseException:
         # Nothing was committed, or we cannot tell: free the key so a retry runs for real.
-        await run_in_threadpool(store.release_idempotency_key, principal.id, operation, nonce)
+        await run_in_threadpool(
+            store.release_idempotency_key, principal.id, operation, nonce
+        )
         raise
-    await run_in_threadpool(store.complete_idempotency_key, principal.id, operation, nonce, jsonable_encoder(response))
+    await run_in_threadpool(
+        store.complete_idempotency_key,
+        principal.id,
+        operation,
+        nonce,
+        jsonable_encoder(response),
+    )
     return response
 
 
@@ -415,10 +455,16 @@ async def _send_channel_message(
     """Upload the attachments, then create the message and publish it."""
     message = validated_form.message
     sent_at = validated_form.sent_at
-    _, max_total_attachment_mb = await run_in_threadpool(_get_message_and_attachment_policy)
+    _, max_total_attachment_mb = await run_in_threadpool(
+        _get_message_and_attachment_policy
+    )
 
     attachment_objects = await store_attachments(
-        principal, channel_id, attachments, max_total_mb=max_total_attachment_mb, descriptions=descriptions
+        principal,
+        channel_id,
+        attachments,
+        max_total_mb=max_total_attachment_mb,
+        descriptions=descriptions,
     )
 
     # Persisting, sticker resolution, mention notifications and the real-time event all live in
@@ -447,9 +493,7 @@ async def _send_channel_message(
 
 
 @router.put("/mark_message_as_read")
-def channel_mark_message_as_read(
-    auth_token: str, channel_id: str, message_id: str
-):
+def channel_mark_message_as_read(auth_token: str, channel_id: str, message_id: str):
     """
     Mark a message as read.
 

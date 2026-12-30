@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text
-from pufferblow.api.database.tables.uuid_type import SA_UUID
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.api.database.tables.declarative_base import Base
+from pufferblow.api.database.tables.uuid_type import SA_UUID
 
 # Default TTL: 5 minutes for a ping to be acked before timeout
 DEFAULT_PING_TTL_SECONDS = 300
@@ -90,7 +90,7 @@ class Pings(Base):
     sent_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
         index=True,
     )
 
@@ -102,7 +102,7 @@ class Pings(Base):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc) + timedelta(seconds=DEFAULT_PING_TTL_SECONDS),
+        default=lambda: datetime.now(UTC) + timedelta(seconds=DEFAULT_PING_TTL_SECONDS),
     )
 
     # Extra metadata (error messages, remote response bodies, etc.)

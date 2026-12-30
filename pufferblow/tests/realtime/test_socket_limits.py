@@ -30,8 +30,15 @@ def manager(monkeypatch):
         resolved.append(token)
         raise AssertionError("authentication should not be reached")
 
-    monkeypatch.setattr(ws.api_initializer, "websockets_manager", manager, raising=False)
-    monkeypatch.setattr(ws.api_initializer, "principal_resolver", SimpleNamespace(resolve=resolve), raising=False)
+    monkeypatch.setattr(
+        ws.api_initializer, "websockets_manager", manager, raising=False
+    )
+    monkeypatch.setattr(
+        ws.api_initializer,
+        "principal_resolver",
+        SimpleNamespace(resolve=resolve),
+        raising=False,
+    )
     manager.resolved = resolved
     return manager
 

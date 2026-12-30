@@ -8,9 +8,7 @@ tests below are sufficient to catch regressions in the mention parser.
 
 import pytest
 
-from pufferblow.api.notifications.notifications_manager import (
-    extract_mention_usernames,
-)
+from pufferblow.api.notifications.notifications_manager import extract_mention_usernames
 
 
 @pytest.mark.parametrize(

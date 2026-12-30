@@ -18,7 +18,11 @@ def apply(bind) -> None:
 
     # Only the built-in role is retired. ``admin`` can no longer be created as a custom role, but a row that is not the
     # seeded one (named "Administrator") is left exactly as it is, with its holders.
-    built_in = bind.execute(sa.text("SELECT 1 FROM roles WHERE role_id = 'admin' AND role_name = 'Administrator'")).first()
+    built_in = bind.execute(
+        sa.text(
+            "SELECT 1 FROM roles WHERE role_id = 'admin' AND role_name = 'Administrator'"
+        )
+    ).first()
     if built_in is None:
         return
 
@@ -33,6 +37,9 @@ def apply(bind) -> None:
             kept = [role for role in roles if role != "admin"]
             if "moderator" not in kept and "owner" not in kept:
                 kept.append("moderator")
-            bind.execute(sa.text("UPDATE users SET roles_ids = :roles WHERE user_id = :id"), {"roles": json.dumps(kept), "id": user_id})
+            bind.execute(
+                sa.text("UPDATE users SET roles_ids = :roles WHERE user_id = :id"),
+                {"roles": json.dumps(kept), "id": user_id},
+            )
 
     bind.execute(sa.text("DELETE FROM roles WHERE role_id = 'admin'"))

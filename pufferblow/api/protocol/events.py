@@ -73,7 +73,11 @@ def message_view(raw: dict[str, Any]) -> dict[str, Any]:
         "content": raw.get("message") or "",
         "attachments": raw.get("attachments") or [],
         "reactions": [
-            {"emoji": r.get("emoji"), "count": r.get("count", len(r.get("user_ids") or [])), "user_ids": r.get("user_ids") or []}
+            {
+                "emoji": r.get("emoji"),
+                "count": r.get("count", len(r.get("user_ids") or [])),
+                "user_ids": r.get("user_ids") or [],
+            }
             for r in (raw.get("reactions") or [])
             if isinstance(r, dict)
         ],

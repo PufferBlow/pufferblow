@@ -174,7 +174,9 @@ def test_doctor_failure_exits_non_zero(monkeypatch):
     monkeypatch.setattr(doctor_module, "_check_database", lambda uri: ("pass", "ok"))
     monkeypatch.setattr(doctor_module, "_check_schema", lambda: ("fail", "drift"))
     monkeypatch.setattr(doctor_module, "_check_storage", lambda cfg: ("pass", "ok"))
-    monkeypatch.setattr(doctor_module, "_check_secrets", lambda cfg: ("warn", "missing"))
+    monkeypatch.setattr(
+        doctor_module, "_check_secrets", lambda cfg: ("warn", "missing")
+    )
     monkeypatch.setattr(doctor_module, "_check_media_sfu", lambda cfg: ("pass", "ok"))
 
     bootstrap = types.SimpleNamespace(
@@ -203,7 +205,9 @@ def test_doctor_warn_only_still_passes(monkeypatch):
     monkeypatch.setattr(doctor_module, "_check_schema", lambda: ("pass", "ok"))
     monkeypatch.setattr(doctor_module, "_check_storage", lambda cfg: ("pass", "ok"))
     monkeypatch.setattr(doctor_module, "_check_secrets", lambda cfg: ("pass", "ok"))
-    monkeypatch.setattr(doctor_module, "_check_media_sfu", lambda cfg: ("warn", "no sfu"))
+    monkeypatch.setattr(
+        doctor_module, "_check_media_sfu", lambda cfg: ("warn", "no sfu")
+    )
 
     bootstrap = types.SimpleNamespace(
         api_initializer=types.SimpleNamespace(config=types.SimpleNamespace())

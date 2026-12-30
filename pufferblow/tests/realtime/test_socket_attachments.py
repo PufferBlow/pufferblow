@@ -15,9 +15,20 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from pufferblow.api.errors import ApiError
-from pufferblow.api.uploads.staging import CHUNK_BYTES, MAX_OPEN_PER_PRINCIPAL, UploadStaging
+from pufferblow.api.uploads.staging import (
+    CHUNK_BYTES,
+    MAX_OPEN_PER_PRINCIPAL,
+    UploadStaging,
+)
 from pufferblow.core.bootstrap import api_initializer
-from pufferblow.tests.realtime.test_command_protocol import _attach, _command, _context, _new_channel, _run, _signup
+from pufferblow.tests.realtime.test_command_protocol import (
+    _attach,
+    _command,
+    _context,
+    _new_channel,
+    _run,
+    _signup,
+)
 
 MB = 1024 * 1024
 
@@ -49,7 +60,9 @@ def test_a_retried_chunk_is_a_no_op():
     staging = _staging()
     upload = staging.begin("u1", "a.bin", None, 4)
     staging.append("u1", upload.upload_id, 0, b"ab")
-    again, duplicate = staging.append("u1", upload.upload_id, 0, b"ab")  # the ack was lost, so the client resent it
+    again, duplicate = staging.append(
+        "u1", upload.upload_id, 0, b"ab"
+    )  # the ack was lost, so the client resent it
     assert duplicate and again.received == 2
 
 
@@ -71,7 +84,9 @@ def test_uploads_belong_to_whoever_began_them():
     ):
         with pytest.raises(ApiError) as caught:
             action()
-        assert caught.value.status == 404  # the same answer as for one that does not exist
+        assert (
+            caught.value.status == 404
+        )  # the same answer as for one that does not exist
     staging.discard("bob", [upload.upload_id])  # and bob cannot discard it either
     assert staging.open_count("alice") == 1
 
@@ -134,13 +149,24 @@ def _point_storage_at(tmp_path: Path) -> None:
 
 async def _send_file(ctx, name: str, content_type: str, payload: bytes) -> str:
     """Upload ``payload`` chunk by chunk and return the upload id."""
-    begun = await _run(ctx, _command("upload.begin", {"name": name, "content_type": content_type, "size": len(payload)}))
+    begun = await _run(
+        ctx,
+        _command(
+            "upload.begin",
+            {"name": name, "content_type": content_type, "size": len(payload)},
+        ),
+    )
     assert begun["type"] == "ack", begun
     upload_id = begun["data"]["result"]["upload_id"]
     chunk = begun["data"]["result"]["chunk_size"]
     for index, start in enumerate(range(0, len(payload), chunk)):
         part = base64.b64encode(payload[start : start + chunk]).decode("ascii")
-        reply = await _run(ctx, _command("upload.chunk", {"upload_id": upload_id, "index": index, "data": part}))
+        reply = await _run(
+            ctx,
+            _command(
+                "upload.chunk", {"upload_id": upload_id, "index": index, "data": part}
+            ),
+        )
         assert reply["type"] == "ack", reply
     return upload_id
 
@@ -151,7 +177,9 @@ def _png(width: int = 40, height: int = 30) -> bytes:
     return buffer.getvalue()
 
 
-async def test_a_message_with_files_sent_over_the_socket(client: TestClient, tmp_path: Path):
+async def test_a_message_with_files_sent_over_the_socket(
+    client: TestClient, tmp_path: Path
+):
     _point_storage_at(tmp_path)
     token = _signup(client)
     channel = _new_channel(token)
@@ -163,16 +191,32 @@ async def test_a_message_with_files_sent_over_the_socket(client: TestClient, tmp
     image_id = await _send_file(ctx, "pic.png", "image/png", image)
     text_id = await _send_file(ctx, "notes.txt", "text/plain", big_text)
 
-    reply = await _run(ctx, _command("message.create", {"channel_id": channel, "content": "two files", "upload_ids": [image_id, text_id], "nonce": "n1"}))
+    reply = await _run(
+        ctx,
+        _command(
+            "message.create",
+            {
+                "channel_id": channel,
+                "content": "two files",
+                "upload_ids": [image_id, text_id],
+                "nonce": "n1",
+            },
+        ),
+    )
 
     assert reply["type"] == "ack", reply
     attachments = reply["data"]["result"]["message"]["attachments"]
     assert [a["filename"] for a in attachments] == ["pic.png", "notes.txt"]
-    assert attachments[0]["type"] == "image/png" and attachments[0]["size"] == len(image)
+    assert attachments[0]["type"] == "image/png" and attachments[0]["size"] == len(
+        image
+    )
     assert attachments[1]["size"] == len(big_text)
     # the event carries the same attachments, and the files are really in storage
     [event] = sock.events("message.created")
-    assert [a["filename"] for a in event["data"]["attachments"]] == ["pic.png", "notes.txt"]
+    assert [a["filename"] for a in event["data"]["attachments"]] == [
+        "pic.png",
+        "notes.txt",
+    ]
     assert sum(1 for p in tmp_path.rglob("*") if p.is_file()) >= 2
     # the staged uploads are used up
     assert api_initializer.upload_staging.open_count() == 0
@@ -185,28 +229,46 @@ async def test_a_message_can_be_just_files(client: TestClient, tmp_path: Path):
     ctx = _context(token, channel)
 
     upload_id = await _send_file(ctx, "pic.png", "image/png", _png())
-    reply = await _run(ctx, _command("message.create", {"channel_id": channel, "upload_ids": [upload_id]}))
+    reply = await _run(
+        ctx,
+        _command("message.create", {"channel_id": channel, "upload_ids": [upload_id]}),
+    )
 
-    assert reply["type"] == "ack" and len(reply["data"]["result"]["message"]["attachments"]) == 1
+    assert (
+        reply["type"] == "ack"
+        and len(reply["data"]["result"]["message"]["attachments"]) == 1
+    )
 
 
-async def test_a_retry_with_the_same_nonce_after_a_lost_ack_makes_one_message(client: TestClient, tmp_path: Path):
+async def test_a_retry_with_the_same_nonce_after_a_lost_ack_makes_one_message(
+    client: TestClient, tmp_path: Path
+):
     _point_storage_at(tmp_path)
     token = _signup(client)
     channel = _new_channel(token)
     ctx = _context(token, channel)
     upload_id = await _send_file(ctx, "pic.png", "image/png", _png())
 
-    body = {"channel_id": channel, "content": "once", "upload_ids": [upload_id], "nonce": "same"}
+    body = {
+        "channel_id": channel,
+        "content": "once",
+        "upload_ids": [upload_id],
+        "nonce": "same",
+    }
     first = await _run(ctx, _command("message.create", body))
     second = await _run(ctx, _command("message.create", body))
 
     assert first["type"] == "ack" and second["type"] == "ack"
     assert second["data"].get("duplicate") is True
-    assert second["data"]["result"]["message"]["id"] == first["data"]["result"]["message"]["id"]
+    assert (
+        second["data"]["result"]["message"]["id"]
+        == first["data"]["result"]["message"]["id"]
+    )
 
 
-async def test_a_file_the_storage_refuses_fails_the_send_and_can_be_retried(client: TestClient, tmp_path: Path):
+async def test_a_file_the_storage_refuses_fails_the_send_and_can_be_retried(
+    client: TestClient, tmp_path: Path
+):
     _point_storage_at(tmp_path)
     token = _signup(client)
     channel = _new_channel(token)
@@ -214,10 +276,18 @@ async def test_a_file_the_storage_refuses_fails_the_send_and_can_be_retried(clie
     # storage refuses a file whose bytes are not the image its name and type claim
     upload_id = await _send_file(ctx, "pic.png", "image/png", b"this is not a png " * 4)
 
-    reply = await _run(ctx, _command("message.create", {"channel_id": channel, "content": "bad file", "upload_ids": [upload_id]}))
+    reply = await _run(
+        ctx,
+        _command(
+            "message.create",
+            {"channel_id": channel, "content": "bad file", "upload_ids": [upload_id]},
+        ),
+    )
 
     assert reply["type"] == "error" and reply["error"]["code"] == "VALIDATION_FAILED"
-    assert api_initializer.upload_staging.open_count() == 1  # still staged: nothing was lost by the refusal
+    assert (
+        api_initializer.upload_staging.open_count() == 1
+    )  # still staged: nothing was lost by the refusal
 
 
 async def test_other_people_cannot_attach_my_upload(client: TestClient, tmp_path: Path):
@@ -227,22 +297,38 @@ async def test_other_people_cannot_attach_my_upload(client: TestClient, tmp_path
     alice_ctx, bob_ctx = _context(alice, channel), _context(bob, channel)
     upload_id = await _send_file(alice_ctx, "pic.png", "image/png", _png())
 
-    reply = await _run(bob_ctx, _command("message.create", {"channel_id": channel, "content": "stolen", "upload_ids": [upload_id]}))
+    reply = await _run(
+        bob_ctx,
+        _command(
+            "message.create",
+            {"channel_id": channel, "content": "stolen", "upload_ids": [upload_id]},
+        ),
+    )
 
     assert reply["type"] == "error" and reply["error"]["code"] == "NOT_FOUND"
 
 
-async def test_someone_who_cannot_post_cannot_use_uploads_to_do_so(client: TestClient, tmp_path: Path):
+async def test_someone_who_cannot_post_cannot_use_uploads_to_do_so(
+    client: TestClient, tmp_path: Path
+):
     _point_storage_at(tmp_path)
     owner, outsider = _signup(client), _signup(client)
     private = _new_channel(owner, private=True)
     outsider_ctx = _context(outsider, private)
     upload_id = await _send_file(outsider_ctx, "pic.png", "image/png", _png())
 
-    reply = await _run(outsider_ctx, _command("message.create", {"channel_id": private, "content": "let me in", "upload_ids": [upload_id]}))
+    reply = await _run(
+        outsider_ctx,
+        _command(
+            "message.create",
+            {"channel_id": private, "content": "let me in", "upload_ids": [upload_id]},
+        ),
+    )
 
     assert reply["type"] == "error"
-    assert not [p for p in tmp_path.rglob("*") if p.is_file()]  # refused before anything was stored
+    assert not [
+        p for p in tmp_path.rglob("*") if p.is_file()
+    ]  # refused before anything was stored
 
 
 async def test_bad_chunks_are_refused_with_clear_errors(client: TestClient):
@@ -251,20 +337,45 @@ async def test_bad_chunks_are_refused_with_clear_errors(client: TestClient):
     begun = await _run(ctx, _command("upload.begin", {"name": "a.bin", "size": 6}))
     upload_id = begun["data"]["result"]["upload_id"]
 
-    not_base64 = await _run(ctx, _command("upload.chunk", {"upload_id": upload_id, "index": 0, "data": "%%%not-base64%%%"}))
-    skipped = await _run(ctx, _command("upload.chunk", {"upload_id": upload_id, "index": 3, "data": base64.b64encode(b"abc").decode()}))
-    unknown = await _run(ctx, _command("upload.chunk", {"upload_id": "upl_nope", "index": 0, "data": "YQ=="}))
-    too_big = await _run(ctx, _command("upload.begin", {"name": "huge.bin", "size": 10**12}))
+    not_base64 = await _run(
+        ctx,
+        _command(
+            "upload.chunk",
+            {"upload_id": upload_id, "index": 0, "data": "%%%not-base64%%%"},
+        ),
+    )
+    skipped = await _run(
+        ctx,
+        _command(
+            "upload.chunk",
+            {
+                "upload_id": upload_id,
+                "index": 3,
+                "data": base64.b64encode(b"abc").decode(),
+            },
+        ),
+    )
+    unknown = await _run(
+        ctx,
+        _command("upload.chunk", {"upload_id": "upl_nope", "index": 0, "data": "YQ=="}),
+    )
+    too_big = await _run(
+        ctx, _command("upload.begin", {"name": "huge.bin", "size": 10**12})
+    )
 
     for reply in (not_base64, skipped, too_big):
-        assert reply["type"] == "error" and reply["error"]["code"] == "VALIDATION_FAILED", reply
+        assert (
+            reply["type"] == "error" and reply["error"]["code"] == "VALIDATION_FAILED"
+        ), reply
     assert unknown["type"] == "error" and unknown["error"]["code"] == "NOT_FOUND"
 
 
 async def test_aborting_frees_the_upload(client: TestClient):
     token = _signup(client)
     ctx = _context(token, _new_channel(token))
-    upload_id = (await _run(ctx, _command("upload.begin", {"name": "a.bin", "size": 6})))["data"]["result"]["upload_id"]
+    upload_id = (
+        await _run(ctx, _command("upload.begin", {"name": "a.bin", "size": 6}))
+    )["data"]["result"]["upload_id"]
 
     aborted = await _run(ctx, _command("upload.abort", {"upload_id": upload_id}))
     again = await _run(ctx, _command("upload.abort", {"upload_id": upload_id}))

@@ -26,13 +26,17 @@ class _Strict(BaseModel):
 class MessageCreate(_Strict):
     channel_id: str = Field(min_length=1, max_length=128)
     content: str = Field(default="", max_length=20_000)
-    sticker_ids: list[str] = Field(default_factory=list, max_length=MAX_STICKERS_PER_MESSAGE)
+    sticker_ids: list[str] = Field(
+        default_factory=list, max_length=MAX_STICKERS_PER_MESSAGE
+    )
     #: The message (in the same channel) this one replies to.
     reply_to_message_id: str | None = Field(default=None, min_length=1, max_length=128)
     #: Client-generated idempotency key. Retrying with the same nonce never creates a second message.
     nonce: str | None = Field(default=None, min_length=1, max_length=MAX_NONCE_LENGTH)
     #: Files sent earlier with ``upload.begin`` / ``upload.chunk``, attached to this message.
-    upload_ids: list[str] = Field(default_factory=list, max_length=MAX_UPLOADS_PER_MESSAGE)
+    upload_ids: list[str] = Field(
+        default_factory=list, max_length=MAX_UPLOADS_PER_MESSAGE
+    )
 
 
 class MessageEdit(_Strict):
@@ -63,7 +67,7 @@ class TypingStart(_Strict):
     conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="after")
-    def _one_target(self) -> "TypingStart":
+    def _one_target(self) -> TypingStart:
         if (self.channel_id is None) == (self.conversation_id is None):
             raise ValueError("give exactly one of channel_id or conversation_id")
         return self

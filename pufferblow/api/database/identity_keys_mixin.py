@@ -17,7 +17,9 @@ class IdentityKeyOwnedByAnother(Exception):
 
 
 class DatabaseIdentityKeysMixin:
-    def register_identity_key(self, user_id: str, key_id: str, public_key_json: str, label: str | None) -> tuple[dict, bool]:
+    def register_identity_key(
+        self, user_id: str, key_id: str, public_key_json: str, label: str | None
+    ) -> tuple[dict, bool]:
         """Register a key for a person. ``(key, created)``; registering the same key again changes nothing.
 
         Raises :class:`IdentityKeyOwnedByAnother` if another person holds it, and :class:`IdentityKeyLimit`
@@ -29,17 +31,33 @@ class DatabaseIdentityKeysMixin:
                 if existing.user_id != user_id:
                     raise IdentityKeyOwnedByAnother()
                 return existing.to_dict(), False
-            count = session.execute(select(func.count()).select_from(IdentityKeys).where(IdentityKeys.user_id == user_id)).scalar() or 0
+            count = (
+                session.execute(
+                    select(func.count())
+                    .select_from(IdentityKeys)
+                    .where(IdentityKeys.user_id == user_id)
+                ).scalar()
+                or 0
+            )
             if count >= MAX_KEYS_PER_USER:
                 raise IdentityKeyLimit()
-            row = IdentityKeys(key_id=key_id, user_id=user_id, public_key=public_key_json, label=(label or None))
+            row = IdentityKeys(
+                key_id=key_id,
+                user_id=user_id,
+                public_key=public_key_json,
+                label=(label or None),
+            )
             session.add(row)
             session.commit()
             return row.to_dict(), True
 
     def list_identity_keys(self, user_id: str) -> list[dict]:
         with self.database_session() as session:
-            rows = session.execute(select(IdentityKeys).where(IdentityKeys.user_id == user_id).order_by(IdentityKeys.created_at)).scalars()
+            rows = session.execute(
+                select(IdentityKeys)
+                .where(IdentityKeys.user_id == user_id)
+                .order_by(IdentityKeys.created_at)
+            ).scalars()
             return [row.to_dict() for row in rows]
 
     def delete_identity_key(self, user_id: str, key_id: str) -> bool:

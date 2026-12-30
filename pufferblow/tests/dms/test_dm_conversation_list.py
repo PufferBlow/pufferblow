@@ -20,18 +20,27 @@ def _activitypub_tables(client):
 
     Base.metadata.create_all(
         api_initializer.database_handler.database_engine,
-        tables=[t for t in Base.metadata.sorted_tables if t.name.startswith("activitypub")],
+        tables=[
+            t for t in Base.metadata.sorted_tables if t.name.startswith("activitypub")
+        ],
     )
 
 
 def _user(name: str):
-    user = api_initializer.user_manager.sign_up(username=f"{name}_{uuid.uuid4().hex[:5]}", password="12345678")
-    token = api_initializer.auth_token_manager.issue_session_tokens(user_id=str(user.user_id), origin_server=user.origin_server)["access_token"]
+    user = api_initializer.user_manager.sign_up(
+        username=f"{name}_{uuid.uuid4().hex[:5]}", password="12345678"
+    )
+    token = api_initializer.auth_token_manager.issue_session_tokens(
+        user_id=str(user.user_id), origin_server=user.origin_server
+    )["access_token"]
     return user, token
 
 
 def _send(client: TestClient, token: str, peer: str, text: str) -> str:
-    reply = client.post("/api/v1/dms/send", json={"auth_token": token, "peer": peer, "message": text, "attachments": []})
+    reply = client.post(
+        "/api/v1/dms/send",
+        json={"auth_token": token, "peer": peer, "message": text, "attachments": []},
+    )
     assert reply.status_code == 201, reply.text
     return reply.json()["result"]["conversation_id"]
 
@@ -42,7 +51,9 @@ def _conversations(client: TestClient, token: str) -> list[dict]:
     return reply.json()["conversations"]
 
 
-def test_the_person_who_sends_first_sees_the_conversation_before_any_reply(client: TestClient):
+def test_the_person_who_sends_first_sees_the_conversation_before_any_reply(
+    client: TestClient,
+):
     ada, ada_token = _user("ada")
     grace, grace_token = _user("grace")
 
@@ -51,8 +62,13 @@ def test_the_person_who_sends_first_sees_the_conversation_before_any_reply(clien
     mine = _conversations(client, ada_token)
     assert [c["conversation_id"] for c in mine] == [conversation]
     assert mine[0]["peer_username"] == grace.username
-    assert mine[0]["last_message_preview"] == "hello grace" and mine[0]["last_message_sender_is_me"] is True
-    assert [c["conversation_id"] for c in _conversations(client, grace_token)] == [conversation]
+    assert (
+        mine[0]["last_message_preview"] == "hello grace"
+        and mine[0]["last_message_sender_is_me"] is True
+    )
+    assert [c["conversation_id"] for c in _conversations(client, grace_token)] == [
+        conversation
+    ]
 
 
 def test_history_loads_from_the_conversation_the_list_names(client: TestClient):
@@ -62,12 +78,22 @@ def test_history_loads_from_the_conversation_the_list_names(client: TestClient):
     _send(client, ada_token, grace.username, "two")
 
     peer = _conversations(client, ada_token)[0]["peer_username"]
-    loaded = client.get("/api/v1/dms/messages", params={"auth_token": ada_token, "peer": peer, "page": 1, "messages_per_page": 50}).json()
+    loaded = client.get(
+        "/api/v1/dms/messages",
+        params={
+            "auth_token": ada_token,
+            "peer": peer,
+            "page": 1,
+            "messages_per_page": 50,
+        },
+    ).json()
 
     assert [m["message"] for m in loaded["messages"]] == ["one", "two"]
 
 
-def test_a_conversation_started_before_members_were_recorded_is_still_found(client: TestClient):
+def test_a_conversation_started_before_members_were_recorded_is_still_found(
+    client: TestClient,
+):
     ada, ada_token = _user("ada")
     grace, _ = _user("grace")
     conversation = _send(client, ada_token, grace.username, "from before")
@@ -79,14 +105,23 @@ def test_a_conversation_started_before_members_were_recorded_is_still_found(clie
 
     assert [c["conversation_id"] for c in found] == [conversation]
     assert found[0]["peer_username"] == grace.username
-    assert api_initializer.database_handler.get_dm_other_member(conversation, str(ada.user_id)) == str(grace.user_id)  # and remembered
+    assert api_initializer.database_handler.get_dm_other_member(
+        conversation, str(ada.user_id)
+    ) == str(
+        grace.user_id
+    )  # and remembered
 
 
-def test_conversations_with_different_people_stay_separate_and_newest_first(client: TestClient):
+def test_conversations_with_different_people_stay_separate_and_newest_first(
+    client: TestClient,
+):
     ada, ada_token = _user("ada")
     grace, _ = _user("grace")
     linus, _ = _user("linus")
     first = _send(client, ada_token, grace.username, "to grace")
     second = _send(client, ada_token, linus.username, "to linus")
 
-    assert [c["conversation_id"] for c in _conversations(client, ada_token)] == [second, first]
+    assert [c["conversation_id"] for c in _conversations(client, ada_token)] == [
+        second,
+        first,
+    ]

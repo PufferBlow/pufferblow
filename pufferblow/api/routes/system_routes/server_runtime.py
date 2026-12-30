@@ -10,26 +10,33 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from fastapi import Body
-
-from pufferblow.api.schemas import AuthTokenQuery, RuntimeConfigRequest, RuntimeConfigUpdateRequest, ServerSettingsRequest
+from pufferblow.api.commands.metrics import metrics
+from pufferblow.api.dependencies import require_server_owner
+from pufferblow.api.errors import ApiError, ErrorCode
+from pufferblow.api.health.monitor import UPTIME_DAYS, monitor, uptime_percent
+from pufferblow.api.schemas import (
+    AuthTokenQuery,
+    RuntimeConfigRequest,
+    RuntimeConfigUpdateRequest,
+    ServerSettingsRequest,
+)
+from pufferblow.api.user.user_manager import _resolve_storage_lqip_url
 from pufferblow.api.utils.appearance import (
     VALID_AVATAR_KINDS,
     VALID_BANNER_KINDS,
     generate_shuffle_seed,
     is_valid_hex_color,
 )
-from pufferblow.api.errors import ApiError, ErrorCode
 from pufferblow.api.utils.default_art import plan_appearance_update
-from pufferblow.api.utils.server_look import ServerLookError, effective_server_look, merge_server_look
-from pufferblow.api.user.user_manager import _resolve_storage_lqip_url
 from pufferblow.api.utils.extract_user_id import extract_user_id
-from pufferblow.api.commands.metrics import metrics
-from pufferblow.api.dependencies import require_server_owner
-from pufferblow.api.health.monitor import UPTIME_DAYS, monitor, uptime_percent
+from pufferblow.api.utils.server_look import (
+    ServerLookError,
+    effective_server_look,
+    merge_server_look,
+)
 from pufferblow.core.bootstrap import api_initializer
 
 from .shared import (
@@ -57,7 +64,9 @@ def _media_sfu_health_url() -> str | None:
         raw_url = getattr(manager, "signaling_url", None)
     if not raw_url:
         config = getattr(api_initializer, "config", None)
-        raw_url = getattr(config, "RTC_SIGNALING_URL", None) if config is not None else None
+        raw_url = (
+            getattr(config, "RTC_SIGNALING_URL", None) if config is not None else None
+        )
     if not raw_url:
         return None
 
@@ -152,10 +161,7 @@ def build_instance_health_payload() -> dict:
         "voice_session_manager",
         "background_tasks_manager",
     )
-    components = {
-        name: api_initializer.is_ready(name)
-        for name in component_names
-    }
+    components = {name: api_initializer.is_ready(name) for name in component_names}
     server_state = get_server_state()
     media_sfu = _fetch_media_sfu_health()
     database = _check_database_health()
@@ -177,9 +183,11 @@ def build_instance_health_payload() -> dict:
         "media_sfu": media_sfu,
         "realtime": {
             "protocol_versions": [1],
-            "connections": len(api_initializer.websockets_manager.active_connections)
-            if api_initializer.is_ready("websockets_manager")
-            else 0,
+            "connections": (
+                len(api_initializer.websockets_manager.active_connections)
+                if api_initializer.is_ready("websockets_manager")
+                else 0
+            ),
             "counters": metrics.snapshot(),
         },
     }
@@ -212,24 +220,54 @@ def build_instance_health_details() -> dict:
     database, database_ms = _timed(_check_database_health)
     sfu, sfu_ms = _timed(_fetch_media_sfu_health)
 
-    storage_path = getattr(getattr(api_initializer, "config", None), "STORAGE_PATH", None)
-    storage_ok = bool(storage_path) and os.path.isdir(storage_path) and os.access(storage_path, os.W_OK)
+    storage_path = getattr(
+        getattr(api_initializer, "config", None), "STORAGE_PATH", None
+    )
+    storage_ok = (
+        bool(storage_path)
+        and os.path.isdir(storage_path)
+        and os.access(storage_path, os.W_OK)
+    )
 
     connections = health["realtime"]["connections"]
     checks = {
-        "database": {"status": "ok" if database["connected"] else "down", "ms": database_ms, "note": database["error"] or "Answering queries"},
-        "storage": {"status": "ok" if storage_ok else "down", "ms": 0, "note": "Writable" if storage_ok else "The storage folder is missing or not writable"},
-        "realtime": {"status": "ok" if api_initializer.is_ready("websockets_manager") else "down", "ms": 0, "note": f"{connections} connected"},
+        "database": {
+            "status": "ok" if database["connected"] else "down",
+            "ms": database_ms,
+            "note": database["error"] or "Answering queries",
+        },
+        "storage": {
+            "status": "ok" if storage_ok else "down",
+            "ms": 0,
+            "note": (
+                "Writable"
+                if storage_ok
+                else "The storage folder is missing or not writable"
+            ),
+        },
+        "realtime": {
+            "status": (
+                "ok" if api_initializer.is_ready("websockets_manager") else "down"
+            ),
+            "ms": 0,
+            "note": f"{connections} connected",
+        },
     }
     if sfu["enabled"]:
-        checks["voice"] = {"status": "ok" if sfu["status"] == "ok" else "down", "ms": sfu_ms, "note": sfu["error"] or "Media server answering"}
+        checks["voice"] = {
+            "status": "ok" if sfu["status"] == "ok" else "down",
+            "ms": sfu_ms,
+            "note": sfu["error"] or "Media server answering",
+        }
 
     state = get_server_state()
     days = monitor.uptime_days(api_initializer.database_handler, UPTIME_DAYS)
     database_handler = api_initializer.database_handler
     return {
         **health,
-        "version": getattr(getattr(api_initializer, "config", None), "VERSION", "0.0.1-beta"),
+        "version": getattr(
+            getattr(api_initializer, "config", None), "VERSION", "0.0.1-beta"
+        ),
         "instance": getattr(state.server, "server_name", None),
         "uptime_s": monitor.uptime_seconds,
         "checks": checks,
@@ -253,7 +291,10 @@ async def instance_health_details_route(auth_token: str):
     await run_in_threadpool(require_server_owner, auth_token)
     import asyncio
 
-    return {"status_code": 200, "health": await asyncio.to_thread(build_instance_health_details)}
+    return {
+        "status_code": 200,
+        "health": await asyncio.to_thread(build_instance_health_details),
+    }
 
 
 def _build_server_info_payload(state: ServerState) -> dict:
@@ -320,31 +361,47 @@ def _build_server_info_payload(state: ServerState) -> dict:
         "online_members": online_members,
         "max_message_length": getattr(settings, "max_message_length", 50_000),
         "max_image_size": getattr(
-            settings, "max_image_size", getattr(storage_manager, "MAX_IMAGE_SIZE_MB", None)
+            settings,
+            "max_image_size",
+            getattr(storage_manager, "MAX_IMAGE_SIZE_MB", None),
         ),
         "max_video_size": getattr(
-            settings, "max_video_size", getattr(storage_manager, "MAX_VIDEO_SIZE_MB", None)
+            settings,
+            "max_video_size",
+            getattr(storage_manager, "MAX_VIDEO_SIZE_MB", None),
         ),
         "max_sticker_size": getattr(
-            settings, "max_sticker_size", getattr(storage_manager, "MAX_STICKER_SIZE_MB", None)
+            settings,
+            "max_sticker_size",
+            getattr(storage_manager, "MAX_STICKER_SIZE_MB", None),
         ),
         "max_gif_size": getattr(
             settings, "max_gif_size", getattr(storage_manager, "MAX_GIF_SIZE_MB", None)
         ),
         "allowed_image_types": getattr(
-            settings, "allowed_images_extensions", getattr(storage_manager, "IMAGE_EXTENSIONS", [])
+            settings,
+            "allowed_images_extensions",
+            getattr(storage_manager, "IMAGE_EXTENSIONS", []),
         ),
         "allowed_video_types": getattr(
-            settings, "allowed_videos_extensions", getattr(storage_manager, "VIDEO_EXTENSIONS", [])
+            settings,
+            "allowed_videos_extensions",
+            getattr(storage_manager, "VIDEO_EXTENSIONS", []),
         ),
         "allowed_file_types": getattr(
-            settings, "allowed_doc_extensions", getattr(storage_manager, "DOCUMENT_EXTENSIONS", [])
+            settings,
+            "allowed_doc_extensions",
+            getattr(storage_manager, "DOCUMENT_EXTENSIONS", []),
         ),
         "allowed_sticker_types": getattr(
-            settings, "allowed_stickers_extensions", getattr(storage_manager, "STICKER_EXTENSIONS", [])
+            settings,
+            "allowed_stickers_extensions",
+            getattr(storage_manager, "STICKER_EXTENSIONS", []),
         ),
         "allowed_gif_types": getattr(
-            settings, "allowed_gif_extensions", getattr(storage_manager, "GIF_EXTENSIONS", [])
+            settings,
+            "allowed_gif_extensions",
+            getattr(storage_manager, "GIF_EXTENSIONS", []),
         ),
         "max_audio_size": getattr(storage_manager, "MAX_AUDIO_SIZE_MB", None),
         "max_file_size": getattr(storage_manager, "MAX_DOCUMENT_SIZE_MB", None),
@@ -462,7 +519,10 @@ def get_server_usage_route():
                     2,
                 )
                 disk_write_mb_per_sec = round(
-                    ((disk_io_counters2.write_bytes - disk_io_counters.write_bytes) * 10)
+                    (
+                        (disk_io_counters2.write_bytes - disk_io_counters.write_bytes)
+                        * 10
+                    )
                     / (1024**2),
                     2,
                 )
@@ -564,7 +624,11 @@ def update_server_info_route(request: ServerSettingsRequest):
             user_id=user_id,
             title=f"Who can join changed to '{request.join_mode}'",
             description=f"The join mode is now {request.join_mode}",
-            metadata={"field": "join_mode", "new_value": request.join_mode, "setting_type": "server_settings"},
+            metadata={
+                "field": "join_mode",
+                "new_value": request.join_mode,
+                "setting_type": "server_settings",
+            },
         )
     if request.max_message_length is not None:
         server_settings_updates["max_message_length"] = request.max_message_length
@@ -582,16 +646,22 @@ def update_server_info_route(request: ServerSettingsRequest):
         server_settings_updates["max_gif_size"] = request.max_gif_size
         updated_fields.append("max_gif_size")
     if request.allowed_image_types is not None:
-        server_settings_updates["allowed_images_extensions"] = request.allowed_image_types
+        server_settings_updates["allowed_images_extensions"] = (
+            request.allowed_image_types
+        )
         updated_fields.append("allowed_image_types")
     if request.allowed_video_types is not None:
-        server_settings_updates["allowed_videos_extensions"] = request.allowed_video_types
+        server_settings_updates["allowed_videos_extensions"] = (
+            request.allowed_video_types
+        )
         updated_fields.append("allowed_video_types")
     if request.allowed_file_types is not None:
         server_settings_updates["allowed_doc_extensions"] = request.allowed_file_types
         updated_fields.append("allowed_file_types")
     if request.allowed_sticker_types is not None:
-        server_settings_updates["allowed_stickers_extensions"] = request.allowed_sticker_types
+        server_settings_updates["allowed_stickers_extensions"] = (
+            request.allowed_sticker_types
+        )
         updated_fields.append("allowed_sticker_types")
     if request.allowed_gif_types is not None:
         server_settings_updates["allowed_gif_extensions"] = request.allowed_gif_types
@@ -655,9 +725,11 @@ def update_server_info_route(request: ServerSettingsRequest):
             database_handler.update_server_settings(server_settings_updates)
             for field, new_value in server_settings_updates.items():
                 description = {
-                    "is_private": "Server privacy enabled"
-                    if new_value
-                    else "Server privacy disabled",
+                    "is_private": (
+                        "Server privacy enabled"
+                        if new_value
+                        else "Server privacy disabled"
+                    ),
                     "max_message_length": f"Maximum message length updated to {new_value} characters",
                 }.get(field, f"Server setting '{field}' updated to '{new_value}'")
                 log_activity(
@@ -739,9 +811,15 @@ def update_server_appearance_route(
     new_look = None
     if look is not None:
         try:
-            new_look = merge_server_look(getattr(server, "profile_settings", None), look)
+            new_look = merge_server_look(
+                getattr(server, "profile_settings", None), look
+            )
         except ServerLookError as exc:
-            raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message=str(exc), details={"field": exc.field}) from exc
+            raise ApiError(
+                ErrorCode.VALIDATION_FIELD_RANGE,
+                message=str(exc),
+                details={"field": exc.field},
+            ) from exc
 
     plan = plan_appearance_update(
         stable_id=str(server.server_id),
@@ -789,7 +867,11 @@ def update_server_appearance_route(
         "avatar_seed": new_seed,
         "avatar_url": plan.avatar_url,
         "banner_url": plan.banner_url,
-        "look": effective_server_look(new_look if new_look is not None else getattr(server, "profile_settings", None)),
+        "look": effective_server_look(
+            new_look
+            if new_look is not None
+            else getattr(server, "profile_settings", None)
+        ),
     }
 
 
@@ -803,7 +885,9 @@ def get_runtime_config_route(request: RuntimeConfigRequest):
         request.include_secrets and user_manager.is_server_owner(user_id=user_id)
     )
     database_handler = require_component("database_handler")
-    runtime_config = database_handler.get_runtime_config(include_secrets=include_secrets)
+    runtime_config = database_handler.get_runtime_config(
+        include_secrets=include_secrets
+    )
     return {
         "status_code": 200,
         "runtime_config": runtime_config,
@@ -822,7 +906,9 @@ def update_runtime_config_route(request: RuntimeConfigUpdateRequest):
     allowed_keys = set(default_map.keys())
     updates = {k: v for k, v in request.settings.items() if k in allowed_keys}
     if not updates:
-        raise HTTPException(status_code=400, detail="No valid runtime config keys provided.")
+        raise HTTPException(
+            status_code=400, detail="No valid runtime config keys provided."
+        )
 
     secret_keys = {key for key, (_, is_secret) in default_map.items() if is_secret}
     config_handler.write_config(
@@ -888,9 +974,13 @@ def get_server_overview_route(request: AuthTokenQuery):
         total_users = database_handler.count_users()
         total_channels = len(database_handler.get_channels_names())
         now = datetime.now()
-        messages_last_hour = database_handler.get_message_count_by_period(now - timedelta(hours=1), now)
+        messages_last_hour = database_handler.get_message_count_by_period(
+            now - timedelta(hours=1), now
+        )
         active_users = database_handler.get_user_status_counts()
-        messages_this_period = database_handler.get_message_count_by_period(now - timedelta(days=7), now)
+        messages_this_period = database_handler.get_message_count_by_period(
+            now - timedelta(days=7), now
+        )
     except Exception as exc:
         raise HTTPException(
             status_code=500,

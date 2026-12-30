@@ -6,7 +6,7 @@ the size limit, the storage rules, the image placeholders and the audit trail ar
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import UploadFile, exceptions
 from loguru import logger
@@ -44,12 +44,20 @@ def clean_descriptions(raw: str | list | None, count: int) -> list[str]:
         except ValueError:
             raw = []
     items = raw if isinstance(raw, list) else []
-    cleaned = [item.strip()[:MAX_DESCRIPTION_LENGTH] if isinstance(item, str) else "" for item in items]
+    cleaned = [
+        item.strip()[:MAX_DESCRIPTION_LENGTH] if isinstance(item, str) else ""
+        for item in items
+    ]
     return (cleaned + [""] * count)[:count]
 
 
 async def store_attachments(
-    principal, channel_id: str, files: list[UploadFile], *, max_total_mb: int, descriptions: list[str] | None = None
+    principal,
+    channel_id: str,
+    files: list[UploadFile],
+    *,
+    max_total_mb: int,
+    descriptions: list[str] | None = None,
 ) -> list[dict]:
     """Store each file and return the attachment objects a message carries.
 
@@ -65,7 +73,9 @@ async def store_attachments(
     if not files:
         return []
     if api_initializer.storage_manager is None:
-        raise exceptions.HTTPException(status_code=503, detail="File uploads are disabled on this server.")
+        raise exceptions.HTTPException(
+            status_code=503, detail="File uploads are disabled on this server."
+        )
 
     total_bytes = sum(measure_upload_size(file) for file in files)
     if total_bytes > max_total_mb * 1024 * 1024:
@@ -77,11 +87,13 @@ async def store_attachments(
     attachment_objects: list[dict] = []
     for file, description in zip(files, texts):
         try:
-            storage_url, is_duplicate, filename, mime_type, file_size = await api_initializer.storage_manager.upload_file(
-                file=file,
-                user_id=principal.id,
-                reference_type="message_attachment",
-                check_duplicates=True,
+            storage_url, is_duplicate, filename, mime_type, file_size = (
+                await api_initializer.storage_manager.upload_file(
+                    file=file,
+                    user_id=principal.id,
+                    reference_type="message_attachment",
+                    check_duplicates=True,
+                )
             )
             # A placeholder for images lets a client paint something while the full file loads; other
             # types get None and a type-specific placeholder on the client.
@@ -89,14 +101,24 @@ async def store_attachments(
             if mime_type.startswith("image/") and mime_type != "image/gif":
                 from pufferblow.api.user.user_manager import _resolve_storage_lqip_url
 
-                lqip_url = _resolve_storage_lqip_url(storage_url, api_initializer.database_handler)
+                lqip_url = _resolve_storage_lqip_url(
+                    storage_url, api_initializer.database_handler
+                )
             # A file the instance already holds comes back under the name of whoever sent it first. The name belongs
             # to this message (it carries the SPOILER_ marker), so a repeat keeps the name it was sent with.
             if is_duplicate:
                 filename = file.filename
-            attachment = {"url": storage_url, "lqip_url": lqip_url, "filename": filename, "type": mime_type, "size": file_size}
+            attachment = {
+                "url": storage_url,
+                "lqip_url": lqip_url,
+                "filename": filename,
+                "type": mime_type,
+                "size": file_size,
+            }
             if description and mime_type.startswith(DESCRIBABLE_TYPES):
-                attachment["description"] = description  # what the file shows, for people who cannot see it
+                attachment["description"] = (
+                    description  # what the file shows, for people who cannot see it
+                )
             attachment_objects.append(attachment)
 
             try:
@@ -112,7 +134,7 @@ async def store_attachments(
                             "is_duplicate": is_duplicate,
                         },
                         "user_id": principal.id,
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "timestamp": datetime.now(UTC).isoformat(),
                     }
                 )
             except Exception as exc:

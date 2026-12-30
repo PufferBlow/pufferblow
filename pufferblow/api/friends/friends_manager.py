@@ -59,14 +59,12 @@ class FriendsError(Exception):
 class FriendsManager:
     """Friend-graph lifecycle: send, accept, cancel, list."""
 
-    def __init__(self, database_handler: "DatabaseHandler") -> None:
+    def __init__(self, database_handler: DatabaseHandler) -> None:
         self.database_handler = database_handler
 
     # ── Internal helpers ──────────────────────────────────────────
 
-    def _find_pair(
-        self, session, user_a: str, user_b: str
-    ) -> Friendships | None:
+    def _find_pair(self, session, user_a: str, user_b: str) -> Friendships | None:
         """Return the friendship row between two users (any direction).
 
         We don't normalize the pair on insert (`requester_id` /
@@ -113,9 +111,7 @@ class FriendsManager:
 
     # ── Lifecycle ────────────────────────────────────────────────
 
-    def send_request(
-        self, *, requester_id: str, addressee_id: str
-    ) -> Friendships:
+    def send_request(self, *, requester_id: str, addressee_id: str) -> Friendships:
         """Send a friend request from `requester` to `addressee`.
 
         Returns the resulting friendship row. If a row already exists
@@ -177,9 +173,7 @@ class FriendsManager:
             )
             return row
 
-    def accept_request(
-        self, *, friendship_id: str, actor_user_id: str
-    ) -> Friendships:
+    def accept_request(self, *, friendship_id: str, actor_user_id: str) -> Friendships:
         """Flip a pending request to accepted.
 
         Only the addressee can accept. Anyone else (including the
@@ -191,9 +185,7 @@ class FriendsManager:
         """
         with self.database_handler.database_session() as session:
             row = session.execute(
-                select(Friendships).where(
-                    Friendships.friendship_id == friendship_id
-                )
+                select(Friendships).where(Friendships.friendship_id == friendship_id)
             ).scalar_one_or_none()
             if row is None:
                 raise FriendsError("Friendship not found.", status_code=404)
@@ -208,7 +200,7 @@ class FriendsManager:
                 )
 
             row.status = STATUS_ACCEPTED
-            row.updated_at = datetime.datetime.now(datetime.timezone.utc)
+            row.updated_at = datetime.datetime.now(datetime.UTC)
             session.add(row)
             session.commit()
             session.refresh(row)
@@ -219,9 +211,7 @@ class FriendsManager:
             )
             return row
 
-    def delete_relationship(
-        self, *, friendship_id: str, actor_user_id: str
-    ) -> bool:
+    def delete_relationship(self, *, friendship_id: str, actor_user_id: str) -> bool:
         """Cancel a pending request OR unfriend an accepted relationship.
 
         Either side of the pair can call this; the requester
@@ -234,9 +224,7 @@ class FriendsManager:
         """
         with self.database_handler.database_session() as session:
             row = session.execute(
-                select(Friendships).where(
-                    Friendships.friendship_id == friendship_id
-                )
+                select(Friendships).where(Friendships.friendship_id == friendship_id)
             ).scalar_one_or_none()
             if row is None:
                 raise FriendsError("Friendship not found.", status_code=404)
@@ -257,9 +245,7 @@ class FriendsManager:
             )
             return True
 
-    def unfriend(
-        self, *, actor_user_id: str, other_user_id: str
-    ) -> bool:
+    def unfriend(self, *, actor_user_id: str, other_user_id: str) -> bool:
         """Delete the accepted friendship between two users (by other-side id).
 
         Convenience over `delete_relationship` for the
@@ -334,9 +320,7 @@ class FriendsManager:
             for row in rows
         }
 
-    def _attach_identity(
-        self, payload: dict, identity_map: dict[str, dict]
-    ) -> dict:
+    def _attach_identity(self, payload: dict, identity_map: dict[str, dict]) -> dict:
         """Splice the resolved identity onto a friendship dict."""
         identity = identity_map.get(payload.get("other_user_id", ""), {})
         payload["other_username"] = identity.get("username", "")
@@ -358,15 +342,19 @@ class FriendsManager:
         """
         normalized = self._normalize_user_id(user_id)
         with self.database_handler.database_session() as session:
-            rows = session.execute(
-                select(Friendships).where(
-                    Friendships.status == STATUS_ACCEPTED,
-                    or_(
-                        Friendships.requester_id == normalized,
-                        Friendships.addressee_id == normalized,
-                    ),
+            rows = (
+                session.execute(
+                    select(Friendships).where(
+                        Friendships.status == STATUS_ACCEPTED,
+                        or_(
+                            Friendships.requester_id == normalized,
+                            Friendships.addressee_id == normalized,
+                        ),
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
 
             shaped: list[dict] = []
             other_ids: list[str] = []
@@ -377,10 +365,12 @@ class FriendsManager:
                     else str(row.requester_id)
                 )
                 other_ids.append(other_user_id)
-                shaped.append({
-                    **row.to_dict(),
-                    "other_user_id": other_user_id,
-                })
+                shaped.append(
+                    {
+                        **row.to_dict(),
+                        "other_user_id": other_user_id,
+                    }
+                )
 
             identity_map = self._hydrate_other_user(session, other_ids)
             return [self._attach_identity(p, identity_map) for p in shaped]
@@ -394,18 +384,26 @@ class FriendsManager:
         """
         normalized = self._normalize_user_id(user_id)
         with self.database_handler.database_session() as session:
-            incoming = session.execute(
-                select(Friendships).where(
-                    Friendships.status == STATUS_PENDING,
-                    Friendships.addressee_id == normalized,
+            incoming = (
+                session.execute(
+                    select(Friendships).where(
+                        Friendships.status == STATUS_PENDING,
+                        Friendships.addressee_id == normalized,
+                    )
                 )
-            ).scalars().all()
-            outgoing = session.execute(
-                select(Friendships).where(
-                    Friendships.status == STATUS_PENDING,
-                    Friendships.requester_id == normalized,
+                .scalars()
+                .all()
+            )
+            outgoing = (
+                session.execute(
+                    select(Friendships).where(
+                        Friendships.status == STATUS_PENDING,
+                        Friendships.requester_id == normalized,
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
 
             shaped_in = [
                 {**row.to_dict(), "other_user_id": str(row.requester_id)}
@@ -421,19 +419,13 @@ class FriendsManager:
             )
 
         return {
-            "incoming": [
-                self._attach_identity(p, identity_map) for p in shaped_in
-            ],
-            "outgoing": [
-                self._attach_identity(p, identity_map) for p in shaped_out
-            ],
+            "incoming": [self._attach_identity(p, identity_map) for p in shaped_in],
+            "outgoing": [self._attach_identity(p, identity_map) for p in shaped_out],
         }
 
     # ── Block list ───────────────────────────────────────────────
 
-    def block_user(
-        self, *, blocker_id: str, blocked_id: str
-    ) -> FriendRequestBlocks:
+    def block_user(self, *, blocker_id: str, blocked_id: str) -> FriendRequestBlocks:
         """Block incoming friend requests from `blocked_id` toward `blocker_id`.
 
         Side effects on existing graph state:
@@ -447,9 +439,7 @@ class FriendsManager:
         Idempotent — re-blocking returns the existing row unchanged.
         """
         if str(blocker_id) == str(blocked_id):
-            raise FriendsError(
-                "You can't block yourself.", status_code=400
-            )
+            raise FriendsError("You can't block yourself.", status_code=400)
 
         blocker = self._normalize_user_id(blocker_id)
         blocked = self._normalize_user_id(blocked_id)
@@ -493,9 +483,7 @@ class FriendsManager:
             )
             return row
 
-    def unblock_user(
-        self, *, blocker_id: str, blocked_id: str
-    ) -> bool:
+    def unblock_user(self, *, blocker_id: str, blocked_id: str) -> bool:
         """Remove a friend-request block.
 
         Returns True iff a row was deleted; False if there was no
@@ -570,11 +558,15 @@ class FriendsManager:
         """
         normalized = self._normalize_user_id(blocker_id)
         with self.database_handler.database_session() as session:
-            rows = session.execute(
-                select(FriendRequestBlocks).where(
-                    FriendRequestBlocks.blocker_id == normalized
+            rows = (
+                session.execute(
+                    select(FriendRequestBlocks).where(
+                        FriendRequestBlocks.blocker_id == normalized
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             identity_map = self._hydrate_other_user(
                 session, [str(row.blocked_id) for row in rows]
             )
@@ -583,10 +575,12 @@ class FriendsManager:
         for row in rows:
             blocked_id = str(row.blocked_id)
             identity = identity_map.get(blocked_id, {})
-            results.append({
-                **row.to_dict(),
-                "blocked_username": identity.get("username", ""),
-                "blocked_origin_server": identity.get("origin_server", ""),
-                "blocked_avatar_url": identity.get("avatar_url"),
-            })
+            results.append(
+                {
+                    **row.to_dict(),
+                    "blocked_username": identity.get("username", ""),
+                    "blocked_origin_server": identity.get("origin_server", ""),
+                    "blocked_avatar_url": identity.get("avatar_url"),
+                }
+            )
         return results

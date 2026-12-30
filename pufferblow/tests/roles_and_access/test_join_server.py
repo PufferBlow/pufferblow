@@ -227,11 +227,13 @@ def test_join_server_uses_http_only_probe_for_localhost(patched_httpx):
     def fake_get(url, timeout=None):  # noqa: ARG001
         seen_urls.append(url)
         return _FakeResponse(
-            200, {"server_info": {"server_id": "127.0.0.1:7575", "server_name": "Local"}}
+            200,
+            {"server_info": {"server_id": "127.0.0.1:7575", "server_name": "Local"}},
         )
 
-    import httpx as real_httpx
     import sys
+
+    import httpx as real_httpx
 
     monkeypatch_target = sys.modules.setdefault
     fake_httpx = types.SimpleNamespace(

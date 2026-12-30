@@ -1,13 +1,12 @@
 import base64
 import datetime
-import hmac
 import hashlib
+import hmac
 import json
 import random
 import string
 import uuid
 
-from pufferblow.api.utils.role_badges import effective_badge
 from loguru import logger
 
 # AuthToken manager
@@ -21,19 +20,19 @@ from pufferblow.api.database.tables.users import Users
 
 # Encrypt manager
 from pufferblow.api.encrypt.encrypt import Encrypt
+from pufferblow.api.errors import ApiError, ErrorCode
 
 # Log messages
 from pufferblow.api.logger.msgs import debug, info
 
 # Models
-from pufferblow.api.models.config_model import Config
-from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.security.password_digest import hash_password, verify_password
+from pufferblow.api.models.config_model import Config, instance_id_of
 from pufferblow.api.roles.constants import DEFAULT_ROLE_ID, OWNER_ROLE_ID
+from pufferblow.api.security.password_digest import hash_password, verify_password
 from pufferblow.api.user.status import normalize_user_status
 from pufferblow.api.utils.appearance import derive_accent_color
 from pufferblow.api.utils.default_art import default_avatar_url, default_banner_url
-from pufferblow.api.models.config_model import instance_id_of
+from pufferblow.api.utils.role_badges import effective_badge
 
 #: The name an erased account is left under. Nobody can sign up with it, so nobody can pose as a deleted person.
 DELETED_PREFIX = "deleted_"
@@ -60,7 +59,7 @@ def _resolve_storage_lqip_url(
     if idx == -1:
         return None
     # Hash is everything after `/storage/` up to a `?` or `#` if present.
-    tail = storage_url[idx + len(marker):]
+    tail = storage_url[idx + len(marker) :]
     for terminator in ("?", "#"):
         cut = tail.find(terminator)
         if cut != -1:
@@ -131,7 +130,9 @@ class UserManager:
             >>> print(user.status)
             'online'
         """
-        from pufferblow.api.notifications.notifications_manager import is_reserved_username
+        from pufferblow.api.notifications.notifications_manager import (
+            is_reserved_username,
+        )
 
         if is_reserved_username(username):
             raise ValueError(f"The username '{username}' is reserved.")
@@ -142,7 +143,7 @@ class UserManager:
         # Persist a non-session bootstrap token in DB; active sessions use JWT access/refresh tokens.
         auth_token = f"bootstrap.{uuid.uuid4().hex}{uuid.uuid4().hex}"
         auth_token_expire_time = datetime.datetime.now(
-            datetime.timezone.utc
+            datetime.UTC
         ) + datetime.timedelta(days=30)
 
         new_user.user_id = uuid.UUID(user_id)  # Convert string UUID to UUID object
@@ -187,8 +188,8 @@ class UserManager:
             new_user.roles_ids = [DEFAULT_ROLE_ID]
 
         # Use datetime objects with UTC timezone for database compatibility
-        new_user.created_at = datetime.datetime.now(datetime.timezone.utc)
-        new_user.last_seen = datetime.datetime.now(datetime.timezone.utc)
+        new_user.created_at = datetime.datetime.now(datetime.UTC)
+        new_user.last_seen = datetime.datetime.now(datetime.UTC)
 
         self.database_handler.sign_up(user_data=new_user)
 
@@ -220,7 +221,9 @@ class UserManager:
         if self.is_banned(str(user.user_id)):
             return (None, False, "banned")
 
-        if self._password_matches(user_id=user.user_id, stored=user.password, given=password):
+        if self._password_matches(
+            user_id=user.user_id, stored=user.password, given=password
+        ):
             # Only said once the password is right, so this cannot be used to find out who has an account.
             status = getattr(user, "membership_status", "active") or "active"
             if status == "pending":
@@ -242,7 +245,9 @@ class UserManager:
         """
         if self._is_sqlite():
             return verify_password(stored, given)
-        decrypted = self._decrypt_data(user_id=user_id, data=stored, associated_to="password")
+        decrypted = self._decrypt_data(
+            user_id=user_id, data=stored, associated_to="password"
+        )
         return hmac.compare_digest(decrypted.encode(), given.encode())
 
     def _is_sqlite(self) -> bool:
@@ -259,7 +264,7 @@ class UserManager:
         cleaned = target.strip().rstrip("/")
         for prefix in ("https://", "http://"):
             if cleaned.startswith(prefix):
-                cleaned = cleaned[len(prefix):]
+                cleaned = cleaned[len(prefix) :]
                 break
         return cleaned
 
@@ -305,9 +310,7 @@ class UserManager:
         # join request for the user.
         url_candidates = (
             [f"http://{canonical}/api/v1/system/server-info"]
-            if (
-                canonical.startswith(("127.", "localhost", "10.", "192.168."))
-            )
+            if (canonical.startswith(("127.", "localhost", "10.", "192.168.")))
             else [
                 f"https://{canonical}/api/v1/system/server-info",
                 f"http://{canonical}/api/v1/system/server-info",
@@ -317,7 +320,10 @@ class UserManager:
         server_info: dict | None = None
         for url in url_candidates:
             try:
-                response = httpx.get(url, timeout=httpx.Timeout(connect=2.0, read=4.0, write=2.0, pool=2.0))
+                response = httpx.get(
+                    url,
+                    timeout=httpx.Timeout(connect=2.0, read=4.0, write=2.0, pool=2.0),
+                )
             except (httpx.ConnectError, httpx.TimeoutException, httpx.ReadError):
                 continue
             if response.status_code != 200:
@@ -326,7 +332,9 @@ class UserManager:
                 payload = response.json()
             except ValueError:
                 continue
-            server_info = payload.get("server_info") if isinstance(payload, dict) else None
+            server_info = (
+                payload.get("server_info") if isinstance(payload, dict) else None
+            )
             if server_info:
                 break
 
@@ -361,9 +369,7 @@ class UserManager:
         if str(user.origin_server) == canonical:
             return False, "cannot_leave_home"
 
-        self.database_handler.remove_joined_server(
-            user_id=user_id, server_id=canonical
-        )
+        self.database_handler.remove_joined_server(user_id=user_id, server_id=canonical)
         return True, None
 
     def list_users(self, viewer_user_id: str, auth_token: str) -> list[dict]:
@@ -447,7 +453,10 @@ class UserManager:
         user = self.database_handler.get_user(user_id=user_id)
         if user is None:
             # An id nobody has (or that is not an id at all): a 404, not a crash.
-            raise ApiError(ErrorCode.RESOURCE_NOT_FOUND, details={"resource": "user", "user_id": str(user_id)[:64]})
+            raise ApiError(
+                ErrorCode.RESOURCE_NOT_FOUND,
+                details={"resource": "user", "user_id": str(user_id)[:64]},
+            )
         user_data = user.to_dict()
 
         # Block-privacy scrub. Runs after `to_dict()` so we redact
@@ -461,6 +470,7 @@ class UserManager:
         ):
             try:
                 from pufferblow.core.bootstrap import api_initializer as _ai
+
                 if (
                     _ai.friends_manager is not None
                     and _ai.friends_manager.is_viewer_blocked_by(
@@ -538,7 +548,10 @@ class UserManager:
             role_ids = tuple(user.roles_ids or []) or (DEFAULT_ROLE_ID,)
             if role_ids not in shared:
                 roles = self._resolve_roles(role_ids)
-                shared[role_ids] = (roles, sorted({p for r in roles for p in (r.get("privileges_ids") or [])}))
+                shared[role_ids] = (
+                    roles,
+                    sorted({p for r in roles for p in (r.get("privileges_ids") or [])}),
+                )
             roles, privileges = shared[role_ids]
             # Copies: callers may change what they are given, and it is shared between people.
             user_data["resolved_roles"] = [dict(r) for r in roles]
@@ -549,7 +562,9 @@ class UserManager:
 
         if shared is None:
             logger.info(
-                info.INFO_REQUEST_USER_PROFILE(user_data=user_data, viewer_user_id=user_id)
+                info.INFO_REQUEST_USER_PROFILE(
+                    user_data=user_data, viewer_user_id=user_id
+                )
             )
 
         return user_data
@@ -562,7 +577,11 @@ class UserManager:
         from pufferblow.api.errors import ErrorCode
 
         user = self.database_handler.get_user(user_id=str(user_id))
-        status = (getattr(user, "membership_status", None) or "active") if user is not None else "active"
+        status = (
+            (getattr(user, "membership_status", None) or "active")
+            if user is not None
+            else "active"
+        )
         if status == "pending":
             return ErrorCode.AUTH_MEMBERSHIP_PENDING
         if status in ("denied", "remote"):
@@ -683,7 +702,9 @@ class UserManager:
                     "role_name": role.role_name,
                     "privileges_ids": list(role.privileges_ids or []),
                     "is_system": self.database_handler.is_system_role(role.role_id),
-                    "badge": effective_badge(role.role_id, getattr(role, "badge", None)),
+                    "badge": effective_badge(
+                        role.role_id, getattr(role, "badge", None)
+                    ),
                 }
             )
         return resolved_roles
@@ -703,10 +724,7 @@ class UserManager:
         """
         database_uri = str(self.database_handler.database_engine.url)
         if not database_uri.startswith("sqlite://"):
-            from pufferblow.api.cache.memcache import (
-                get_cache,
-                user_privileges_key,
-            )
+            from pufferblow.api.cache.memcache import get_cache, user_privileges_key
 
             cache = get_cache(self.database_handler.config)
             key = user_privileges_key(str(user_id))
@@ -762,7 +780,7 @@ class UserManager:
             if cached is not None:
                 return cached
 
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         relevant_entries = self.database_handler.list_activity_audit_entries(
             activity_types=[
                 "user_banned",
@@ -833,7 +851,7 @@ class UserManager:
                 continue
 
             if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=datetime.timezone.utc)
+                expires_at = expires_at.replace(tzinfo=datetime.UTC)
 
             if expires_at > now:
                 timeout_until = expires_at.isoformat()
@@ -900,7 +918,7 @@ class UserManager:
         except ValueError:
             return None
         if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=datetime.timezone.utc)
+            expires_at = expires_at.replace(tzinfo=datetime.UTC)
         return expires_at
 
     def is_timed_out(self, user_id: str) -> bool:
@@ -908,7 +926,7 @@ class UserManager:
         expires_at = self.get_active_timeout_until(user_id)
         if expires_at is None:
             return False
-        return expires_at > datetime.datetime.now(datetime.timezone.utc)
+        return expires_at > datetime.datetime.now(datetime.UTC)
 
     def update_user_roles(self, target_user_id: str, role_ids: list[str]) -> Users:
         """Replace a user's roles while preserving owner uniqueness semantics."""
@@ -916,10 +934,18 @@ class UserManager:
         current_role_ids = set(target_user.roles_ids or [])
         normalized_role_ids = list(dict.fromkeys(role_ids or [DEFAULT_ROLE_ID]))
 
-        if OWNER_ROLE_ID in normalized_role_ids and OWNER_ROLE_ID not in current_role_ids:
-            raise ValueError("The owner role cannot be assigned through role management.")
+        if (
+            OWNER_ROLE_ID in normalized_role_ids
+            and OWNER_ROLE_ID not in current_role_ids
+        ):
+            raise ValueError(
+                "The owner role cannot be assigned through role management."
+            )
 
-        if OWNER_ROLE_ID in current_role_ids and OWNER_ROLE_ID not in normalized_role_ids:
+        if (
+            OWNER_ROLE_ID in current_role_ids
+            and OWNER_ROLE_ID not in normalized_role_ids
+        ):
             normalized_role_ids.insert(0, OWNER_ROLE_ID)
 
         if not normalized_role_ids:
@@ -961,7 +987,9 @@ class UserManager:
             bool: True if the given `password` matches the user's saved hashed `password`, otherwise False.
         """
         user_data = self.database_handler.get_user(user_id=user_id)
-        return self._password_matches(user_id=user_id, stored=user_data.password, given=password)
+        return self._password_matches(
+            user_id=user_id, stored=user_data.password, given=password
+        )
 
     def update_username(self, user_id: str, new_username: str) -> None:
         """
@@ -974,7 +1002,9 @@ class UserManager:
         Returns:
             `None`.
         """
-        from pufferblow.api.notifications.notifications_manager import is_reserved_username
+        from pufferblow.api.notifications.notifications_manager import (
+            is_reserved_username,
+        )
 
         if is_reserved_username(new_username):
             raise ValueError(f"The username '{new_username}' is reserved.")
@@ -1093,14 +1123,12 @@ class UserManager:
 
         from pufferblow.core.bootstrap import api_initializer
 
-        sticker_url, _, _, _, _ = (
-            await api_initializer.storage_manager.upload_file(
-                file=sticker_file,
-                user_id=user_id,
-                reference_type="sticker",
-                force_category="stickers",
-                check_duplicates=False,
-            )
+        sticker_url, _, _, _, _ = await api_initializer.storage_manager.upload_file(
+            file=sticker_file,
+            user_id=user_id,
+            reference_type="sticker",
+            force_category="stickers",
+            check_duplicates=False,
         )
 
         # Add to catalog or increment usage
@@ -1137,14 +1165,12 @@ class UserManager:
 
         from pufferblow.core.bootstrap import api_initializer
 
-        gif_url, _, _, _, _ = (
-            await api_initializer.storage_manager.upload_file(
-                file=gif_file,
-                user_id=user_id,
-                reference_type="gif",
-                force_category="gifs",
-                check_duplicates=False,
-            )
+        gif_url, _, _, _, _ = await api_initializer.storage_manager.upload_file(
+            file=gif_file,
+            user_id=user_id,
+            reference_type="gif",
+            force_category="gifs",
+            check_duplicates=False,
         )
 
         # Add to catalog or increment usage
@@ -1235,7 +1261,9 @@ class UserManager:
             ciphered_new_password = hash_password(new_password)
         else:
             ciphered_new_password, key = self.encrypt_manager.encrypt(data=new_password)
-            ciphered_new_password = base64.b64encode(ciphered_new_password).decode("ascii")
+            ciphered_new_password = base64.b64encode(ciphered_new_password).decode(
+                "ascii"
+            )
 
             key.user_id = user_id
             key.associated_to = "password"

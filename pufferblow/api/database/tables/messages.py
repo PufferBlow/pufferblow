@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String
 from sqlalchemy.dialects.postgresql import TSVECTOR
-from pufferblow.api.database.tables.uuid_type import SA_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.api.database.tables.declarative_base import Base
+from pufferblow.api.database.tables.uuid_type import SA_UUID
 
 
 class Messages(Base):
@@ -64,11 +64,13 @@ class Messages(Base):
         index=True,
         nullable=True,
     )
-    conversation_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(
+        String, index=True, nullable=True
+    )
     sent_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
         index=True,
     )
 

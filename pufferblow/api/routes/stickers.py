@@ -70,9 +70,13 @@ def list_all_stickers_route(auth_token: str):
 @router.post("", status_code=201)
 async def upload_sticker_route(
     auth_token: str,
-    file: UploadFile = File(..., description="Sticker file (PNG/WebP/GIF/JPEG, ≤512 KB)"),
+    file: UploadFile = File(
+        ..., description="Sticker file (PNG/WebP/GIF/JPEG, ≤512 KB)"
+    ),
     display_name: str = Form(..., description="User-facing label"),
-    alias: str | None = Form(default=None, description="Optional shortcode (required for an emoji)"),
+    alias: str | None = Form(
+        default=None, description="Optional shortcode (required for an emoji)"
+    ),
     kind: str = Form(default="sticker", description="sticker or emoji"),
 ):
     """Upload + catalog a new sticker.

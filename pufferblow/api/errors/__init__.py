@@ -18,7 +18,7 @@ The complete error-code reference lives in ``docs/ERROR_CODES.md``
 at the repo root; it's normative for clients.
 """
 
-from pufferblow.api.errors.codes import ErrorCode, ERROR_REGISTRY, get_error_spec
+from pufferblow.api.errors.codes import ERROR_REGISTRY, ErrorCode, get_error_spec
 from pufferblow.api.errors.exceptions import ApiError
 from pufferblow.api.errors.handlers import register_error_handlers
 

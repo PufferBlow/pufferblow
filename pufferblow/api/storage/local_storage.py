@@ -10,8 +10,8 @@ from typing import Any
 import psutil
 from fastapi import HTTPException
 
-from .storage_backend import StorageBackend
 from .path_utils import normalize_storage_relative_path, resolve_local_storage_path
+from .storage_backend import StorageBackend
 
 
 class LocalStorageBackend(StorageBackend):
@@ -60,7 +60,9 @@ class LocalStorageBackend(StorageBackend):
             f.write(content)
 
         # Return full URL with host:port
-        return f"http://{self.api_host}:{self.api_port}{self.base_url}/{normalized_path}"
+        return (
+            f"http://{self.api_host}:{self.api_port}{self.base_url}/{normalized_path}"
+        )
 
     async def download_file(self, path: str) -> bytes:
         """Download file from local storage"""
@@ -89,7 +91,9 @@ class LocalStorageBackend(StorageBackend):
     async def get_file_url(self, path: str, expires_in: int | None = None) -> str:
         """Get file URL (local files don't expire)"""
         normalized_path = normalize_storage_relative_path(path)
-        return f"http://{self.api_host}:{self.api_port}{self.base_url}/{normalized_path}"
+        return (
+            f"http://{self.api_host}:{self.api_port}{self.base_url}/{normalized_path}"
+        )
 
     async def list_files(self, prefix: str = "") -> list[str]:
         """List files with prefix"""

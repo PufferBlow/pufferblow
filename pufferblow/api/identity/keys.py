@@ -49,10 +49,17 @@ def validate_public_key(jwk: object) -> tuple[dict, str]:
     if len(x) != _COORDINATE_BYTES or len(y) != _COORDINATE_BYTES:
         raise InvalidIdentityKey("The key coordinates are the wrong size for P-256.")
     try:
-        ec.EllipticCurvePublicNumbers(int.from_bytes(x, "big"), int.from_bytes(y, "big"), ec.SECP256R1()).public_key()
+        ec.EllipticCurvePublicNumbers(
+            int.from_bytes(x, "big"), int.from_bytes(y, "big"), ec.SECP256R1()
+        ).public_key()
     except ValueError as exc:
         raise InvalidIdentityKey("That point is not on the P-256 curve.") from exc
-    canonical = {"kty": "EC", "crv": "P-256", "x": base64.urlsafe_b64encode(x).rstrip(b"=").decode(), "y": base64.urlsafe_b64encode(y).rstrip(b"=").decode()}
+    canonical = {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": base64.urlsafe_b64encode(x).rstrip(b"=").decode(),
+        "y": base64.urlsafe_b64encode(y).rstrip(b"=").decode(),
+    }
     return canonical, key_id_of(x, y)
 
 

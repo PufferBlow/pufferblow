@@ -112,7 +112,9 @@ async def ping_instance(body: PingInstanceRequest):
 
     Requires the ``view_server_stats`` privilege.
     """
-    user_id = await run_in_threadpool(require_privilege, body.auth_token, "view_server_stats")
+    user_id = await run_in_threadpool(
+        require_privilege, body.auth_token, "view_server_stats"
+    )
     pm = _ping_manager()
 
     try:

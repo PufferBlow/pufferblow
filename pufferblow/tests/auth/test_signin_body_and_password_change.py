@@ -26,7 +26,11 @@ class Users:
 
     def sign_in(self, username, password):
         user = SimpleNamespace(user_id="u-ada", origin_server="x")
-        return (user, True, None) if password == self.password else (user, False, "wrong_password")
+        return (
+            (user, True, None)
+            if password == self.password
+            else (user, False, "wrong_password")
+        )
 
     def check_user_password(self, user_id, password):
         return password == self.password
@@ -40,7 +44,12 @@ def users(monkeypatch):
     manager = Users()
     initializer = routes.api_initializer
     monkeypatch.setattr(initializer, "user_manager", manager, raising=False)
-    monkeypatch.setattr(initializer, "database_handler", SimpleNamespace(create_activity_audit_entry=lambda entry: None), raising=False)
+    monkeypatch.setattr(
+        initializer,
+        "database_handler",
+        SimpleNamespace(create_activity_audit_entry=lambda entry: None),
+        raising=False,
+    )
     monkeypatch.setattr(
         initializer,
         "auth_token_manager",
@@ -63,14 +72,18 @@ def users(monkeypatch):
 
 
 def test_signing_in_with_a_json_body(users):
-    response = routes.signin_user(SigninQuery(username="ada", password="correct horse"))  # a plain function: it runs on a worker thread
+    response = routes.signin_user(
+        SigninQuery(username="ada", password="correct horse")
+    )  # a plain function: it runs on a worker thread
     assert response["auth_token"] == "a" and response["refresh_token"] == "r"
 
 
 def test_the_body_route_refuses_bad_credentials_like_the_query_route(users):
     for call in (
         lambda: routes.signin_user(SigninQuery(username="ada", password="nope")),
-        lambda: routes.signin_user_with_query(SigninQuery(username="ada", password="nope")),
+        lambda: routes.signin_user_with_query(
+            SigninQuery(username="ada", password="nope")
+        ),
         lambda: routes.signin_user(SigninQuery(username="nobody", password="x")),
     ):
         with pytest.raises(ApiError) as caught:
@@ -79,7 +92,9 @@ def test_the_body_route_refuses_bad_credentials_like_the_query_route(users):
 
 
 def test_sign_in_is_a_post_and_the_query_form_is_deprecated():
-    signin = [r for r in routes.router.routes if getattr(r, "path", "").endswith("/signin")]
+    signin = [
+        r for r in routes.router.routes if getattr(r, "path", "").endswith("/signin")
+    ]
     by_method = {method: route for route in signin for method in route.methods}
     assert "POST" in by_method
     assert by_method["GET"].deprecated is True
@@ -89,7 +104,9 @@ def test_sign_in_is_a_post_and_the_query_form_is_deprecated():
 
 
 def _change(old: str | None):
-    request = EditProfileRequest(auth_token="token", new_password="battery staple", old_password=old)
+    request = EditProfileRequest(
+        auth_token="token", new_password="battery staple", old_password=old
+    )
     return asyncio.run(routes.edit_users_profile_route(request))
 
 

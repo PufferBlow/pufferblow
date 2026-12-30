@@ -6,13 +6,11 @@ Reactions are changed through the shared service, the one the ``reaction.add`` a
 import uuid
 
 import pytest
-
 from fastapi.testclient import TestClient
 
 from pufferblow.api.errors import ApiError
 from pufferblow.api.utils.extract_user_id import extract_user_id
 from pufferblow.core.bootstrap import api_initializer
-
 
 SIGNUP_ROUTE = "/api/v1/users/signup"
 LIST_CHANNELS_ROUTE = "/api/v1/channels/list/"
@@ -33,9 +31,16 @@ def _first_channel_id(client: TestClient, auth_token: str) -> str | None:
     channels = response.json().get("channels", [])
     if not channels:
         api_initializer.channels_manager.create_channel(
-            user_id=extract_user_id(auth_token), channel_name=f"general_{uuid.uuid4().hex[:6]}", is_private=False, channel_type="text"
+            user_id=extract_user_id(auth_token),
+            channel_name=f"general_{uuid.uuid4().hex[:6]}",
+            is_private=False,
+            channel_type="text",
         )
-        channels = client.post(LIST_CHANNELS_ROUTE, json={"auth_token": auth_token}).json().get("channels", [])
+        channels = (
+            client.post(LIST_CHANNELS_ROUTE, json={"auth_token": auth_token})
+            .json()
+            .get("channels", [])
+        )
     return channels[0]["channel_id"] if channels else None
 
 
@@ -48,15 +53,23 @@ def _send(client: TestClient, channel_id: str, auth_token: str, body: str) -> st
     return response.json()["message_id"]
 
 
-def _add(client: TestClient, channel_id: str, message_id: str, auth_token: str, emoji: str) -> dict:
+def _add(
+    client: TestClient, channel_id: str, message_id: str, auth_token: str, emoji: str
+) -> dict:
     """Add a reaction through the shared service (what the ``reaction.add`` command calls)."""
     principal = api_initializer.user_principal_resolver.resolve(auth_token)
-    return api_initializer.message_service.add_reaction(principal, channel_id, message_id, emoji).value
+    return api_initializer.message_service.add_reaction(
+        principal, channel_id, message_id, emoji
+    ).value
 
 
-def _remove(client: TestClient, channel_id: str, message_id: str, auth_token: str, emoji: str) -> dict:
+def _remove(
+    client: TestClient, channel_id: str, message_id: str, auth_token: str, emoji: str
+) -> dict:
     principal = api_initializer.user_principal_resolver.resolve(auth_token)
-    return api_initializer.message_service.remove_reaction(principal, channel_id, message_id, emoji).value
+    return api_initializer.message_service.remove_reaction(
+        principal, channel_id, message_id, emoji
+    ).value
 
 
 def test_add_reaction_returns_the_summary(client: TestClient):
@@ -122,7 +135,9 @@ def test_user_can_apply_multiple_distinct_emoji(client: TestClient):
     message_id = _send(client, channel_id, auth_token, "multi-emoji target")
 
     for emoji in ("👍", "🎉", "💯"):
-        assert _add(client, channel_id, message_id, auth_token, emoji)["changed"] is True, emoji
+        assert (
+            _add(client, channel_id, message_id, auth_token, emoji)["changed"] is True
+        ), emoji
 
     body = _add(client, channel_id, message_id, auth_token, "✨")
     emojis = {entry["emoji"] for entry in body["reactions"]}

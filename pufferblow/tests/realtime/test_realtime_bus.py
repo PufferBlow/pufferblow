@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC
 
 import pytest
 
 from pufferblow.api.database import bus_setup
-from pufferblow.api.events.pg_bus import BUS_CHANNEL, CACHE_CHANNEL, MAX_INLINE_BYTES, PostgresPublisher, invalidate_from_notification
+from pufferblow.api.events.pg_bus import (
+    BUS_CHANNEL,
+    CACHE_CHANNEL,
+    MAX_INLINE_BYTES,
+    PostgresPublisher,
+    invalidate_from_notification,
+)
 from pufferblow.api.protocol.events import DomainEvent
 
 
@@ -67,7 +74,12 @@ def worker(database: FakeDatabase) -> tuple[PostgresPublisher, FakeSockets]:
 
 
 def message(channel="c1", text="hi") -> DomainEvent:
-    return DomainEvent(name="message.created", channel_id=channel, data={"message": {"content": text}}, sequenced=True)
+    return DomainEvent(
+        name="message.created",
+        channel_id=channel,
+        data={"message": {"content": text}},
+        sequenced=True,
+    )
 
 
 async def settle() -> None:
@@ -90,7 +102,10 @@ async def test_a_message_reaches_the_sockets_of_every_worker_in_one_order():
 
     for sockets in (a_sockets, b_sockets):
         frames = [frame for _, frame in sockets.channel_frames]
-        assert sorted(f["seq"] for f in frames) == [1, 2]  # both messages, numbered by the database, not by the worker
+        assert sorted(f["seq"] for f in frames) == [
+            1,
+            2,
+        ]  # both messages, numbered by the database, not by the worker
         assert {f["data"]["message"]["content"] for f in frames} == {"one", "two"}
         assert {f["epoch"] for f in frames} == {"shared-epoch"}
 
@@ -111,11 +126,15 @@ async def test_an_event_for_one_person_reaches_their_sockets_on_other_workers():
     database = FakeDatabase()
     a, _ = worker(database)
     b, b_sockets = worker(database)
-    await a.publish(DomainEvent(name="call.invited", target_user_id="u9", data={"call": "x"}))
+    await a.publish(
+        DomainEvent(name="call.invited", target_user_id="u9", data={"call": "x"})
+    )
     for channel, payload in database.notified:
         b._on_notification(channel, payload)
     await settle()
-    assert [(user, frame["name"]) for user, frame in b_sockets.user_frames] == [("u9", "call.invited")]
+    assert [(user, frame["name"]) for user, frame in b_sockets.user_frames] == [
+        ("u9", "call.invited")
+    ]
 
 
 @pytest.mark.asyncio
@@ -123,11 +142,15 @@ async def test_an_event_without_a_sequence_is_still_passed_on():
     database = FakeDatabase()
     a, _ = worker(database)
     b, b_sockets = worker(database)
-    await a.publish(DomainEvent(name="typing.started", channel_id="c1", data={"user": "u1"}, sequenced=False))
+    await a.publish(
+        DomainEvent(
+            name="typing.started", channel_id="c1", data={"user": "u1"}, sequenced=False
+        )
+    )
     for channel, payload in database.notified:
         b._on_notification(channel, payload)
     await settle()
-    (channel, frame), = b_sockets.channel_frames
+    ((channel, frame),) = b_sockets.channel_frames
     assert channel == "c1" and "seq" not in frame or frame.get("seq") is None
 
 
@@ -138,13 +161,15 @@ async def test_a_frame_too_big_for_a_notification_travels_by_the_spool():
     b, b_sockets = worker(database)
     await a.publish(message(text="x" * (MAX_INLINE_BYTES * 2)))
 
-    (channel, payload), = database.notified
-    assert channel == BUS_CHANNEL and len(payload.encode()) < 500  # an id, not the frame
+    ((channel, payload),) = database.notified
+    assert (
+        channel == BUS_CHANNEL and len(payload.encode()) < 500
+    )  # an id, not the frame
     assert json.loads(payload)["x"] in database.spool
 
     b._on_notification(channel, payload)
     await settle()
-    (_, frame), = b_sockets.channel_frames
+    ((_, frame),) = b_sockets.channel_frames
     assert frame["data"]["message"]["content"] == "x" * (MAX_INLINE_BYTES * 2)
 
 
@@ -175,7 +200,9 @@ async def test_a_failure_to_tell_the_others_does_not_fail_the_event():
 
     database.notify_realtime = broken
     await a.publish(message())
-    assert len(a_sockets.channel_frames) == 1  # delivered here; the others will see a gap and resynchronise
+    assert (
+        len(a_sockets.channel_frames) == 1
+    )  # delivered here; the others will see a gap and resynchronise
 
 
 class RecordingHandler:
@@ -206,7 +233,10 @@ def test_a_changed_role_makes_every_worker_forget_it_and_what_its_holders_may_do
     handler = RecordingHandler()
     invalidate_from_notification(handler, json.dumps({"t": "role", "id": "mod"}))
     assert ("role", "mod") in handler.calls
-    assert [c for c in handler.calls if c[0] == "privileges"] == [("privileges", "u1"), ("privileges", "u2")]
+    assert [c for c in handler.calls if c[0] == "privileges"] == [
+        ("privileges", "u1"),
+        ("privileges", "u2"),
+    ]
 
 
 def test_settings_and_blocked_addresses_are_forgotten_too():
@@ -222,20 +252,32 @@ def test_the_trigger_installer_leaves_other_databases_alone_and_covers_the_table
     engine = sa.create_engine("sqlite://")
     with engine.begin() as connection:
         bus_setup.apply(connection)  # no error, nothing to do
-    assert {t for t, _, _ in bus_setup.TRIGGERS} == {"users", "roles", "server_settings", "blocked_ips"}
+    assert {t for t, _, _ in bus_setup.TRIGGERS} == {
+        "users",
+        "roles",
+        "server_settings",
+        "blocked_ips",
+    }
     assert CACHE_CHANNEL in "".join(bus_setup.FUNCTIONS.values())
 
 
 @pytest.mark.asyncio
-async def test_workers_built_before_the_fork_each_get_their_own_origin_when_they_start(monkeypatch):
+async def test_workers_built_before_the_fork_each_get_their_own_origin_when_they_start(
+    monkeypatch,
+):
     """The server builds the publisher once and then forks its workers: an id made at construction would be shared,
     and every worker would take the others' notifications for its own and drop them."""
     import pufferblow.api.events.pg_bus as bus
 
     class NoListener:
-        def __init__(self, *a, **k): pass
-        def start(self): pass
-        def stop(self): pass
+        def __init__(self, *a, **k):
+            pass
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
 
     class Engine:
         class url:
@@ -243,7 +285,9 @@ async def test_workers_built_before_the_fork_each_get_their_own_origin_when_they
             def set(**k):
                 class U:
                     @staticmethod
-                    def render_as_string(hide_password=False): return "postgresql://x"
+                    def render_as_string(hide_password=False):
+                        return "postgresql://x"
+
                 return U
 
     database = FakeDatabase()
@@ -257,7 +301,10 @@ async def test_workers_built_before_the_fork_each_get_their_own_origin_when_they
     await built_once.start()
     started_as_first = built_once.origin
     await built_once.start()  # a second process, same object as it was before the fork
-    assert started_as_first != built_once.origin and first_origin not in (started_as_first, built_once.origin)
+    assert started_as_first != built_once.origin and first_origin not in (
+        started_as_first,
+        built_once.origin,
+    )
 
 
 class PersonDatabase(FakeDatabase):
@@ -272,20 +319,39 @@ class PersonDatabase(FakeDatabase):
     def get_user(self, user_id):
         from types import SimpleNamespace
 
-        return None if self.status is None else SimpleNamespace(membership_status=self.status)
+        return (
+            None
+            if self.status is None
+            else SimpleNamespace(membership_status=self.status)
+        )
 
-    def _invalidate_user_cache(self, i): pass
-    def _invalidate_user_privileges_cache(self, i): pass
+    def _invalidate_user_cache(self, i):
+        pass
+
+    def _invalidate_user_privileges_cache(self, i):
+        pass
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status, closed", [("kicked", True), ("deleted", True), ("remote", True), (None, True), ("active", False)])
-async def test_every_worker_closes_the_sockets_of_someone_who_was_removed(monkeypatch, status, closed):
+@pytest.mark.parametrize(
+    "status, closed",
+    [
+        ("kicked", True),
+        ("deleted", True),
+        ("remote", True),
+        (None, True),
+        ("active", False),
+    ],
+)
+async def test_every_worker_closes_the_sockets_of_someone_who_was_removed(
+    monkeypatch, status, closed
+):
     """The route that removes someone closes the sockets of its own worker only; the others hear it from the database."""
     import pufferblow.api.cache.memcache as memcache
 
     class NoCache:
-        def delete(self, key): pass
+        def delete(self, key):
+            pass
 
     monkeypatch.setattr(memcache, "get_cache", lambda config: NoCache())
     other_worker, sockets = worker(PersonDatabase(status))
@@ -295,7 +361,7 @@ async def test_every_worker_closes_the_sockets_of_someone_who_was_removed(monkey
 
 
 def test_a_parked_frame_is_sealed_in_the_database_and_cleared_when_old(client):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from sqlalchemy import select, update
 
@@ -304,15 +370,28 @@ def test_a_parked_frame_is_sealed_in_the_database_and_cleared_when_old(client):
 
     database = api_initializer.database_handler
     secret_text = "this is a private message nobody should read in a table"
-    spool_id = database.spool_realtime_frame({"data": {"message": {"content": secret_text}}})
+    spool_id = database.spool_realtime_frame(
+        {"data": {"message": {"content": secret_text}}}
+    )
 
     with database.database_session() as session:
-        stored = json.dumps(session.execute(select(RealtimeSpool.frame).where(RealtimeSpool.spool_id == spool_id)).scalar_one())
+        stored = json.dumps(
+            session.execute(
+                select(RealtimeSpool.frame).where(RealtimeSpool.spool_id == spool_id)
+            ).scalar_one()
+        )
     assert secret_text not in stored and "private" not in stored
-    assert database.read_spooled_realtime_frame(spool_id)["data"]["message"]["content"] == secret_text
+    assert (
+        database.read_spooled_realtime_frame(spool_id)["data"]["message"]["content"]
+        == secret_text
+    )
 
     with database.database_session() as session:
-        session.execute(update(RealtimeSpool).where(RealtimeSpool.spool_id == spool_id).values(created_at=datetime.now(timezone.utc) - timedelta(minutes=5)))
+        session.execute(
+            update(RealtimeSpool)
+            .where(RealtimeSpool.spool_id == spool_id)
+            .values(created_at=datetime.now(UTC) - timedelta(minutes=5))
+        )
         session.commit()
     assert database.purge_realtime_spool() >= 1
     assert database.read_spooled_realtime_frame(spool_id) is None

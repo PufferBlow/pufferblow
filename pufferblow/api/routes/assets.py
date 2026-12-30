@@ -29,7 +29,9 @@ def _serve(folder: str, filename: str) -> FileResponse:
     path = asset_file(folder, filename)
     if path is None:
         raise HTTPException(status_code=404, detail="No such image.")
-    return FileResponse(path, media_type=_MEDIA_TYPES[path.suffix.lstrip(".")], headers=_HEADERS)
+    return FileResponse(
+        path, media_type=_MEDIA_TYPES[path.suffix.lstrip(".")], headers=_HEADERS
+    )
 
 
 @router.get("/assets/avatars/{filename}", include_in_schema=True)

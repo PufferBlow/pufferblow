@@ -31,36 +31,67 @@ async def main() -> int:
     base, ws_base = f"http://{args.host}", f"ws://{args.host}"
 
     async with httpx.AsyncClient(timeout=30) as http:
-        owner = (await http.get(f"{base}/api/v1/users/signin", params={"username": "owner", "password": PASSWORD})).json()["auth_token"]
-        channels = (await http.post(f"{base}/api/v1/channels/list/", json={"auth_token": owner})).json()["channels"]
-        channel = next(c["channel_id"] for c in channels if c["channel_type"] == "text" and c["channel_name"] == "general")
+        owner = (
+            await http.get(
+                f"{base}/api/v1/users/signin",
+                params={"username": "owner", "password": PASSWORD},
+            )
+        ).json()["auth_token"]
+        channels = (
+            await http.post(f"{base}/api/v1/channels/list/", json={"auth_token": owner})
+        ).json()["channels"]
+        channel = next(
+            c["channel_id"]
+            for c in channels
+            if c["channel_type"] == "text" and c["channel_name"] == "general"
+        )
 
         tokens = []
         stamp = uuid.uuid4().hex[:6]
         for i in range(args.sockets):
             name = f"rt_{stamp}_{i:02d}"
-            reply = await http.post(f"{base}/api/v1/users/signup", json={"username": name, "password": PASSWORD})
+            reply = await http.post(
+                f"{base}/api/v1/users/signup",
+                json={"username": name, "password": PASSWORD},
+            )
             tokens.append(reply.json()["auth_token"])
 
-    received: dict[int, list[tuple[int | None, str | None]]] = {i: [] for i in range(args.sockets)}
+    received: dict[int, list[tuple[int | None, str | None]]] = {
+        i: [] for i in range(args.sockets)
+    }
     ready = 0
 
     async def listen(i: int, token: str) -> None:
         nonlocal ready
-        async with websockets.connect(f"{ws_base}/ws?protocol=1&auth_token={token}", max_size=2**22) as socket:
-            await socket.send(json.dumps({"type": "command", "version": 1, "id": f"sub{i}", "name": "channel.subscribe", "data": {"channel_id": channel}}))
+        async with websockets.connect(
+            f"{ws_base}/ws?protocol=1&auth_token={token}", max_size=2**22
+        ) as socket:
+            await socket.send(
+                json.dumps(
+                    {
+                        "type": "command",
+                        "version": 1,
+                        "id": f"sub{i}",
+                        "name": "channel.subscribe",
+                        "data": {"channel_id": channel},
+                    }
+                )
+            )
             subscribed = False
             deadline = time.monotonic() + 40
             while time.monotonic() < deadline:
                 try:
                     raw = await asyncio.wait_for(socket.recv(), timeout=1.0)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     continue
                 frame = json.loads(raw)
                 if frame.get("id") == f"sub{i}" and not subscribed:
                     subscribed = True
                     ready += 1
-                if frame.get("type") == "event" and frame.get("name") == "message.created":
+                if (
+                    frame.get("type") == "event"
+                    and frame.get("name") == "message.created"
+                ):
                     received[i].append((frame.get("seq"), frame.get("epoch")))
 
     async def guarded(i: int, token: str) -> None:
@@ -68,7 +99,9 @@ async def main() -> int:
             await listen(i, token)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # a socket that could not even join is a result, not a crash
+        except (
+            Exception
+        ) as exc:  # a socket that could not even join is a result, not a crash
             print(f"  socket {i:02d} failed: {type(exc).__name__}: {str(exc)[:120]}")
 
     tasks = [asyncio.create_task(guarded(i, t)) for i, t in enumerate(tokens)]
@@ -80,8 +113,13 @@ async def main() -> int:
 
     for n in range(args.messages):
         # A fresh connection each time, so different messages are handled by different workers.
-        async with httpx.AsyncClient(timeout=30, headers={"Connection": "close"}) as http:
-            await http.post(f"{base}/api/v1/channels/{channel}/send_message", data={"auth_token": owner, "message": f"rt check {n}"})
+        async with httpx.AsyncClient(
+            timeout=30, headers={"Connection": "close"}
+        ) as http:
+            await http.post(
+                f"{base}/api/v1/channels/{channel}/send_message",
+                data={"auth_token": owner, "message": f"rt check {n}"},
+            )
         await asyncio.sleep(0.3)
     await asyncio.sleep(4)
     for task in tasks:
@@ -90,10 +128,14 @@ async def main() -> int:
 
     full = sum(1 for got in received.values() if len(got) >= args.messages)
     anyone = sum(1 for got in received.values() if got)
-    print(f"{full}/{args.sockets} sockets got all {args.messages} messages ({anyone} got at least one)")
+    print(
+        f"{full}/{args.sockets} sockets got all {args.messages} messages ({anyone} got at least one)"
+    )
     if args.verbose:
         for i, got in received.items():
-            print(f"  socket {i:02d}: {len(got):2d} messages, seq {sorted(s for s, _ in got if s is not None)}")
+            print(
+                f"  socket {i:02d}: {len(got):2d} messages, seq {sorted(s for s, _ in got if s is not None)}"
+            )
     epochs = {e for got in received.values() for _, e in got}
     seqs = sorted({s for got in received.values() for s, _ in got if s is not None})
     print(f"epochs seen: {len(epochs)}; sequence numbers seen: {seqs}")

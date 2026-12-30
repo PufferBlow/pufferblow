@@ -9,18 +9,10 @@ from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.dependencies import get_current_user
 from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.utils.role_badges import (
-    IMAGE_MAX_BYTES,
-    MAX_BADGED_ROLES,
-    RoleBadgeError,
-    check_badge,
-    check_badge_image,
-    effective_badge,
-)
-from pufferblow.api.roles.constants import DEFAULT_ROLE_ID, IMMUTABLE_ROLE_IDS, RESERVED_ROLE_IDS
+from pufferblow.api.roles.constants import DEFAULT_ROLE_ID, RESERVED_ROLE_IDS
 from pufferblow.api.routes.system_routes.shared import (
-    parse_upload_auth_form,
     log_activity,
+    parse_upload_auth_form,
     require_component,
     require_server_owner,
 )
@@ -30,6 +22,14 @@ from pufferblow.api.schemas import (
     RoleListRequest,
     RoleUpdateRequest,
     UserRolesUpdateRequest,
+)
+from pufferblow.api.utils.role_badges import (
+    IMAGE_MAX_BYTES,
+    MAX_BADGED_ROLES,
+    RoleBadgeError,
+    check_badge,
+    check_badge_image,
+    effective_badge,
 )
 from pufferblow.core.bootstrap import api_initializer
 
@@ -66,7 +66,11 @@ def _checked_badge(badge: dict, privileges_ids: list[str]) -> dict:
     try:
         return check_badge(badge, privileges_ids)
     except RoleBadgeError as exc:
-        raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message=str(exc), details={"field": f"badge.{exc.field}"}) from exc
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message=str(exc),
+            details={"field": f"badge.{exc.field}"},
+        ) from exc
 
 
 @router.post("/roles/list", status_code=200)
@@ -118,7 +122,11 @@ def create_role_route(request: RoleCreateRequest):
             detail=f"Unknown privileges: {', '.join(unknown_privileges)}",
         )
 
-    badge = _checked_badge(request.badge, request.privileges_ids) if request.badge is not None else None
+    badge = (
+        _checked_badge(request.badge, request.privileges_ids)
+        if request.badge is not None
+        else None
+    )
     if badge is not None and database_handler.count_badged_roles() >= MAX_BADGED_ROLES:
         raise ApiError(
             ErrorCode.VALIDATION_FIELD_RANGE,
@@ -189,10 +197,21 @@ async def update_role_route(role_id: str, request: RoleUpdateRequest):
         current = database_handler.get_role(role_id)
         kept = getattr(current, "badge", None) if current is not None else None
         if kept and not request.remove_badge:
-            _checked_badge({key: kept.get(key) for key in ("tier", "tone", "glyph", "image_url") if kept.get(key) is not None}, request.privileges_ids)
+            _checked_badge(
+                {
+                    key: kept.get(key)
+                    for key in ("tier", "tone", "glyph", "image_url")
+                    if kept.get(key) is not None
+                },
+                request.privileges_ids,
+            )
     if badge is not None:
         current = database_handler.get_role(role_id)
-        if current is not None and not getattr(current, "badge", None) and database_handler.count_badged_roles() >= MAX_BADGED_ROLES:
+        if (
+            current is not None
+            and not getattr(current, "badge", None)
+            and database_handler.count_badged_roles() >= MAX_BADGED_ROLES
+        ):
             raise ApiError(
                 ErrorCode.VALIDATION_FIELD_RANGE,
                 message=f"A server can have at most {MAX_BADGED_ROLES} badged roles.",
@@ -220,7 +239,9 @@ async def update_role_route(role_id: str, request: RoleUpdateRequest):
         metadata={
             "role_id": updated_role.role_id,
             "privileges_ids": updated_role.privileges_ids,
-            "badge": effective_badge(updated_role.role_id, getattr(updated_role, "badge", None)),
+            "badge": effective_badge(
+                updated_role.role_id, getattr(updated_role, "badge", None)
+            ),
         },
     )
     return {
@@ -273,7 +294,9 @@ async def update_user_roles_route(target_user_id: str, request: UserRolesUpdateR
 
     normalized_role_ids = list(dict.fromkeys(request.roles_ids or [DEFAULT_ROLE_ID]))
     missing_role_ids = [
-        role_id for role_id in normalized_role_ids if not database_handler.role_exists(role_id)
+        role_id
+        for role_id in normalized_role_ids
+        if not database_handler.role_exists(role_id)
     ]
     if missing_role_ids:
         raise HTTPException(
@@ -325,7 +348,11 @@ async def upload_role_badge_image_route(
     try:
         check_badge_image(content)
     except RoleBadgeError as exc:
-        raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message=str(exc), details={"field": "file"}) from exc
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message=str(exc),
+            details={"field": "file"},
+        ) from exc
     await file.seek(0)
 
     storage_url, _, _, _, _ = await storage_manager.upload_file(
@@ -335,4 +362,8 @@ async def upload_role_badge_image_route(
         force_category="badges",
         check_duplicates=True,
     )
-    return {"status_code": 201, "message": "Badge picture uploaded.", "url": storage_url}
+    return {
+        "status_code": 201,
+        "message": "Badge picture uploaded.",
+        "url": storage_url,
+    }

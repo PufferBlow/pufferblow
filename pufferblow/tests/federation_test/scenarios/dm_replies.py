@@ -11,7 +11,6 @@ staying on the same side that started the thread.
 from __future__ import annotations
 
 import httpx
-
 from common import Reporter
 from topology import ALICE, BOB
 
@@ -21,17 +20,34 @@ def run(reporter: Reporter) -> None:
 
     root_resp = httpx.post(
         f"{ALICE.base_url}/api/v1/dms/send",
-        json={"auth_token": ALICE.auth_token, "peer": BOB.handle, "message": "root message"},
+        json={
+            "auth_token": ALICE.auth_token,
+            "peer": BOB.handle,
+            "message": "root message",
+        },
         timeout=15.0,
     )
-    reporter.check("alice sends the root message", root_resp.status_code == 201, root_resp.text)
+    reporter.check(
+        "alice sends the root message", root_resp.status_code == 201, root_resp.text
+    )
     root_id = root_resp.json().get("result", {}).get("message_id", "")
 
     bob_messages = httpx.get(
-        f"{BOB.base_url}/api/v1/dms/messages", params={"auth_token": BOB.auth_token, "peer": ALICE.handle}, timeout=10.0
+        f"{BOB.base_url}/api/v1/dms/messages",
+        params={"auth_token": BOB.auth_token, "peer": ALICE.handle},
+        timeout=10.0,
     ).json()
-    root_on_bob = next((m for m in bob_messages.get("messages", []) if m.get("message") == "root message"), None)
-    reporter.check("bob received the root message", root_on_bob is not None, str(bob_messages))
+    root_on_bob = next(
+        (
+            m
+            for m in bob_messages.get("messages", [])
+            if m.get("message") == "root message"
+        ),
+        None,
+    )
+    reporter.check(
+        "bob received the root message", root_on_bob is not None, str(bob_messages)
+    )
 
     reply_resp = httpx.post(
         f"{BOB.base_url}/api/v1/dms/send",
@@ -43,15 +59,28 @@ def run(reporter: Reporter) -> None:
         },
         timeout=15.0,
     )
-    reporter.check("bob replies to alice's root message", reply_resp.status_code == 201, reply_resp.text)
+    reporter.check(
+        "bob replies to alice's root message",
+        reply_resp.status_code == 201,
+        reply_resp.text,
+    )
 
     alice_messages = httpx.get(
-        f"{ALICE.base_url}/api/v1/dms/messages", params={"auth_token": ALICE.auth_token, "peer": BOB.handle}, timeout=10.0
+        f"{ALICE.base_url}/api/v1/dms/messages",
+        params={"auth_token": ALICE.auth_token, "peer": BOB.handle},
+        timeout=10.0,
     ).json()
     reply_on_alice = next(
-        (m for m in alice_messages.get("messages", []) if m.get("message") == "replying to your root message"), None
+        (
+            m
+            for m in alice_messages.get("messages", [])
+            if m.get("message") == "replying to your root message"
+        ),
+        None,
     )
-    reporter.check("alice received bob's reply", reply_on_alice is not None, str(alice_messages))
+    reporter.check(
+        "alice received bob's reply", reply_on_alice is not None, str(alice_messages)
+    )
     if reply_on_alice is not None:
         reporter.check(
             "alice's copy of bob's reply resolves reply_to_message_id back to HER OWN root message id",
@@ -61,5 +90,8 @@ def run(reporter: Reporter) -> None:
 
     for message_id in (root_id,):
         httpx.request(
-            "DELETE", f"{ALICE.base_url}/api/v1/dms/messages/{message_id}", params={"auth_token": ALICE.auth_token}, timeout=15.0
+            "DELETE",
+            f"{ALICE.base_url}/api/v1/dms/messages/{message_id}",
+            params={"auth_token": ALICE.auth_token},
+            timeout=15.0,
         )

@@ -210,14 +210,14 @@ def load_config_or_exit(config_handler: ConfigHandler | None = None) -> Config:
 
     handler = config_handler or ConfigHandler()
     if not handler.resolve_database_uri():
-        logger.error(
-            "No bootstrap database URI found. Run `pufferblow setup` first."
-        )
+        logger.error("No bootstrap database URI found. Run `pufferblow setup` first.")
         raise SystemExit(1)
     return handler.build_bootstrap_config()
 
 
-def load_runtime(*, database_uri: str | None = None, setup_tables: bool = False) -> None:
+def load_runtime(
+    *, database_uri: str | None = None, setup_tables: bool = False
+) -> None:
     """Initialize shared managers and optionally ensure DB tables exist."""
     from pufferblow.api.database.tables.declarative_base import Base
     from pufferblow.core.bootstrap import api_initializer
@@ -282,9 +282,7 @@ def configure_cli_logging(*, level: str = "INFO") -> None:
     )
 
 
-def configure_server_logging(
-    *, config: Config, log_level: int, debug: bool
-) -> str:
+def configure_server_logging(*, config: Config, log_level: int, debug: bool) -> str:
     """Configure stdlib/loguru integration and return resolved log level name.
 
     Used by the `serve` command and by `pufferblow.server.app` on

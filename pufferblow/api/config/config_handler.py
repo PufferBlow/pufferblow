@@ -63,7 +63,6 @@ def _config_bool(raw_value: object, fallback: bool) -> bool:
     return bool(raw_value)
 
 
-
 def with_driver(uri: str) -> str:
     """Name the Postgres driver this project installs (psycopg 3).
 
@@ -73,7 +72,7 @@ def with_driver(uri: str) -> str:
     """
     for old in ("postgresql://", "postgres://", "postgresql+psycopg2://"):
         if uri.startswith(old):
-            return "postgresql+psycopg://" + uri[len(old):]
+            return "postgresql+psycopg://" + uri[len(old) :]
     return uri
 
 
@@ -95,7 +94,10 @@ class ConfigHandler:
             with open(self.config_toml_path, "rb") as f:
                 return tomllib.load(f)
         except Exception as e:
-            print(f"Warning: Failed to load config.toml: {e}", file=__import__("sys").stderr)
+            print(
+                f"Warning: Failed to load config.toml: {e}",
+                file=__import__("sys").stderr,
+            )
             return {}
 
     def resolve_database_uri(self) -> str | None:
@@ -166,25 +168,33 @@ class ConfigHandler:
             or os.getenv("PUFFERBLOW_API_HOST")
             or config.API_HOST
         )
-        config.API_PORT = (
-            config_toml.get("server", {}).get("api_port")
-            or _env_int("PUFFERBLOW_API_PORT", int(config.API_PORT))
+        config.API_PORT = config_toml.get("server", {}).get("api_port") or _env_int(
+            "PUFFERBLOW_API_PORT", int(config.API_PORT)
         )
         config.PUBLIC_HOST = (
-            str(config_toml.get("server", {}).get("public_host") or os.getenv("PUFFERBLOW_PUBLIC_HOST") or "").strip() or None
+            str(
+                config_toml.get("server", {}).get("public_host")
+                or os.getenv("PUFFERBLOW_PUBLIC_HOST")
+                or ""
+            ).strip()
+            or None
         )
-        scheme = str(config_toml.get("server", {}).get("public_scheme") or os.getenv("PUFFERBLOW_PUBLIC_SCHEME") or "").strip().lower()
-        config.PUBLIC_SCHEME = scheme if scheme in {"http", "https"} else None
-        config.WORKERS = (
-            config_toml.get("server", {}).get("workers")
-            or _env_int("PUFFERBLOW_WORKERS", int(config.WORKERS))
-        )
-        config.LOGS_PATH = (
-            config_toml.get("server", {}).get("logs_path")
-            or os.getenv(
-                "PUFFERBLOW_LOGS_PATH",
-                f"{constants.HOME}/.pufferblow/logs/pufferblow.log",
+        scheme = (
+            str(
+                config_toml.get("server", {}).get("public_scheme")
+                or os.getenv("PUFFERBLOW_PUBLIC_SCHEME")
+                or ""
             )
+            .strip()
+            .lower()
+        )
+        config.PUBLIC_SCHEME = scheme if scheme in {"http", "https"} else None
+        config.WORKERS = config_toml.get("server", {}).get("workers") or _env_int(
+            "PUFFERBLOW_WORKERS", int(config.WORKERS)
+        )
+        config.LOGS_PATH = config_toml.get("server", {}).get("logs_path") or os.getenv(
+            "PUFFERBLOW_LOGS_PATH",
+            f"{constants.HOME}/.pufferblow/logs/pufferblow.log",
         )
         config.CORS_ALLOWED_ORIGINS = _config_list(
             security_config.get("cors_origins")
@@ -197,20 +207,28 @@ class ConfigHandler:
             else ""
         )
         config.CORS_ALLOWED_ORIGIN_REGEX = cors_origin_regex or None
-        config.CORS_ALLOWED_METHODS = _config_list(
-            security_config.get("cors_allow_methods")
-            if isinstance(security_config, dict)
-            else None
-        ) or config.CORS_ALLOWED_METHODS
-        config.CORS_ALLOWED_HEADERS = _config_list(
-            security_config.get("cors_allow_headers")
-            if isinstance(security_config, dict)
-            else None
-        ) or config.CORS_ALLOWED_HEADERS
+        config.CORS_ALLOWED_METHODS = (
+            _config_list(
+                security_config.get("cors_allow_methods")
+                if isinstance(security_config, dict)
+                else None
+            )
+            or config.CORS_ALLOWED_METHODS
+        )
+        config.CORS_ALLOWED_HEADERS = (
+            _config_list(
+                security_config.get("cors_allow_headers")
+                if isinstance(security_config, dict)
+                else None
+            )
+            or config.CORS_ALLOWED_HEADERS
+        )
         config.CORS_ALLOW_CREDENTIALS = _config_bool(
-            security_config.get("cors_allow_credentials")
-            if isinstance(security_config, dict)
-            else None,
+            (
+                security_config.get("cors_allow_credentials")
+                if isinstance(security_config, dict)
+                else None
+            ),
             config.CORS_ALLOW_CREDENTIALS,
         )
 
@@ -350,6 +368,7 @@ class ConfigHandler:
             settings_updates=config_updates,
             secret_keys=secret_keys,
         )
+
     def write_config_toml(
         self,
         database_config: dict[str, str] | None = None,
@@ -360,7 +379,7 @@ class ConfigHandler:
     ) -> None:
         """
         Write or update the shared Pufferblow config.toml.
-        
+
         Args:
             database_config: Dict with keys like host, port, username, password, database
             media_sfu_config: Dict for the shared config [media-sfu] section
@@ -369,11 +388,11 @@ class ConfigHandler:
         """
         # Read existing config if it exists
         existing_config = self._load_config_toml()
-        
+
         # Update database section if provided
         if database_config:
             existing_config["database"] = database_config
-        
+
         # Update the shared config [media-sfu] section if provided.
         if media_sfu_config:
             existing_config["media-sfu"] = media_sfu_config
@@ -403,7 +422,7 @@ class ConfigHandler:
     def _dict_to_toml_string(self, data: dict[str, object]) -> str:
         """Convert a dictionary to TOML format string."""
         lines = []
-        
+
         for key, value in data.items():
             if isinstance(value, dict):
                 lines.append(f"\n[{key}]")
@@ -411,7 +430,7 @@ class ConfigHandler:
                     lines.append(self._format_toml_line(sub_key, sub_value))
             elif not key.startswith("_"):
                 lines.append(self._format_toml_line(key, value))
-        
+
         return "\n".join(lines) + "\n\n"
 
     def _format_toml_line(self, key: str, value: object) -> str:

@@ -16,4 +16,3 @@ maybe_configure_server_logging_from_env()
 from pufferblow.api.api import api  # noqa: E402  intentional import after logger setup
 
 __all__ = ["api"]
-

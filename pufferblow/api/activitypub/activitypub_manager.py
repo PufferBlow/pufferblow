@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 import httpx
-from fastapi.concurrency import run_in_threadpool
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
 # Outbound POST retry policy. Network errors and 5xx responses are retried up
@@ -33,11 +33,12 @@ from pufferblow.core.constants import VERSION
 # tail tracks the canonical `VERSION` constant so a User-Agent grep on
 # a federated peer's logs matches the release tag of this server.
 _ACTIVITYPUB_USER_AGENT = f"PufferBlow-ActivityPub/{VERSION}"
+# Avoid circular import — PingManager is resolved at runtime via TYPE_CHECKING
+from typing import TYPE_CHECKING
+
 from pufferblow.api.user.user_manager import UserManager
 from pufferblow.api.websocket.websocket_manager import WebSocketsManager
 
-# Avoid circular import — PingManager is resolved at runtime via TYPE_CHECKING
-from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pufferblow.api.ping.ping_manager import PingManager
 
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
 @dataclass
 class ActivityPubPeer:
     """ActivityPubPeer class."""
+
     actor_uri: str
     preferred_username: str
     is_local: bool
@@ -61,7 +63,11 @@ def call_preview(call: dict) -> str:
         seconds = int(call.get("duration_seconds") or 0)
         minutes, rest = divmod(seconds, 60)
         hours, minutes = divmod(minutes, 60)
-        length = f"{hours} hr {minutes} min" if hours else f"{minutes} min" if minutes else f"{rest} sec"
+        length = (
+            f"{hours} hr {minutes} min"
+            if hours
+            else f"{minutes} min" if minutes else f"{rest} sec"
+        )
         return f"Voice call · {length}"
     if outcome == "declined":
         return "Call declined"
@@ -106,10 +112,14 @@ class ActivityPubManager:
         self.messages_manager = messages_manager
         self.websockets_manager = websockets_manager
         # Injected after bootstrap to avoid circular construction
-        self.ping_manager: "PingManager | None" = None
+        self.ping_manager: PingManager | None = None
         # Who may federate with this instance (mode, blocked and pending hosts, per-peer switches).
         self._background_tasks: set[asyncio.Task] = set()
-        self.peer_policy = PeerPolicy(database_handler, is_local=lambda host: self._is_local_host(host), on_new_peer=self._learn_peer)
+        self.peer_policy = PeerPolicy(
+            database_handler,
+            is_local=lambda host: self._is_local_host(host),
+            on_new_peer=self._learn_peer,
+        )
 
     def _learn_peer(self, host: str) -> None:
         """Ask a host we have just met what it is (software, version, users), in the background.
@@ -128,7 +138,12 @@ class ActivityPubManager:
         try:
             info = await fetch_peer_info(host)
             if info is not None:
-                self.database_handler.set_peer_info(host, software=info["software"], version=info["version"], users=info["users"])
+                self.database_handler.set_peer_info(
+                    host,
+                    software=info["software"],
+                    version=info["version"],
+                    users=info["users"],
+                )
         except Exception as exc:  # an unreachable or unsafe host just stays unlabelled
             logger.debug("No nodeinfo for {host}: {error}", host=host, error=exc)
 
@@ -148,20 +163,44 @@ class ActivityPubManager:
         test database) it falls back to the configured listen address.
         """
         try:
-            server_id = str(getattr(self.database_handler.get_server(), "server_id", "") or "").strip().lower()
+            server_id = (
+                str(getattr(self.database_handler.get_server(), "server_id", "") or "")
+                .strip()
+                .lower()
+            )
         except Exception:
             server_id = ""
-        if server_id and "/" not in server_id and "@" not in server_id and " " not in server_id:
-            host = server_id.rsplit(":", 1)[0] if server_id.count(":") == 1 else server_id
-            local = host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"} or host.endswith(".local")
-            scheme = getattr(self.database_handler.config, "PUBLIC_SCHEME", None) or ("http" if local else "https")
+        if (
+            server_id
+            and "/" not in server_id
+            and "@" not in server_id
+            and " " not in server_id
+        ):
+            host = (
+                server_id.rsplit(":", 1)[0] if server_id.count(":") == 1 else server_id
+            )
+            local = host in {
+                "localhost",
+                "127.0.0.1",
+                "::1",
+                "0.0.0.0",
+            } or host.endswith(".local")
+            scheme = getattr(self.database_handler.config, "PUBLIC_SCHEME", None) or (
+                "http" if local else "https"
+            )
             return f"{scheme}://{server_id}"
         return self.build_base_url()
 
     def _actor_uri_of(self, user_id: str) -> str:
         """A local person's actor address: the one on record, which conversation ids were built from, or the canonical one."""
-        row = self.database_handler.get_activitypub_actor_by_user_id(user_id=str(user_id))
-        return row.actor_uri if row is not None else self._actor_uri_for_user(str(user_id), self.canonical_base_url())
+        row = self.database_handler.get_activitypub_actor_by_user_id(
+            user_id=str(user_id)
+        )
+        return (
+            row.actor_uri
+            if row is not None
+            else self._actor_uri_for_user(str(user_id), self.canonical_base_url())
+        )
 
     def build_base_url(self, request_base_url: str | None = None) -> str:
         """
@@ -172,11 +211,15 @@ class ActivityPubManager:
 
         config = self.database_handler.config
         public = str(getattr(config, "PUBLIC_HOST", "") or "").strip()
-        host, _, port = public.rpartition(":") if public.count(":") == 1 else (public, "", "")
+        host, _, port = (
+            public.rpartition(":") if public.count(":") == 1 else (public, "", "")
+        )
         if not public:
             host = str(config.API_HOST).strip()
             port = str(config.API_PORT).strip()
-        scheme = getattr(config, "PUBLIC_SCHEME", None) or ("https" if host not in {"127.0.0.1", "localhost"} else "http")
+        scheme = getattr(config, "PUBLIC_SCHEME", None) or (
+            "https" if host not in {"127.0.0.1", "localhost"} else "http"
+        )
         if public and not port:
             return f"{scheme}://{public}"
         if (scheme == "https" and port == "443") or (scheme == "http" and port == "80"):
@@ -194,10 +237,14 @@ class ActivityPubManager:
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption(),
         ).decode("utf-8")
-        public_pem = private_key.public_key().public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo,
-        ).decode("utf-8")
+        public_pem = (
+            private_key.public_key()
+            .public_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+            .decode("utf-8")
+        )
         return public_pem, private_pem
 
     def _actor_uri_for_user(self, user_id: str, base_url: str) -> str:
@@ -250,20 +297,30 @@ class ActivityPubManager:
         """
         Keep payload handling simple and safe for chat text.
         """
-        return content.replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n")
+        return (
+            content.replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n")
+        )
 
     def ensure_local_actor(self, user_id: str, base_url: str) -> object:
         """
         Ensure an ActivityPub actor row exists for a local user.
         """
-        existing = self.database_handler.get_activitypub_actor_by_user_id(user_id=user_id)
+        existing = self.database_handler.get_activitypub_actor_by_user_id(
+            user_id=user_id
+        )
         user = self.database_handler.get_user(user_id=user_id)
         if user is None:
             raise ValueError("User not found")
 
-        actor_uri = self._actor_uri_for_user(user_id=str(user.user_id), base_url=base_url)
-        inbox_uri = self._inbox_uri_for_user(user_id=str(user.user_id), base_url=base_url)
-        outbox_uri = self._outbox_uri_for_user(user_id=str(user.user_id), base_url=base_url)
+        actor_uri = self._actor_uri_for_user(
+            user_id=str(user.user_id), base_url=base_url
+        )
+        inbox_uri = self._inbox_uri_for_user(
+            user_id=str(user.user_id), base_url=base_url
+        )
+        outbox_uri = self._outbox_uri_for_user(
+            user_id=str(user.user_id), base_url=base_url
+        )
         shared_inbox_uri = f"{base_url}/ap/inbox"
 
         if existing is None:
@@ -292,7 +349,9 @@ class ActivityPubManager:
             user_id=str(user.user_id),
         )
 
-    def ensure_local_actor_by_username(self, username: str, base_url: str) -> object | None:
+    def ensure_local_actor_by_username(
+        self, username: str, base_url: str
+    ) -> object | None:
         """
         Ensure local actor exists and resolve by local username.
         """
@@ -347,7 +406,7 @@ class ActivityPubManager:
     async def _http_get_json(self, url: str, timeout: float = 10.0) -> dict:
         """Http get json."""
         headers = {
-            "Accept": "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\", application/json",
+            "Accept": 'application/activity+json, application/ld+json; profile="https://www.w3.org/ns/activitystreams", application/json',
             "User-Agent": _ACTIVITYPUB_USER_AGENT,
         }
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
@@ -356,7 +415,11 @@ class ActivityPubManager:
             return response.json()
 
     async def _http_post_json(
-        self, url: str, payload: dict, timeout: float = 10.0, signing_actor: object | None = None
+        self,
+        url: str,
+        payload: dict,
+        timeout: float = 10.0,
+        signing_actor: object | None = None,
     ) -> None:
         """Deliver an activity to another instance, if this instance federates with it.
 
@@ -369,14 +432,22 @@ class ActivityPubManager:
             raise FederationRefused(host, decision.reason)
         started = time.perf_counter()
         try:
-            await self._post_json_with_retries(url, payload, timeout=timeout, signing_actor=signing_actor)
+            await self._post_json_with_retries(
+                url, payload, timeout=timeout, signing_actor=signing_actor
+            )
         except Exception:
             self.peer_policy.record_delivery(host, False)
             raise
-        self.peer_policy.record_delivery(host, True, round((time.perf_counter() - started) * 1000))
+        self.peer_policy.record_delivery(
+            host, True, round((time.perf_counter() - started) * 1000)
+        )
 
     async def _post_json_with_retries(
-        self, url: str, payload: dict, timeout: float = 10.0, signing_actor: object | None = None
+        self,
+        url: str,
+        payload: dict,
+        timeout: float = 10.0,
+        signing_actor: object | None = None,
     ) -> None:
         """POST an ActivityPub payload with retry-on-transient-failure.
 
@@ -399,8 +470,13 @@ class ActivityPubManager:
             "User-Agent": _ACTIVITYPUB_USER_AGENT,
         }
         body = json.dumps(payload)
-        if signing_actor is not None and getattr(signing_actor, "private_key_pem", None):
-            from pufferblow.api.activitypub.http_signatures import key_id_for_actor, sign_request
+        if signing_actor is not None and getattr(
+            signing_actor, "private_key_pem", None
+        ):
+            from pufferblow.api.activitypub.http_signatures import (
+                key_id_for_actor,
+                sign_request,
+            )
 
             headers.update(
                 sign_request(
@@ -415,7 +491,9 @@ class ActivityPubManager:
 
         for attempt in range(1, OUTBOUND_POST_MAX_ATTEMPTS + 1):
             try:
-                async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+                async with httpx.AsyncClient(
+                    timeout=timeout, follow_redirects=True
+                ) as client:
                     response = await client.post(url, headers=headers, content=body)
                 # 4xx: client/protocol error — don't retry.
                 if 400 <= response.status_code < 500:
@@ -435,7 +513,7 @@ class ActivityPubManager:
                     )
                     raise
                 last_error = exc
-            except (httpx.RequestError, asyncio.TimeoutError) as exc:
+            except (TimeoutError, httpx.RequestError) as exc:
                 last_error = exc
 
             if attempt < OUTBOUND_POST_MAX_ATTEMPTS:
@@ -484,17 +562,23 @@ class ActivityPubManager:
             except Exception as exc:
                 last_error = exc
 
-        raise ValueError(f"Failed to resolve remote actor from handle '{handle}': {last_error}")
+        raise ValueError(
+            f"Failed to resolve remote actor from handle '{handle}': {last_error}"
+        )
 
-    async def fetch_remote_actor(self, actor_uri: str, *, guarded: bool = False) -> object:
+    async def fetch_remote_actor(
+        self, actor_uri: str, *, guarded: bool = False
+    ) -> object:
         """
         Fetch and cache a remote actor.
 
         ``guarded``: the address came from a stranger (an unauthenticated request), so it is fetched only if it is
         public, without following redirects and with a size limit.
         """
-        existing = await run_in_threadpool(self.database_handler.get_activitypub_actor_by_uri, actor_uri=actor_uri)
-        now = datetime.datetime.now(datetime.timezone.utc)
+        existing = await run_in_threadpool(
+            self.database_handler.get_activitypub_actor_by_uri, actor_uri=actor_uri
+        )
+        now = datetime.datetime.now(datetime.UTC)
         if existing is not None and existing.fetched_at is not None:
             age = now - existing.fetched_at
             if age.total_seconds() < 3600:
@@ -503,14 +587,18 @@ class ActivityPubManager:
         if guarded:
             from pufferblow.api.federation.nodeinfo import fetch_public_json
 
-            actor_doc = await fetch_public_json(actor_uri, accept="application/activity+json, application/json")
+            actor_doc = await fetch_public_json(
+                actor_uri, accept="application/activity+json, application/json"
+            )
             if not isinstance(actor_doc, dict):
                 raise ValueError("Remote actor document is not an object")
         else:
             actor_doc = await self._http_get_json(actor_uri)
         inbox_uri = actor_doc.get("inbox")
         outbox_uri = actor_doc.get("outbox")
-        preferred_username = actor_doc.get("preferredUsername") or actor_uri.rsplit("/", 1)[-1]
+        preferred_username = (
+            actor_doc.get("preferredUsername") or actor_uri.rsplit("/", 1)[-1]
+        )
         public_key = actor_doc.get("publicKey", {}) or {}
         public_key_pem = public_key.get("publicKeyPem", "")
         endpoints = actor_doc.get("endpoints", {}) or {}
@@ -552,8 +640,14 @@ class ActivityPubManager:
             actor_uri=remote_actor.actor_uri,
         )
         # ``remote``: known here (a DM, a friend request), but not a member until they join through the join policy.
-        user = self.user_manager.sign_up(username=username, password=generated_password, membership_status="remote")
-        remote_domain = remote_actor.actor_uri.split("/")[2] if "://" in remote_actor.actor_uri else ""
+        user = self.user_manager.sign_up(
+            username=username, password=generated_password, membership_status="remote"
+        )
+        remote_domain = (
+            remote_actor.actor_uri.split("/")[2]
+            if "://" in remote_actor.actor_uri
+            else ""
+        )
         self.database_handler.update_user_origin_server(
             user_id=str(user.user_id), origin_server=remote_domain or "remote"
         )
@@ -617,7 +711,8 @@ class ActivityPubManager:
         except Exception as exc:
             logger.warning(
                 "Friend handle resolution failed: handle={h} err={e}",
-                h=handle, e=str(exc),
+                h=handle,
+                e=str(exc),
             )
             return None
         return self._ensure_remote_shadow_user(remote_actor=remote_actor)
@@ -644,7 +739,7 @@ class ActivityPubManager:
         # comparison ignores the wire scheme the operator picked.
         for scheme in ("https://", "http://"):
             if base.startswith(scheme):
-                base = base[len(scheme):]
+                base = base[len(scheme) :]
                 break
         return normalized == base.lower()
 
@@ -659,7 +754,9 @@ class ActivityPubManager:
             uuid.UUID(normalized_peer)
             user = self.database_handler.get_user(user_id=normalized_peer)
             if user is not None:
-                actor = self.ensure_local_actor(user_id=str(user.user_id), base_url=base_url)
+                actor = self.ensure_local_actor(
+                    user_id=str(user.user_id), base_url=base_url
+                )
                 return ActivityPubPeer(
                     actor_uri=actor.actor_uri,
                     preferred_username=actor.preferred_username,
@@ -673,7 +770,9 @@ class ActivityPubManager:
             pass
 
         # Local username
-        local_actor = self.ensure_local_actor_by_username(username=normalized_peer, base_url=base_url)
+        local_actor = self.ensure_local_actor_by_username(
+            username=normalized_peer, base_url=base_url
+        )
         if local_actor is not None:
             return ActivityPubPeer(
                 actor_uri=local_actor.actor_uri,
@@ -686,7 +785,9 @@ class ActivityPubManager:
             )
 
         # Actor URI
-        if normalized_peer.startswith("http://") or normalized_peer.startswith("https://"):
+        if normalized_peer.startswith("http://") or normalized_peer.startswith(
+            "https://"
+        ):
             remote_actor = await self.fetch_remote_actor(actor_uri=normalized_peer)
             return ActivityPubPeer(
                 actor_uri=remote_actor.actor_uri,
@@ -711,7 +812,9 @@ class ActivityPubManager:
             shared_inbox_uri=remote_actor.shared_inbox_uri,
         )
 
-    async def send_follow(self, local_user_id: str, remote_handle: str, base_url: str) -> dict:
+    async def send_follow(
+        self, local_user_id: str, remote_handle: str, base_url: str
+    ) -> dict:
         """
         Send ActivityPub Follow from a local user to a remote actor.
         """
@@ -745,7 +848,9 @@ class ActivityPubManager:
         )
 
         delivery_target = remote_peer.shared_inbox_uri or remote_peer.inbox_uri
-        await self._http_post_json(url=delivery_target, payload=activity, signing_actor=local_actor)
+        await self._http_post_json(
+            url=delivery_target, payload=activity, signing_actor=local_actor
+        )
         return {
             "activity_id": activity_uri,
             "target_actor": remote_peer.actor_uri,
@@ -765,7 +870,7 @@ class ActivityPubManager:
         prefix = f"{base_url}/ap/objects/"
         if not object_uri.startswith(prefix):
             return None
-        candidate_id = object_uri[len(prefix):]
+        candidate_id = object_uri[len(prefix) :]
         if not candidate_id:
             return None
         return self.database_handler.get_message_by_id(message_id=candidate_id)
@@ -808,20 +913,19 @@ class ActivityPubManager:
         # body is just an a11y hint). The check below also strips
         # noise from the attachments list — entries with no URL
         # don't count as a real attachment.
-        has_real_attachment = any(
-            _attachment_url(item) for item in (attachments or [])
-        )
+        has_real_attachment = any(_attachment_url(item) for item in (attachments or []))
         if (
-            (not isinstance(message, str) or not message.strip())
-            and not has_real_attachment
-        ):
+            not isinstance(message, str) or not message.strip()
+        ) and not has_real_attachment:
             raise ValueError(
                 "Direct message must include a body or at least one attachment"
             )
 
         local_actor = self.ensure_local_actor(user_id=local_user_id, base_url=base_url)
         peer_info = await self._resolve_peer(peer=peer, base_url=base_url)
-        conversation_id = self._conversation_id(local_actor.actor_uri, peer_info.actor_uri)
+        conversation_id = self._conversation_id(
+            local_actor.actor_uri, peer_info.actor_uri
+        )
 
         # Persist local copy
         local_message = self.messages_manager.send_direct_message(
@@ -835,7 +939,9 @@ class ActivityPubManager:
         )
         # Both people are on record from the first message, so the sender's own conversation list
         # shows it before the other person has replied.
-        self.database_handler.record_dm_members(conversation_id, [str(local_user_id), peer_info.user_id])
+        self.database_handler.record_dm_members(
+            conversation_id, [str(local_user_id), peer_info.user_id]
+        )
 
         if peer_info.is_local and peer_info.user_id:
             await self.websockets_manager.broadcast_to_user(
@@ -847,11 +953,17 @@ class ActivityPubManager:
                     "sender_user_id": str(local_user_id),
                     "message": message,
                     "sent_at": (
-                        local_message.sent_at.isoformat() if local_message.sent_at else None
+                        local_message.sent_at.isoformat()
+                        if local_message.sent_at
+                        else None
                     ),
                     "attachments": attachments or [],
                     "reply_to_message_id": reply_to_message_id,
-                    "reply_to": self.messages_manager.reply_preview(reply_to_message_id) if reply_to_message_id else None,
+                    "reply_to": (
+                        self.messages_manager.reply_preview(reply_to_message_id)
+                        if reply_to_message_id
+                        else None
+                    ),
                     "forwarded_from_message_id": forwarded_from_message_id,
                     "federated": False,
                     **self._sender_fields(local_user_id),
@@ -866,9 +978,7 @@ class ActivityPubManager:
 
         # Remote ActivityPub DM delivery
         published_at = (
-            sent_at
-            if sent_at
-            else datetime.datetime.now(datetime.timezone.utc).isoformat()
+            sent_at if sent_at else datetime.datetime.now(datetime.UTC).isoformat()
         )
         # Deterministic from message_id (not a random uuid) so a later edit
         # or delete can federate an Update/Delete against the SAME object
@@ -899,16 +1009,27 @@ class ActivityPubManager:
             "pufferblow:kind": "dm",
         }
         if reply_to_message_id:
-            parent_row = self.database_handler.get_message_by_id(message_id=reply_to_message_id)
+            parent_row = self.database_handler.get_message_by_id(
+                message_id=reply_to_message_id
+            )
             if parent_row is not None:
-                note_object["inReplyTo"] = self._object_uri_for_message(parent_row, base_url)
+                note_object["inReplyTo"] = self._object_uri_for_message(
+                    parent_row, base_url
+                )
         if forwarded_from_message_id:
-            source_row = self.database_handler.get_message_by_id(message_id=forwarded_from_message_id)
+            source_row = self.database_handler.get_message_by_id(
+                message_id=forwarded_from_message_id
+            )
             if source_row is not None:
-                note_object["pufferblow:forwardedFrom"] = self._object_uri_for_message(source_row, base_url)
+                note_object["pufferblow:forwardedFrom"] = self._object_uri_for_message(
+                    source_row, base_url
+                )
         activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
         activity = {
-            "@context": [self.ACTIVITYSTREAMS_CONTEXT, {"pufferblow": f"{base_url}/ns#"}],
+            "@context": [
+                self.ACTIVITYSTREAMS_CONTEXT,
+                {"pufferblow": f"{base_url}/ns#"},
+            ],
             "id": activity_uri,
             "type": "Create",
             "actor": local_actor.actor_uri,
@@ -924,7 +1045,9 @@ class ActivityPubManager:
             object_uri=object_uri,
         )
         delivery_target = peer_info.shared_inbox_uri or peer_info.inbox_uri
-        await self._http_post_json(url=delivery_target, payload=activity, signing_actor=local_actor)
+        await self._http_post_json(
+            url=delivery_target, payload=activity, signing_actor=local_actor
+        )
         return {
             "conversation_id": conversation_id,
             "message_id": str(local_message.message_id),
@@ -936,7 +1059,7 @@ class ActivityPubManager:
 
     async def _resolve_dm_peer_actor(
         self, *, conversation_id: str, viewer_user_id: str, base_url: str
-    ) -> "ActivityPubPeer | None":
+    ) -> ActivityPubPeer | None:
         """Resolve the other participant in a DM conversation.
 
         Same approach `list_dm_conversations` already uses. Returns `None`
@@ -951,7 +1074,9 @@ class ActivityPubManager:
         if peer_user_id is None:
             return None
 
-        peer_actor_row = self.database_handler.get_activitypub_actor_by_user_id(user_id=peer_user_id)
+        peer_actor_row = self.database_handler.get_activitypub_actor_by_user_id(
+            user_id=peer_user_id
+        )
         if peer_actor_row is not None:
             return ActivityPubPeer(
                 actor_uri=peer_actor_row.actor_uri,
@@ -962,7 +1087,9 @@ class ActivityPubManager:
                 outbox_uri=peer_actor_row.outbox_uri,
                 shared_inbox_uri=peer_actor_row.shared_inbox_uri,
             )
-        local_peer_actor = self.ensure_local_actor(user_id=peer_user_id, base_url=base_url)
+        local_peer_actor = self.ensure_local_actor(
+            user_id=peer_user_id, base_url=base_url
+        )
         return ActivityPubPeer(
             actor_uri=local_peer_actor.actor_uri,
             preferred_username=local_peer_actor.preferred_username,
@@ -990,7 +1117,9 @@ class ActivityPubManager:
 
         local_actor = self.ensure_local_actor(user_id=local_user_id, base_url=base_url)
         peer = await self._resolve_dm_peer_actor(
-            conversation_id=message_row.conversation_id, viewer_user_id=local_user_id, base_url=base_url
+            conversation_id=message_row.conversation_id,
+            viewer_user_id=local_user_id,
+            base_url=base_url,
         )
         if peer is None or peer.is_local:
             return None
@@ -1020,10 +1149,14 @@ class ActivityPubManager:
             object_uri=object_uri,
         )
         delivery_target = peer.shared_inbox_uri or peer.inbox_uri
-        await self._http_post_json(url=delivery_target, payload=activity, signing_actor=local_actor)
+        await self._http_post_json(
+            url=delivery_target, payload=activity, signing_actor=local_actor
+        )
         return {"activity_id": activity_uri, "delivery_target": delivery_target}
 
-    async def send_delete(self, local_user_id: str, message_id: str, base_url: str) -> dict | None:
+    async def send_delete(
+        self, local_user_id: str, message_id: str, base_url: str
+    ) -> dict | None:
         """Federate a DM deletion as an ActivityPub Delete.
 
         Same "nothing to federate" cases as `send_update`. Must be called
@@ -1036,7 +1169,9 @@ class ActivityPubManager:
 
         local_actor = self.ensure_local_actor(user_id=local_user_id, base_url=base_url)
         peer = await self._resolve_dm_peer_actor(
-            conversation_id=message_row.conversation_id, viewer_user_id=local_user_id, base_url=base_url
+            conversation_id=message_row.conversation_id,
+            viewer_user_id=local_user_id,
+            base_url=base_url,
         )
         if peer is None or peer.is_local:
             return None
@@ -1059,7 +1194,9 @@ class ActivityPubManager:
             object_uri=object_uri,
         )
         delivery_target = peer.shared_inbox_uri or peer.inbox_uri
-        await self._http_post_json(url=delivery_target, payload=activity, signing_actor=local_actor)
+        await self._http_post_json(
+            url=delivery_target, payload=activity, signing_actor=local_actor
+        )
         return {"activity_id": activity_uri, "delivery_target": delivery_target}
 
     def _local_conversation_id(self, user_a: str, user_b: str) -> str | None:
@@ -1069,7 +1206,10 @@ class ActivityPubManager:
         so no address a request carried may decide where it goes. Both actors are made when the call starts
         (``prepare_dm_call``), the same way sending a direct message makes them.
         """
-        actors = [self.database_handler.get_activitypub_actor_by_user_id(user_id=str(u)) for u in (user_a, user_b)]
+        actors = [
+            self.database_handler.get_activitypub_actor_by_user_id(user_id=str(u))
+            for u in (user_a, user_b)
+        ]
         if not all(actors):
             return None
         return self._conversation_id(actors[0].actor_uri, actors[1].actor_uri)
@@ -1106,7 +1246,12 @@ class ActivityPubManager:
                     "duration_seconds": int(call.get("duration_seconds") or 0),
                 },
             }
-            row = self.messages_manager.send_direct_message(user_id=caller, conversation_id=conversation_id, message="", attachments=[entry])
+            row = self.messages_manager.send_direct_message(
+                user_id=caller,
+                conversation_id=conversation_id,
+                message="",
+                attachments=[entry],
+            )
             self.database_handler.record_dm_members(conversation_id, [caller, callee])
             frame = {
                 "type": "message",
@@ -1123,7 +1268,9 @@ class ActivityPubManager:
                 **self._sender_fields(caller),
             }
             for user_id in (caller, callee):
-                await self.websockets_manager.broadcast_to_user(user_id=user_id, message=frame)
+                await self.websockets_manager.broadcast_to_user(
+                    user_id=user_id, message=frame
+                )
         except Exception as exc:
             logger.warning(f"Could not record a DM call in its conversation: {exc}")
 
@@ -1151,8 +1298,12 @@ class ActivityPubManager:
         )
         if peer_user_id is None:
             return None
-        viewer = self.database_handler.get_activitypub_actor_by_user_id(user_id=viewer_user_id)
-        peer = self.database_handler.get_activitypub_actor_by_user_id(user_id=peer_user_id)
+        viewer = self.database_handler.get_activitypub_actor_by_user_id(
+            user_id=viewer_user_id
+        )
+        peer = self.database_handler.get_activitypub_actor_by_user_id(
+            user_id=peer_user_id
+        )
         if viewer is None or peer is None or not peer.is_local:
             return None
         if self._conversation_id(viewer.actor_uri, peer.actor_uri) != conversation_id:
@@ -1170,18 +1321,26 @@ class ActivityPubManager:
             if row is None or not row.conversation_id:
                 return
             peer = await self._resolve_dm_peer_actor(
-                conversation_id=row.conversation_id, viewer_user_id=local_user_id, base_url=base_url
+                conversation_id=row.conversation_id,
+                viewer_user_id=local_user_id,
+                base_url=base_url,
             )
             if peer is None or not peer.is_local or not peer.user_id:
                 return
             await self.websockets_manager.broadcast_to_user(
                 user_id=peer.user_id,
-                message={**payload, "conversation_id": row.conversation_id, "message_id": str(message_id)},
+                message={
+                    **payload,
+                    "conversation_id": row.conversation_id,
+                    "message_id": str(message_id),
+                },
             )
         except Exception as exc:
             logger.warning(f"Local DM peer notification failed: {exc}")
 
-    async def send_undo_follow(self, local_user_id: str, remote_handle: str, base_url: str) -> dict:
+    async def send_undo_follow(
+        self, local_user_id: str, remote_handle: str, base_url: str
+    ) -> dict:
         """Unfollow: send Undo(Follow) and drop the local follow row.
 
         Mirrors `send_follow`'s peer resolution. Raises if there's no
@@ -1191,10 +1350,13 @@ class ActivityPubManager:
         local_actor = self.ensure_local_actor(user_id=local_user_id, base_url=base_url)
         remote_peer = await self._resolve_peer(peer=remote_handle, base_url=base_url)
         if remote_peer.is_local:
-            raise ValueError("Unfollow target must be remote for federation follow flow")
+            raise ValueError(
+                "Unfollow target must be remote for federation follow flow"
+            )
 
         existing = self.database_handler.get_activitypub_follow(
-            local_actor_uri=local_actor.actor_uri, remote_actor_uri=remote_peer.actor_uri
+            local_actor_uri=local_actor.actor_uri,
+            remote_actor_uri=remote_peer.actor_uri,
         )
         if existing is None or existing.direction != "outgoing":
             raise ValueError("No outgoing follow found for this peer to undo")
@@ -1220,11 +1382,18 @@ class ActivityPubManager:
             object_uri=existing.follow_activity_uri,
         )
         self.database_handler.delete_activitypub_follow(
-            local_actor_uri=local_actor.actor_uri, remote_actor_uri=remote_peer.actor_uri
+            local_actor_uri=local_actor.actor_uri,
+            remote_actor_uri=remote_peer.actor_uri,
         )
         delivery_target = remote_peer.shared_inbox_uri or remote_peer.inbox_uri
-        await self._http_post_json(url=delivery_target, payload=activity, signing_actor=local_actor)
-        return {"activity_id": activity_uri, "target_actor": remote_peer.actor_uri, "delivery_target": delivery_target}
+        await self._http_post_json(
+            url=delivery_target, payload=activity, signing_actor=local_actor
+        )
+        return {
+            "activity_id": activity_uri,
+            "target_actor": remote_peer.actor_uri,
+            "delivery_target": delivery_target,
+        }
 
     def user_can_access_dm_message(self, user_id: str, row, base_url: str) -> bool:
         """Is `user_id` one of the two participants in `row`'s conversation?
@@ -1241,7 +1410,9 @@ class ActivityPubManager:
             return True
 
         my_actor = self.ensure_local_actor(user_id=user_id, base_url=base_url)
-        sender_actor_row = self.database_handler.get_activitypub_actor_by_user_id(user_id=str(row.sender_id))
+        sender_actor_row = self.database_handler.get_activitypub_actor_by_user_id(
+            user_id=str(row.sender_id)
+        )
         sender_actor_uri = (
             sender_actor_row.actor_uri
             if sender_actor_row is not None
@@ -1250,7 +1421,9 @@ class ActivityPubManager:
         expected = self._conversation_id(my_actor.actor_uri, sender_actor_uri)
         return expected == row.conversation_id
 
-    async def _federate_dm_reaction(self, *, row, local_user_id: str, emoji: str, added: bool, base_url: str) -> None:
+    async def _federate_dm_reaction(
+        self, *, row, local_user_id: str, emoji: str, added: bool, base_url: str
+    ) -> None:
         """Best-effort: tell the DM peer about a reaction add/remove.
 
         No-ops when the peer is local (nothing to federate) or the message
@@ -1266,7 +1439,9 @@ class ActivityPubManager:
 
         local_actor = self.ensure_local_actor(user_id=local_user_id, base_url=base_url)
         peer = await self._resolve_dm_peer_actor(
-            conversation_id=row.conversation_id, viewer_user_id=local_user_id, base_url=base_url
+            conversation_id=row.conversation_id,
+            viewer_user_id=local_user_id,
+            base_url=base_url,
         )
         if peer is None or peer.is_local:
             return
@@ -1302,11 +1477,20 @@ class ActivityPubManager:
             object_uri=object_uri,
         )
         await self._http_post_json(
-            url=peer.shared_inbox_uri or peer.inbox_uri, payload=activity, signing_actor=local_actor
+            url=peer.shared_inbox_uri or peer.inbox_uri,
+            payload=activity,
+            signing_actor=local_actor,
         )
 
     async def _notify_dm_reaction(
-        self, *, row, local_user_id: str, emoji: str, added: bool, base_url: str, reactions: list[dict]
+        self,
+        *,
+        row,
+        local_user_id: str,
+        emoji: str,
+        added: bool,
+        base_url: str,
+        reactions: list[dict],
     ) -> None:
         """Tell the OTHER participant about a reaction add/remove.
 
@@ -1317,7 +1501,9 @@ class ActivityPubManager:
         committed.
         """
         peer = await self._resolve_dm_peer_actor(
-            conversation_id=row.conversation_id, viewer_user_id=local_user_id, base_url=base_url
+            conversation_id=row.conversation_id,
+            viewer_user_id=local_user_id,
+            base_url=base_url,
         )
         if peer is not None and peer.is_local and peer.user_id:
             try:
@@ -1337,11 +1523,19 @@ class ActivityPubManager:
                 logger.warning(f"DM reaction WS broadcast failed: {exc}")
             return
         try:
-            await self._federate_dm_reaction(row=row, local_user_id=local_user_id, emoji=emoji, added=added, base_url=base_url)
+            await self._federate_dm_reaction(
+                row=row,
+                local_user_id=local_user_id,
+                emoji=emoji,
+                added=added,
+                base_url=base_url,
+            )
         except Exception as exc:
             logger.warning(f"DM reaction federation failed: {exc}")
 
-    async def add_dm_reaction(self, local_user_id: str, message_id: str, emoji: str, base_url: str) -> dict:
+    async def add_dm_reaction(
+        self, local_user_id: str, message_id: str, emoji: str, base_url: str
+    ) -> dict:
         """Add a reaction to a DM message, authorized by conversation membership."""
         row = self.database_handler.get_message_by_id(message_id=message_id)
         if row is None or not row.conversation_id:
@@ -1349,15 +1543,26 @@ class ActivityPubManager:
         if not self.user_can_access_dm_message(local_user_id, row, base_url):
             raise PermissionError("Not a participant in this conversation")
 
-        changed = self.messages_manager.add_reaction(message_id=message_id, user_id=local_user_id, emoji=emoji)
-        summary = self.messages_manager.get_reaction_summary(message_id=message_id, viewer_user_id=local_user_id)
+        changed = self.messages_manager.add_reaction(
+            message_id=message_id, user_id=local_user_id, emoji=emoji
+        )
+        summary = self.messages_manager.get_reaction_summary(
+            message_id=message_id, viewer_user_id=local_user_id
+        )
         if changed:
             await self._notify_dm_reaction(
-                row=row, local_user_id=local_user_id, emoji=emoji, added=True, base_url=base_url, reactions=summary
+                row=row,
+                local_user_id=local_user_id,
+                emoji=emoji,
+                added=True,
+                base_url=base_url,
+                reactions=summary,
             )
         return {"changed": changed, "emoji": emoji, "reactions": summary}
 
-    async def remove_dm_reaction(self, local_user_id: str, message_id: str, emoji: str, base_url: str) -> dict:
+    async def remove_dm_reaction(
+        self, local_user_id: str, message_id: str, emoji: str, base_url: str
+    ) -> dict:
         """Remove a reaction from a DM message, authorized by conversation membership."""
         row = self.database_handler.get_message_by_id(message_id=message_id)
         if row is None or not row.conversation_id:
@@ -1365,15 +1570,26 @@ class ActivityPubManager:
         if not self.user_can_access_dm_message(local_user_id, row, base_url):
             raise PermissionError("Not a participant in this conversation")
 
-        changed = self.messages_manager.remove_reaction(message_id=message_id, user_id=local_user_id, emoji=emoji)
-        summary = self.messages_manager.get_reaction_summary(message_id=message_id, viewer_user_id=local_user_id)
+        changed = self.messages_manager.remove_reaction(
+            message_id=message_id, user_id=local_user_id, emoji=emoji
+        )
+        summary = self.messages_manager.get_reaction_summary(
+            message_id=message_id, viewer_user_id=local_user_id
+        )
         if changed:
             await self._notify_dm_reaction(
-                row=row, local_user_id=local_user_id, emoji=emoji, added=False, base_url=base_url, reactions=summary
+                row=row,
+                local_user_id=local_user_id,
+                emoji=emoji,
+                added=False,
+                base_url=base_url,
+                reactions=summary,
             )
         return {"changed": changed, "emoji": emoji, "reactions": summary}
 
-    async def forward_message(self, local_user_id: str, source_message, peer: str, base_url: str) -> dict:
+    async def forward_message(
+        self, local_user_id: str, source_message, peer: str, base_url: str
+    ) -> dict:
         """Forward an existing message (channel or DM) to a DM peer.
 
         Re-sends the source's decrypted content and attachments through
@@ -1402,7 +1618,13 @@ class ActivityPubManager:
         )
 
     async def verify_inbox_signature(
-        self, *, method: str, path: str, headers, raw_body: bytes, claimed_actor_uri: str
+        self,
+        *,
+        method: str,
+        path: str,
+        headers,
+        raw_body: bytes,
+        claimed_actor_uri: str,
     ) -> None:
         """Verify an inbound activity's HTTP Signature, or raise `ValueError`.
 
@@ -1422,7 +1644,9 @@ class ActivityPubManager:
         )
 
         config = getattr(self.database_handler, "config", None)
-        if config is not None and not getattr(config, "ACTIVITYPUB_REQUIRE_HTTP_SIGNATURES", True):
+        if config is not None and not getattr(
+            config, "ACTIVITYPUB_REQUIRE_HTTP_SIGNATURES", True
+        ):
             return
 
         try:
@@ -1461,7 +1685,12 @@ class ActivityPubManager:
         # The instance decides who it federates with before anything is stored or acted on.
         decision = self.peer_policy.decide_inbound(host_of(actor_uri))
         if not decision.allowed:
-            logger.info("Refused {activity_type} from {host}: {reason}", activity_type=activity_type, host=host_of(actor_uri), reason=decision.reason)
+            logger.info(
+                "Refused {activity_type} from {host}: {reason}",
+                activity_type=activity_type,
+                host=host_of(actor_uri),
+                reason=decision.reason,
+            )
             raise FederationRefused(host_of(actor_uri), decision.reason)
 
         provided_activity_id = str(activity.get("id") or "").strip()
@@ -1490,7 +1719,9 @@ class ActivityPubManager:
         )
 
         if activity_type == "Follow":
-            return await self._handle_follow(activity=activity, base_url=base_url, target_actor_uri=target_actor_uri)
+            return await self._handle_follow(
+                activity=activity, base_url=base_url, target_actor_uri=target_actor_uri
+            )
 
         if activity_type == "Accept":
             return self._handle_accept(activity=activity)
@@ -1499,7 +1730,9 @@ class ActivityPubManager:
             return await self._handle_create(activity=activity, base_url=base_url)
 
         if activity_type == "Ping":
-            return await self._handle_ping(activity=activity, base_url=base_url, target_actor_uri=target_actor_uri)
+            return await self._handle_ping(
+                activity=activity, base_url=base_url, target_actor_uri=target_actor_uri
+            )
 
         if activity_type == "PingAck":
             return await self._handle_ping_ack(activity=activity, base_url=base_url)
@@ -1519,16 +1752,24 @@ class ActivityPubManager:
         if activity_type == "Like":
             return await self._handle_like(activity=activity, base_url=base_url)
 
-        return {"processed": True, "activity_type": activity_type, "action": "stored_only"}
+        return {
+            "processed": True,
+            "activity_type": activity_type,
+            "action": "stored_only",
+        }
 
-    async def _handle_follow(self, activity: dict, base_url: str, target_actor_uri: str | None) -> dict:
+    async def _handle_follow(
+        self, activity: dict, base_url: str, target_actor_uri: str | None
+    ) -> dict:
         """Handle follow."""
         remote_actor_uri = str(activity.get("actor"))
         object_actor_uri = str(activity.get("object") or target_actor_uri or "").strip()
         if not object_actor_uri:
             raise ValueError("Follow activity missing local target actor")
 
-        local_actor = self.database_handler.get_activitypub_actor_by_uri(object_actor_uri)
+        local_actor = self.database_handler.get_activitypub_actor_by_uri(
+            object_actor_uri
+        )
         if local_actor is None:
             raise ValueError("Target actor not found on this instance")
 
@@ -1568,7 +1809,11 @@ class ActivityPubManager:
         actor_uri = str(activity.get("actor", ""))
         obj = activity.get("object", {})
         if not isinstance(obj, dict):
-            return {"processed": True, "activity_type": "Accept", "action": "stored_only"}
+            return {
+                "processed": True,
+                "activity_type": "Accept",
+                "action": "stored_only",
+            }
 
         follow_object_uri = str(obj.get("object", ""))
         follower_uri = str(obj.get("actor", ""))
@@ -1577,7 +1822,11 @@ class ActivityPubManager:
                 local_actor_uri=follower_uri,
                 remote_actor_uri=actor_uri,
             )
-        return {"processed": True, "activity_type": "Accept", "action": "follow_marked_accepted"}
+        return {
+            "processed": True,
+            "activity_type": "Accept",
+            "action": "follow_marked_accepted",
+        }
 
     def _handle_undo(self, activity: dict, base_url: str) -> dict:
         """Handle Undo — `Undo(Follow)` (an unfollow) or `Undo(Like)` (un-react)."""
@@ -1588,16 +1837,36 @@ class ActivityPubManager:
 
         if inner_type == "Like":
             target_uri = str(obj.get("object", "")).strip()
-            row = self._local_message_from_object_uri(target_uri, base_url) if target_uri else None
+            row = (
+                self._local_message_from_object_uri(target_uri, base_url)
+                if target_uri
+                else None
+            )
             if row is None:
-                return {"processed": True, "activity_type": "Undo", "action": "message_not_found"}
-            emoji = str(obj.get("content") or "\U0001F44D")
+                return {
+                    "processed": True,
+                    "activity_type": "Undo",
+                    "action": "message_not_found",
+                }
+            emoji = str(obj.get("content") or "\U0001f44d")
             remote_actor_uri = str(activity.get("actor", "")).strip()
-            remote_actor_row = self.database_handler.get_activitypub_actor_by_uri(remote_actor_uri)
-            reactor_user_id = str(remote_actor_row.user_id) if remote_actor_row and remote_actor_row.user_id else None
+            remote_actor_row = self.database_handler.get_activitypub_actor_by_uri(
+                remote_actor_uri
+            )
+            reactor_user_id = (
+                str(remote_actor_row.user_id)
+                if remote_actor_row and remote_actor_row.user_id
+                else None
+            )
             if not reactor_user_id:
-                return {"processed": True, "activity_type": "Undo", "action": "stored_only"}
-            removed = self.messages_manager.remove_reaction(message_id=row.message_id, user_id=reactor_user_id, emoji=emoji)
+                return {
+                    "processed": True,
+                    "activity_type": "Undo",
+                    "action": "stored_only",
+                }
+            removed = self.messages_manager.remove_reaction(
+                message_id=row.message_id, user_id=reactor_user_id, emoji=emoji
+            )
             return {
                 "processed": True,
                 "activity_type": "Undo",
@@ -1629,12 +1898,20 @@ class ActivityPubManager:
         """
         obj = activity.get("object", {})
         if not isinstance(obj, dict) or str(obj.get("type", "")) != "Follow":
-            return {"processed": True, "activity_type": "Reject", "action": "stored_only"}
+            return {
+                "processed": True,
+                "activity_type": "Reject",
+                "action": "stored_only",
+            }
 
         remote_actor_uri = str(activity.get("actor", "")).strip()  # who rejected us
         local_actor_uri = str(obj.get("actor", "")).strip()  # us, the original follower
         if not local_actor_uri or not remote_actor_uri:
-            return {"processed": True, "activity_type": "Reject", "action": "stored_only"}
+            return {
+                "processed": True,
+                "activity_type": "Reject",
+                "action": "stored_only",
+            }
 
         removed = self.database_handler.delete_activitypub_follow(
             local_actor_uri=local_actor_uri, remote_actor_uri=remote_actor_uri
@@ -1653,14 +1930,28 @@ class ActivityPubManager:
         obj = activity.get("object")
         object_uri = str(obj.get("id") if isinstance(obj, dict) else obj or "").strip()
         if not object_uri:
-            return {"processed": True, "activity_type": "Delete", "action": "stored_only"}
+            return {
+                "processed": True,
+                "activity_type": "Delete",
+                "action": "stored_only",
+            }
 
         row = self.database_handler.get_message_by_remote_object_uri(object_uri)
         if row is None:
-            return {"processed": True, "activity_type": "Delete", "action": "message_not_found"}
+            return {
+                "processed": True,
+                "activity_type": "Delete",
+                "action": "message_not_found",
+            }
 
-        self.messages_manager.delete_message(message_id=row.message_id, channel_id=row.channel_id)
-        return {"processed": True, "activity_type": "Delete", "action": "message_deleted"}
+        self.messages_manager.delete_message(
+            message_id=row.message_id, channel_id=row.channel_id
+        )
+        return {
+            "processed": True,
+            "activity_type": "Delete",
+            "action": "message_deleted",
+        }
 
     def _handle_update(self, activity: dict) -> dict:
         """Handle Update(Note) — resolves via `remote_object_uri` and applies
@@ -1668,25 +1959,49 @@ class ActivityPubManager:
         """
         obj = activity.get("object", {})
         if not isinstance(obj, dict) or str(obj.get("type", "")) != "Note":
-            return {"processed": True, "activity_type": "Update", "action": "stored_only"}
+            return {
+                "processed": True,
+                "activity_type": "Update",
+                "action": "stored_only",
+            }
 
         object_uri = str(obj.get("id") or "").strip()
         if not object_uri:
-            return {"processed": True, "activity_type": "Update", "action": "stored_only"}
+            return {
+                "processed": True,
+                "activity_type": "Update",
+                "action": "stored_only",
+            }
 
         row = self.database_handler.get_message_by_remote_object_uri(object_uri)
         if row is None:
-            return {"processed": True, "activity_type": "Update", "action": "message_not_found"}
+            return {
+                "processed": True,
+                "activity_type": "Update",
+                "action": "message_not_found",
+            }
 
         new_content = self._clean_html_to_text(str(obj.get("content", "")))
         try:
             self.messages_manager.edit_message(
-                message_id=row.message_id, editor_user_id=str(row.sender_id), new_body=new_content
+                message_id=row.message_id,
+                editor_user_id=str(row.sender_id),
+                new_body=new_content,
             )
         except (PermissionError, ValueError) as exc:
-            logger.warning(f"Inbound Update could not be applied to {row.message_id}: {exc}")
-            return {"processed": True, "activity_type": "Update", "action": "edit_rejected"}
-        return {"processed": True, "activity_type": "Update", "action": "message_updated"}
+            logger.warning(
+                f"Inbound Update could not be applied to {row.message_id}: {exc}"
+            )
+            return {
+                "processed": True,
+                "activity_type": "Update",
+                "action": "edit_rejected",
+            }
+        return {
+            "processed": True,
+            "activity_type": "Update",
+            "action": "message_updated",
+        }
 
     async def _handle_like(self, activity: dict, base_url: str) -> dict:
         """Handle Like — a remote peer reacting to a message of ours.
@@ -1705,24 +2020,41 @@ class ActivityPubManager:
 
         row = self._local_message_from_object_uri(object_uri, base_url)
         if row is None:
-            return {"processed": True, "activity_type": "Like", "action": "message_not_found"}
+            return {
+                "processed": True,
+                "activity_type": "Like",
+                "action": "message_not_found",
+            }
 
-        emoji = str((activity.get("content") if isinstance(activity, dict) else None) or "\U0001F44D")
+        emoji = str(
+            (activity.get("content") if isinstance(activity, dict) else None)
+            or "\U0001f44d"
+        )
         remote_actor_uri = str(activity.get("actor", "")).strip()
         remote_actor = await self.fetch_remote_actor(actor_uri=remote_actor_uri)
         reactor_user_id = self._ensure_remote_shadow_user(remote_actor=remote_actor)
 
-        self.messages_manager.add_reaction(message_id=row.message_id, user_id=reactor_user_id, emoji=emoji)
+        self.messages_manager.add_reaction(
+            message_id=row.message_id, user_id=reactor_user_id, emoji=emoji
+        )
         return {"processed": True, "activity_type": "Like", "action": "reaction_added"}
 
     async def _handle_create(self, activity: dict, base_url: str) -> dict:
         """Handle create."""
         obj = activity.get("object", {})
         if not isinstance(obj, dict):
-            return {"processed": True, "activity_type": "Create", "action": "stored_only"}
+            return {
+                "processed": True,
+                "activity_type": "Create",
+                "action": "stored_only",
+            }
 
         if str(obj.get("type", "")) != "Note":
-            return {"processed": True, "activity_type": "Create", "action": "non_note_ignored"}
+            return {
+                "processed": True,
+                "activity_type": "Create",
+                "action": "non_note_ignored",
+            }
 
         remote_actor_uri = str(activity.get("actor"))
         remote_actor = await self.fetch_remote_actor(actor_uri=remote_actor_uri)
@@ -1743,11 +2075,19 @@ class ActivityPubManager:
                 local_targets.append(actor)
 
         if not local_targets:
-            return {"processed": True, "activity_type": "Create", "action": "no_local_recipient"}
+            return {
+                "processed": True,
+                "activity_type": "Create",
+                "action": "no_local_recipient",
+            }
 
         text_message = self._clean_html_to_text(str(obj.get("content", "")))
         # A peer whose media switch is off can send words but not pictures or files.
-        raw_attachments = (obj.get("attachment", []) or []) if self.peer_policy.policy_for(host_of(remote_actor_uri))["media"] else []
+        raw_attachments = (
+            (obj.get("attachment", []) or [])
+            if self.peer_policy.policy_for(host_of(remote_actor_uri))["media"]
+            else []
+        )
         attachments: list[str] = []
         for item in raw_attachments:
             if isinstance(item, str):
@@ -1764,7 +2104,9 @@ class ActivityPubManager:
         reply_to_uri = str(obj.get("inReplyTo") or "").strip()
         reply_to_message_id = None
         if reply_to_uri:
-            parent = self.database_handler.get_message_by_remote_object_uri(reply_to_uri)
+            parent = self.database_handler.get_message_by_remote_object_uri(
+                reply_to_uri
+            )
             if parent is None:
                 parent = self._local_message_from_object_uri(reply_to_uri, base_url)
             if parent is not None:
@@ -1794,10 +2136,16 @@ class ActivityPubManager:
                     "message_id": str(message_obj.message_id),
                     "sender_user_id": str(sender_user_id),
                     "message": text_message,
-                    "sent_at": message_obj.sent_at.isoformat() if message_obj.sent_at else None,
+                    "sent_at": (
+                        message_obj.sent_at.isoformat() if message_obj.sent_at else None
+                    ),
                     "attachments": attachments,
                     "reply_to_message_id": reply_to_message_id,
-                    "reply_to": self.messages_manager.reply_preview(reply_to_message_id) if reply_to_message_id else None,
+                    "reply_to": (
+                        self.messages_manager.reply_preview(reply_to_message_id)
+                        if reply_to_message_id
+                        else None
+                    ),
                     **self._sender_fields(sender_user_id),
                     "federated": True,
                     "remote_actor_uri": remote_actor.actor_uri,
@@ -1824,7 +2172,9 @@ class ActivityPubManager:
         If no PingManager is wired (e.g. in tests), falls back to stored-only.
         """
         if self.ping_manager is None:
-            logger.warning("Received Ping activity but ping_manager is not wired; stored only.")
+            logger.warning(
+                "Received Ping activity but ping_manager is not wired; stored only."
+            )
             return {"processed": True, "activity_type": "Ping", "action": "stored_only"}
 
         return await self.ping_manager.process_federated_ping(
@@ -1838,8 +2188,14 @@ class ActivityPubManager:
         Dispatch incoming ``PingAck`` activity to PingManager.
         """
         if self.ping_manager is None:
-            logger.warning("Received PingAck activity but ping_manager is not wired; stored only.")
-            return {"processed": True, "activity_type": "PingAck", "action": "stored_only"}
+            logger.warning(
+                "Received PingAck activity but ping_manager is not wired; stored only."
+            )
+            return {
+                "processed": True,
+                "activity_type": "PingAck",
+                "action": "stored_only",
+            }
 
         return await self.ping_manager.process_federated_ping_ack(
             activity=activity,
@@ -1857,9 +2213,13 @@ class ActivityPubManager:
         """
         Resolve peer and load conversation messages.
         """
-        viewer_actor = self.ensure_local_actor(user_id=viewer_user_id, base_url=base_url)
+        viewer_actor = self.ensure_local_actor(
+            user_id=viewer_user_id, base_url=base_url
+        )
         peer_actor = await self._resolve_peer(peer=peer, base_url=base_url)
-        conversation_id = self._conversation_id(viewer_actor.actor_uri, peer_actor.actor_uri)
+        conversation_id = self._conversation_id(
+            viewer_actor.actor_uri, peer_actor.actor_uri
+        )
         messages = self.messages_manager.load_direct_messages(
             conversation_id=conversation_id,
             messages_per_page=messages_per_page,
@@ -1871,7 +2231,13 @@ class ActivityPubManager:
             "messages": messages,
         }
 
-    def _recover_dm_peer(self, conversation_id: str, viewer_user_id: str, viewer_actor_uri: str, base_url: str) -> str | None:
+    def _recover_dm_peer(
+        self,
+        conversation_id: str,
+        viewer_user_id: str,
+        viewer_actor_uri: str,
+        base_url: str,
+    ) -> str | None:
         """Find who a conversation is with by trying each local user against its hash, and remember the answer.
 
         For conversations the viewer started before participants were recorded. Remote people cannot be
@@ -1880,8 +2246,13 @@ class ActivityPubManager:
         for user_id in self.database_handler.local_user_ids():
             if user_id == str(viewer_user_id):
                 continue
-            if self._conversation_id(viewer_actor_uri, self._actor_uri_of(user_id)) == conversation_id:
-                self.database_handler.record_dm_members(conversation_id, [str(viewer_user_id), user_id])
+            if (
+                self._conversation_id(viewer_actor_uri, self._actor_uri_of(user_id))
+                == conversation_id
+            ):
+                self.database_handler.record_dm_members(
+                    conversation_id, [str(viewer_user_id), user_id]
+                )
                 return user_id
         return None
 
@@ -1952,9 +2323,13 @@ class ActivityPubManager:
             if peer_user_id is None:
                 # Outgoing-only so far: the messages name only the viewer. The members table has the
                 # other person for anything sent since it was added; older ones are matched by hash.
-                peer_user_id = self.database_handler.get_dm_other_member(conv_id, viewer_user_id)
+                peer_user_id = self.database_handler.get_dm_other_member(
+                    conv_id, viewer_user_id
+                )
             if peer_user_id is None:
-                peer_user_id = self._recover_dm_peer(conv_id, viewer_user_id, viewer_actor_uri, base_url)
+                peer_user_id = self._recover_dm_peer(
+                    conv_id, viewer_user_id, viewer_actor_uri, base_url
+                )
             if peer_user_id is None:
                 continue
 
@@ -2015,7 +2390,10 @@ class ActivityPubManager:
 
             if not preview and last_msg is not None:
                 for attachment in last_msg.attachments or []:
-                    if isinstance(attachment, dict) and attachment.get("type") == "call":
+                    if (
+                        isinstance(attachment, dict)
+                        and attachment.get("type") == "call"
+                    ):
                         preview = call_preview(attachment.get("call") or {})
                         break
 
@@ -2025,26 +2403,27 @@ class ActivityPubManager:
             if len(preview) > 120:
                 preview = preview[:117] + "…"
 
-            sender_is_me = (
-                last_msg is not None
-                and str(last_msg.sender_id) == str(viewer_user_id)
+            sender_is_me = last_msg is not None and str(last_msg.sender_id) == str(
+                viewer_user_id
             )
 
-            conversations.append({
-                "conversation_id": conv_id,
-                "peer_user_id": str(peer_user.user_id),
-                "peer_username": peer_user.username,
-                "peer_origin_server": peer_user.origin_server or "",
-                "peer_avatar_url": peer_user.avatar_url,
-                "peer_status": peer_user.status or "offline",
-                "last_message_at": (
-                    candidate["last_message_at"].isoformat()
-                    if candidate["last_message_at"]
-                    else None
-                ),
-                "last_message_preview": preview,
-                "last_message_sender_is_me": sender_is_me,
-            })
+            conversations.append(
+                {
+                    "conversation_id": conv_id,
+                    "peer_user_id": str(peer_user.user_id),
+                    "peer_username": peer_user.username,
+                    "peer_origin_server": peer_user.origin_server or "",
+                    "peer_avatar_url": peer_user.avatar_url,
+                    "peer_status": peer_user.status or "offline",
+                    "last_message_at": (
+                        candidate["last_message_at"].isoformat()
+                        if candidate["last_message_at"]
+                        else None
+                    ),
+                    "last_message_preview": preview,
+                    "last_message_sender_is_me": sender_is_me,
+                }
+            )
 
         # Already sorted by last_message_at desc from the DB layer;
         # keep that order so the most-recent-first conversation is

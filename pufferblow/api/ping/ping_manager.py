@@ -55,9 +55,9 @@ class PingManager:
 
     def __init__(
         self,
-        database_handler: "DatabaseHandler",
-        websockets_manager: "WebSocketsManager",
-        activitypub_manager: "ActivityPubManager | None" = None,
+        database_handler: DatabaseHandler,
+        websockets_manager: WebSocketsManager,
+        activitypub_manager: ActivityPubManager | None = None,
     ) -> None:
         """Initialize the PingManager."""
         self.database_handler = database_handler
@@ -84,9 +84,11 @@ class PingManager:
         return uuid.uuid4()
 
     def _now(self) -> datetime.datetime:
-        return datetime.datetime.now(datetime.timezone.utc)
+        return datetime.datetime.now(datetime.UTC)
 
-    def _expires_at(self, ttl_seconds: int = DEFAULT_PING_TTL_SECONDS) -> datetime.datetime:
+    def _expires_at(
+        self, ttl_seconds: int = DEFAULT_PING_TTL_SECONDS
+    ) -> datetime.datetime:
         return self._now() + datetime.timedelta(seconds=ttl_seconds)
 
     def _validate_message(self, message: str | None) -> str | None:
@@ -132,7 +134,9 @@ class PingManager:
         # Validate target exists
         target_user = self.database_handler.get_user(user_id=target_user_id)
         if target_user is None:
-            raise ValueError(f"Target user '{target_user_id}' not found on this instance.")
+            raise ValueError(
+                f"Target user '{target_user_id}' not found on this instance."
+            )
 
         ping_id = self._new_ping_id()
 
@@ -238,7 +242,9 @@ class PingManager:
         local_actor = self.activitypub_manager.ensure_local_actor(
             user_id=sender_id, base_url=base_url
         )
-        peer = await self.activitypub_manager._resolve_peer(peer=target, base_url=base_url)
+        peer = await self.activitypub_manager._resolve_peer(
+            peer=target, base_url=base_url
+        )
 
         if peer.is_local:
             # Silently fall back to local delivery
@@ -533,8 +539,10 @@ class PingManager:
 
         now = self._now()
         sent_at = ping.sent_at
-        if sent_at.tzinfo is None:  # SQLite hands datetimes back without their zone; they were stored as UTC
-            sent_at = sent_at.replace(tzinfo=datetime.timezone.utc)
+        if (
+            sent_at.tzinfo is None
+        ):  # SQLite hands datetimes back without their zone; they were stored as UTC
+            sent_at = sent_at.replace(tzinfo=datetime.UTC)
         latency_ms = int((now - sent_at).total_seconds() * 1000)
 
         self.database_handler.update_ping_status(
@@ -637,7 +645,10 @@ class PingManager:
         inbox_row = None
         try:
             from sqlalchemy import select as _select
-            from pufferblow.api.database.tables.activitypub import ActivityPubInboxActivity
+
+            from pufferblow.api.database.tables.activitypub import (
+                ActivityPubInboxActivity,
+            )
 
             with self.database_handler.database_session() as session:
                 stmt = _select(ActivityPubInboxActivity).where(
@@ -662,7 +673,9 @@ class PingManager:
                 actor_uri=sender_actor_uri
             )
         except Exception as exc:
-            logger.error(f"PingAck: could not fetch sender actor {sender_actor_uri}: {exc}")
+            logger.error(
+                f"PingAck: could not fetch sender actor {sender_actor_uri}: {exc}"
+            )
             return
 
         now = self._now()
@@ -863,7 +876,9 @@ class PingManager:
             activity_uri=original_ping_uri
         )
         if sender_ping is None:
-            logger.warning(f"PingAck: original ping not found for URI {original_ping_uri}")
+            logger.warning(
+                f"PingAck: original ping not found for URI {original_ping_uri}"
+            )
             return {"processed": True, "action": "original_ping_not_found"}
 
         now = self._now()

@@ -25,23 +25,27 @@ SQL_INJECTION_BLOCK_THRESHOLD = 3
 # Pydantic models for query parameters validation in middleware
 class AuthTokenQuery(BaseModel):
     """AuthTokenQuery class."""
+
     auth_token: str = Field(min_length=1)
 
 
 class SigninQuery(BaseModel):
     """SigninQuery class."""
+
     username: str = Field(min_length=1)
     password: str = Field(min_length=1)
 
 
 class UserProfileQuery(BaseModel):
     """UserProfileQuery class."""
+
     user_id: str = Field(min_length=1)
     auth_token: str = Field(min_length=1)
 
 
 class EditProfileQuery(BaseModel):
     """EditProfileQuery class."""
+
     auth_token: str = Field(min_length=1)
     new_username: str | None = None
     status: str | None = None
@@ -52,12 +56,14 @@ class EditProfileQuery(BaseModel):
 
 class ChannelOperationsQuery(BaseModel):
     """ChannelOperationsQuery class."""
+
     auth_token: str = Field(min_length=1)
     target_user_id: str = Field(min_length=1)
 
 
 class CreateChannelQuery(BaseModel):
     """CreateChannelQuery class."""
+
     auth_token: str = Field(min_length=1)
     channel_name: str = Field(min_length=1)
     is_private: bool = False
@@ -65,6 +71,7 @@ class CreateChannelQuery(BaseModel):
 
 class LoadMessagesQuery(BaseModel):
     """LoadMessagesQuery class."""
+
     auth_token: str = Field(min_length=1)
     page: int = Field(default=1, ge=1)
     messages_per_page: int = Field(default=20, ge=1, le=50)
@@ -72,12 +79,14 @@ class LoadMessagesQuery(BaseModel):
 
 class SendMessageQuery(BaseModel):
     """SendMessageQuery class."""
+
     auth_token: str = Field(min_length=1)
     message: str = Field(min_length=1)
 
 
 class MessageOperationsQuery(BaseModel):
     """MessageOperationsQuery class."""
+
     auth_token: str = Field(min_length=1)
     message_id: str = Field(min_length=1)
 
@@ -132,7 +141,9 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         # Everything below until `call_next` reads the cache and the database, and runs on every request. Done on the
         # event loop it would hold up every other request (and the health check) for as long as it takes, so it runs on
         # a worker thread and only the verdict comes back.
-        if str(api_initializer.database_handler.database_engine.url).startswith("sqlite://"):
+        if str(api_initializer.database_handler.database_engine.url).startswith(
+            "sqlite://"
+        ):
             return await self._dispatch_in_process(request, call_next, client_ip)
         refused = await run_in_threadpool(self._screen, request.url.path, client_ip)
         if refused is not None:
@@ -157,7 +168,11 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             "messages": 0.5,
             "default": 1.0,
         }.get(self._get_bucket(path), 1.0)
-        return max(base_window_minutes, 1), max(5, int(base_max_requests * bucket_multiplier)), max_rate_limit_warnings
+        return (
+            max(base_window_minutes, 1),
+            max(5, int(base_max_requests * bucket_multiplier)),
+            max_rate_limit_warnings,
+        )
 
     def _blocked_response(self, client_ip: str):
         """The answer for an address that is blocked (and a count of how often it knocked), or None."""
@@ -194,7 +209,9 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         blocked = self._blocked_response(client_ip)
         if blocked is not None:
             return blocked
-        window_minutes, max_requests, max_rate_limit_warnings = self._limits(request.url.path)
+        window_minutes, max_requests, max_rate_limit_warnings = self._limits(
+            request.url.path
+        )
         return await self._fallback.dispatch(
             request=request,
             call_next=call_next,
@@ -451,7 +468,9 @@ class _FallbackInProcessRateLimit:
 # imports (`from pufferblow.core.middlewares import PrivateNetworkAccessMiddleware`)
 # keep working. The middleware lives in pna_middleware.py because this module
 # pulls in the bootstrap object, which on import triggers full server init.
-from pufferblow.core.pna_middleware import PrivateNetworkAccessMiddleware  # noqa: E402, F401
+from pufferblow.core.pna_middleware import (  # noqa: E402, F401
+    PrivateNetworkAccessMiddleware,
+)
 
 
 class SecurityMiddleware(BaseHTTPMiddleware):
@@ -584,7 +603,9 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # These look people up in the cache and the database: on a worker thread, not the event loop.
-        refused = await run_in_threadpool(self._screen_request, request, request_url, request.query_params)
+        refused = await run_in_threadpool(
+            self._screen_request, request, request_url, request.query_params
+        )
         if refused is not None:
             return refused
         return await call_next(request)

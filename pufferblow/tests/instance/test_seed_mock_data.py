@@ -6,7 +6,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pufferblow.cli.cli import _build_parser
-from pufferblow.cli.commands.seed import CHANNELS, DEFAULT_PASSWORD, PEOPLE, SCRIPT, seed_mock_data
+from pufferblow.cli.commands.seed import (
+    CHANNELS,
+    DEFAULT_PASSWORD,
+    PEOPLE,
+    SCRIPT,
+    seed_mock_data,
+)
 from pufferblow.core.bootstrap import api_initializer
 
 

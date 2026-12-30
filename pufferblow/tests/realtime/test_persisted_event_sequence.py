@@ -26,7 +26,9 @@ class Connections:
 class Store:
     """The two calls the publisher needs, remembering what it was told."""
 
-    def __init__(self, marks: dict[str, int] | None = None, fail_writes: bool = False) -> None:
+    def __init__(
+        self, marks: dict[str, int] | None = None, fail_writes: bool = False
+    ) -> None:
         self.marks = dict(marks or {})
         self.writes: list[tuple[str, int]] = []
         self.fail_writes = fail_writes
@@ -45,10 +47,16 @@ def _event(channel: str = "c1") -> DomainEvent:
     return DomainEvent(MESSAGE_CREATED, {"id": "m"}, channel_id=channel)
 
 
-async def _publish(publisher: InProcessPublisher, count: int, channel: str = "c1") -> list[int]:
+async def _publish(
+    publisher: InProcessPublisher, count: int, channel: str = "c1"
+) -> list[int]:
     for _ in range(count):
         await publisher.publish(_event(channel))
-    return [frame["seq"] for frame in publisher._connections.frames if frame.get("channel_id") == channel]
+    return [
+        frame["seq"]
+        for frame in publisher._connections.frames
+        if frame.get("channel_id") == channel
+    ]
 
 
 def test_a_fresh_channel_starts_at_one_and_counts_up():
@@ -77,7 +85,9 @@ def test_the_database_is_written_once_per_block_not_once_per_event():
 
     asyncio.run(_publish(publisher, SEQ_BLOCK + 1))
 
-    assert len(store.writes) == 2  # one block for 1..SEQ_BLOCK, the next when it ran out
+    assert (
+        len(store.writes) == 2
+    )  # one block for 1..SEQ_BLOCK, the next when it ran out
     assert store.writes[0] == ("c1", SEQ_BLOCK)
     assert store.marks["c1"] >= SEQ_BLOCK + 1
 
@@ -91,7 +101,9 @@ def test_channels_have_their_own_numbers_and_marks():
         return await _publish(publisher, 2, "busy")
 
     assert asyncio.run(go()) == [501, 502]
-    assert [f["seq"] for f in publisher._connections.frames if f["channel_id"] == "quiet"] == [1, 2]
+    assert [
+        f["seq"] for f in publisher._connections.frames if f["channel_id"] == "quiet"
+    ] == [1, 2]
 
 
 def test_current_seq_is_the_channels_real_position_once_loaded():
@@ -107,7 +119,11 @@ def test_current_seq_is_the_channels_real_position_once_loaded():
 
 def test_a_store_that_fails_does_not_stop_events():
     publisher = InProcessPublisher(Connections(), Store(fail_writes=True))
-    assert asyncio.run(_publish(publisher, 3)) == [1, 2, 3]  # in-memory counting carries on
+    assert asyncio.run(_publish(publisher, 3)) == [
+        1,
+        2,
+        3,
+    ]  # in-memory counting carries on
 
 
 def test_without_a_store_it_still_counts_in_memory():
@@ -119,7 +135,9 @@ def test_unsequenced_events_do_not_use_up_numbers():
     publisher = InProcessPublisher(Connections(), Store())
 
     async def go():
-        await publisher.publish(DomainEvent("typing.started", {}, channel_id="c1", sequenced=False))
+        await publisher.publish(
+            DomainEvent("typing.started", {}, channel_id="c1", sequenced=False)
+        )
         await publisher.publish(_event())
 
     asyncio.run(go())

@@ -10,7 +10,6 @@ ORG_GITHUB = "https://github.com/pufferblow"
 REPO_GITHUB = "https://github.com/pufferblow/pufferblow"
 
 
-
 def banner(command: str | None = None) -> None:
     """Render the launch screen: the glyph mark beside a short summary (see `cli/glyph.py`)."""
     from pufferblow.cli.glyph import print_splash

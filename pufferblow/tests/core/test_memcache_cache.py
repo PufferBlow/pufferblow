@@ -21,12 +21,7 @@ import types
 import pytest
 
 from pufferblow.api.cache import memcache as memcache_module
-from pufferblow.api.cache.memcache import (
-    MemcacheCache,
-    get_cache,
-    server_key,
-    user_key,
-)
+from pufferblow.api.cache.memcache import MemcacheCache, get_cache, server_key, user_key
 
 
 @pytest.fixture(autouse=True)
@@ -188,7 +183,9 @@ def test_set_swallows_backend_errors(monkeypatch):
 
 def test_delete_swallows_backend_errors(monkeypatch):
     cache = MemcacheCache("h", 1, default_ttl=10)
-    monkeypatch.setattr(cache, "_ensure_client", lambda: FakeClient(raise_on=("delete",)))
+    monkeypatch.setattr(
+        cache, "_ensure_client", lambda: FakeClient(raise_on=("delete",))
+    )
     cache.delete("k")
 
 
@@ -330,12 +327,23 @@ def test_incr_returns_none_when_backend_unreachable(monkeypatch):
     cache = MemcacheCache("h", 1, default_ttl=10)
 
     class Broken:
-        def get(self, key): raise RuntimeError("nope")
-        def set(self, *a, **kw): raise RuntimeError("nope")
-        def add(self, *a, **kw): raise RuntimeError("nope")
-        def incr(self, *a, **kw): raise RuntimeError("nope")
-        def decr(self, *a, **kw): raise RuntimeError("nope")
-        def delete(self, *a, **kw): raise RuntimeError("nope")
+        def get(self, key):
+            raise RuntimeError("nope")
+
+        def set(self, *a, **kw):
+            raise RuntimeError("nope")
+
+        def add(self, *a, **kw):
+            raise RuntimeError("nope")
+
+        def incr(self, *a, **kw):
+            raise RuntimeError("nope")
+
+        def decr(self, *a, **kw):
+            raise RuntimeError("nope")
+
+        def delete(self, *a, **kw):
+            raise RuntimeError("nope")
 
     monkeypatch.setattr(cache, "_ensure_client", lambda: Broken())
     assert cache.incr("k") is None
@@ -428,9 +436,14 @@ def test_publicly_reachable_classifier_recognises_safe_hosts():
     from pufferblow.api.cache.memcache import _looks_publicly_reachable
 
     for host in [
-        "127.0.0.1", "localhost", "::1",
-        "10.0.0.5", "192.168.1.10", "172.18.0.3",
-        "memcached", "pufferblow-memcached",
+        "127.0.0.1",
+        "localhost",
+        "::1",
+        "10.0.0.5",
+        "192.168.1.10",
+        "172.18.0.3",
+        "memcached",
+        "pufferblow-memcached",
         "",
     ]:
         assert _looks_publicly_reachable(host) is False, host
@@ -451,7 +464,6 @@ def test_get_cache_emits_warning_when_host_looks_public(monkeypatch, caplog):
     memcached on a public address is a remote-code-execution sink.
     Bootstrapping with a flagged host needs to leave a breadcrumb.
     """
-    import logging
 
     from pufferblow.api.cache import memcache as memcache_module
     from pufferblow.api.cache.memcache import get_cache
@@ -486,7 +498,7 @@ def test_message_cursor_round_trip():
     from pufferblow.api.database.database_handler import DatabaseHandler
 
     msg = SimpleNamespace(
-        sent_at=_dt.datetime(2026, 5, 23, 15, 4, 5, tzinfo=_dt.timezone.utc),
+        sent_at=_dt.datetime(2026, 5, 23, 15, 4, 5, tzinfo=_dt.UTC),
         message_id="abc-123",
     )
     encoded = DatabaseHandler._encode_message_cursor(msg)

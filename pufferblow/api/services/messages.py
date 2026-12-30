@@ -54,7 +54,9 @@ def _iso(value: Any) -> str | None:
 
 def _public_reactions(summary: list[dict]) -> list[dict]:
     """Reaction summaries as broadcast to everyone: no per-viewer flag."""
-    return [{k: v for k, v in entry.items() if k != "viewer_reacted"} for entry in summary]
+    return [
+        {k: v for k, v in entry.items() if k != "viewer_reacted"} for entry in summary
+    ]
 
 
 class MessageService:
@@ -97,7 +99,9 @@ class MessageService:
     def _load_message(self, channel_id: str, message_id: str):
         row = self._db.get_message_by_id(message_id=message_id)
         if row is None or str(row.channel_id) != str(channel_id):
-            raise ApiError(ErrorCode.MESSAGES_NOT_FOUND, details={"message_id": message_id})
+            raise ApiError(
+                ErrorCode.MESSAGES_NOT_FOUND, details={"message_id": message_id}
+            )
         return row
 
     # ── create ─────────────────────────────────────────────────
@@ -121,7 +125,10 @@ class MessageService:
                 user_message=f"Message exceeds the instance limit of {max_length} characters.",
             )
         if not content.strip() and not attachments and not sticker_ids:
-            raise ApiError(ErrorCode.MESSAGES_EMPTY, user_message="Either a message or attachments must be provided.")
+            raise ApiError(
+                ErrorCode.MESSAGES_EMPTY,
+                user_message="Either a message or attachments must be provided.",
+            )
 
         self._authz.require_send(principal, channel_id)
 
@@ -149,7 +156,11 @@ class MessageService:
             forwarded_from_message_id=forwarded_from_message_id or None,
         )
 
-        sender = self._bot_sender_profile(bot_id) if principal.is_bot else self._users.user_profile(user_id=principal.id)
+        sender = (
+            self._bot_sender_profile(bot_id)
+            if principal.is_bot
+            else self._users.user_profile(user_id=principal.id)
+        )
         message_dict = {
             "message_id": str(message_obj.message_id),
             "sender_user_id": principal.id,
@@ -167,7 +178,11 @@ class MessageService:
             "sent_at": _iso(message_obj.sent_at),
             "attachments": attachment_objects,
             "reply_to_message_id": reply_to_message_id or None,
-            "reply_to": self._messages.reply_preview(reply_to_message_id) if reply_to_message_id else None,
+            "reply_to": (
+                self._messages.reply_preview(reply_to_message_id)
+                if reply_to_message_id
+                else None
+            ),
             "forwarded_from_message_id": forwarded_from_message_id or None,
         }
 
@@ -233,7 +248,10 @@ class MessageService:
         events: list[DomainEvent] = []
         try:
             notifications = self._notifications.record_mentions_for_message(
-                content=content, sender_user_id=sender_id, channel_id=channel_id, message_id=message_id
+                content=content,
+                sender_user_id=sender_id,
+                channel_id=channel_id,
+                message_id=message_id,
             )
             # ``@everyone`` pings every member who can read the channel, but only when the sender may
             # moderate (owner, admins, moderators). From anyone else it is just text.
@@ -263,7 +281,9 @@ class MessageService:
                     )
                 )
         except Exception:
-            logger.exception(f"Mention-notification recording failed for message_id={message_id}")
+            logger.exception(
+                f"Mention-notification recording failed for message_id={message_id}"
+            )
         return events
 
     def _everyone_recipients(self, channel_id: str) -> list[str]:
@@ -271,14 +291,22 @@ class MessageService:
         everyone = [str(user_id) for user_id in self._db.get_users_id()]
         if not self._channels.is_private(channel_id=channel_id):
             return everyone
-        return [uid for uid in everyone if "view_private_channels" in self._users.get_user_privileges(user_id=uid)]
+        return [
+            uid
+            for uid in everyone
+            if "view_private_channels" in self._users.get_user_privileges(user_id=uid)
+        ]
 
     # ── edit ───────────────────────────────────────────────────
 
-    def edit(self, principal: Principal, channel_id: str, message_id: str, content: str) -> ServiceResult:
+    def edit(
+        self, principal: Principal, channel_id: str, message_id: str, content: str
+    ) -> ServiceResult:
         cleaned = (content or "").strip()
         if not cleaned:
-            raise ApiError(ErrorCode.MESSAGES_EMPTY, user_message="Edited message cannot be empty.")
+            raise ApiError(
+                ErrorCode.MESSAGES_EMPTY, user_message="Edited message cannot be empty."
+            )
         max_length, _ = self._policy()
         if len(cleaned) > max_length:
             raise ApiError(
@@ -288,10 +316,17 @@ class MessageService:
 
         self._authz.require_send(principal, channel_id, "edit messages")
         row = self._load_message(channel_id, message_id)
-        self._authz.require_edit(principal, channel_id, str(row.sender_id), getattr(row, "sender_bot_id", None))
+        self._authz.require_edit(
+            principal,
+            channel_id,
+            str(row.sender_id),
+            getattr(row, "sender_bot_id", None),
+        )
 
         result = self._messages.edit_message(
-            message_id=message_id, editor_user_id=principal.accountable_user_id, new_body=cleaned
+            message_id=message_id,
+            editor_user_id=principal.accountable_user_id,
+            new_body=cleaned,
         )
 
         data = {
@@ -303,28 +338,53 @@ class MessageService:
         }
         return ServiceResult(
             value=data,
-            events=[DomainEvent(name=MESSAGE_UPDATED, data=data, channel_id=channel_id)],
+            events=[
+                DomainEvent(name=MESSAGE_UPDATED, data=data, channel_id=channel_id)
+            ],
         )
 
     # ── delete ─────────────────────────────────────────────────
 
-    def delete(self, principal: Principal, channel_id: str, message_id: str) -> ServiceResult:
+    def delete(
+        self, principal: Principal, channel_id: str, message_id: str
+    ) -> ServiceResult:
         self._authz.require_channel_access(principal, channel_id)
 
         row = self._db.get_message_by_id(message_id=message_id)
         if row is None:
             # Already gone (for instance a retry after a lost acknowledgment): nothing to do.
-            return ServiceResult(value={"id": message_id, "channel_id": channel_id, "deleted": False, "already_deleted": True})
+            return ServiceResult(
+                value={
+                    "id": message_id,
+                    "channel_id": channel_id,
+                    "deleted": False,
+                    "already_deleted": True,
+                }
+            )
         if str(row.channel_id) != str(channel_id):
-            raise ApiError(ErrorCode.MESSAGES_NOT_FOUND, details={"message_id": message_id})
+            raise ApiError(
+                ErrorCode.MESSAGES_NOT_FOUND, details={"message_id": message_id}
+            )
 
-        self._authz.require_delete(principal, channel_id, str(row.sender_id), getattr(row, "sender_bot_id", None))
+        self._authz.require_delete(
+            principal,
+            channel_id,
+            str(row.sender_id),
+            getattr(row, "sender_bot_id", None),
+        )
         self._messages.delete_message(message_id=message_id, channel_id=channel_id)
 
         data = {"id": message_id, "channel_id": channel_id, "deleted_by": principal.id}
         return ServiceResult(
-            value={"id": message_id, "channel_id": channel_id, "deleted": True, "already_deleted": False},
-            events=[DomainEvent(name=MESSAGE_DELETED, data=data, channel_id=channel_id)],
+            value={
+                "id": message_id,
+                "channel_id": channel_id,
+                "deleted": True,
+                "already_deleted": False,
+            },
+            events=[
+                DomainEvent(name=MESSAGE_DELETED, data=data, channel_id=channel_id)
+            ],
         )
 
     # ── reactions ──────────────────────────────────────────────
@@ -332,7 +392,10 @@ class MessageService:
     def _normalise_emoji(self, emoji: str) -> str:
         value = (emoji or "").strip()
         if not value:
-            raise ApiError(ErrorCode.VALIDATION_FIELD_REQUIRED, user_message="`emoji` cannot be empty.")
+            raise ApiError(
+                ErrorCode.VALIDATION_FIELD_REQUIRED,
+                user_message="`emoji` cannot be empty.",
+            )
         if len(value) > MAX_EMOJI_LENGTH:
             raise ApiError(
                 ErrorCode.VALIDATION_FIELD_RANGE,
@@ -344,38 +407,72 @@ class MessageService:
             try:
                 value = self._stickers.validate_reaction_key(value)
             except StickersError as exc:
-                raise ApiError(ErrorCode.STICKERS_NOT_AVAILABLE, user_message=str(exc), status=exc.status_code)
+                raise ApiError(
+                    ErrorCode.STICKERS_NOT_AVAILABLE,
+                    user_message=str(exc),
+                    status=exc.status_code,
+                )
         return value
 
-    def add_reaction(self, principal: Principal, channel_id: str, message_id: str, emoji: str) -> ServiceResult:
+    def add_reaction(
+        self, principal: Principal, channel_id: str, message_id: str, emoji: str
+    ) -> ServiceResult:
         value = self._normalise_emoji(emoji)
 
         self._authz.require_send(principal, channel_id, "react to messages")
         self._load_message(channel_id, message_id)
 
         newly_added = self._messages.add_reaction(
-            message_id=message_id, user_id=principal.id, emoji=value, as_bot=principal.is_bot
+            message_id=message_id,
+            user_id=principal.id,
+            emoji=value,
+            as_bot=principal.is_bot,
         )
-        return self._reaction_result(principal, channel_id, message_id, value, REACTION_ADDED, changed=newly_added)
+        return self._reaction_result(
+            principal,
+            channel_id,
+            message_id,
+            value,
+            REACTION_ADDED,
+            changed=newly_added,
+        )
 
-    def remove_reaction(self, principal: Principal, channel_id: str, message_id: str, emoji: str) -> ServiceResult:
+    def remove_reaction(
+        self, principal: Principal, channel_id: str, message_id: str, emoji: str
+    ) -> ServiceResult:
         value = (emoji or "").strip()
         if not value:
-            raise ApiError(ErrorCode.VALIDATION_FIELD_REQUIRED, user_message="`emoji` cannot be empty.")
+            raise ApiError(
+                ErrorCode.VALIDATION_FIELD_REQUIRED,
+                user_message="`emoji` cannot be empty.",
+            )
 
         self._authz.require_channel_access(principal, channel_id)
         self._load_message(channel_id, message_id)
 
         removed = self._messages.remove_reaction(
-            message_id=message_id, user_id=principal.id, emoji=value, as_bot=principal.is_bot
+            message_id=message_id,
+            user_id=principal.id,
+            emoji=value,
+            as_bot=principal.is_bot,
         )
-        return self._reaction_result(principal, channel_id, message_id, value, REACTION_REMOVED, changed=removed)
+        return self._reaction_result(
+            principal, channel_id, message_id, value, REACTION_REMOVED, changed=removed
+        )
 
     def _reaction_result(
-        self, principal: Principal, channel_id: str, message_id: str, emoji: str,
-        event_name: str, *, changed: bool,
+        self,
+        principal: Principal,
+        channel_id: str,
+        message_id: str,
+        emoji: str,
+        event_name: str,
+        *,
+        changed: bool,
     ) -> ServiceResult:
-        summary = self._messages.get_reaction_summary(message_id=message_id, viewer_user_id=principal.id)
+        summary = self._messages.get_reaction_summary(
+            message_id=message_id, viewer_user_id=principal.id
+        )
         public = _public_reactions(summary)
         value = {
             "message_id": message_id,
@@ -387,15 +484,27 @@ class MessageService:
         if not changed:
             return ServiceResult(value=value)
 
-        data = {"message_id": message_id, "channel_id": channel_id, "user_id": principal.id, "emoji": emoji, "reactions": public}
-        return ServiceResult(value=value, events=[DomainEvent(name=event_name, data=data, channel_id=channel_id)])
+        data = {
+            "message_id": message_id,
+            "channel_id": channel_id,
+            "user_id": principal.id,
+            "emoji": emoji,
+            "reactions": public,
+        }
+        return ServiceResult(
+            value=value,
+            events=[DomainEvent(name=event_name, data=data, channel_id=channel_id)],
+        )
 
     # ── history (used for resync) ──────────────────────────────
 
     def recent(self, principal: Principal, channel_id: str, limit: int) -> list[dict]:
         self._authz.require_channel_access(principal, channel_id)
         rows = self._messages.load_messages(
-            channel_id=channel_id, messages_per_page=limit, page=1, viewer_user_id=principal.id
+            channel_id=channel_id,
+            messages_per_page=limit,
+            page=1,
+            viewer_user_id=principal.id,
         )
         if isinstance(rows, tuple):
             rows = rows[0]

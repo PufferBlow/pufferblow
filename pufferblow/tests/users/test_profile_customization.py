@@ -27,7 +27,9 @@ from pufferblow.api.utils.profile_settings import (
 def test_a_person_who_chose_nothing_has_the_defaults():
     assert effective_profile_settings(None) == DEFAULT_PROFILE_SETTINGS
     assert effective_profile_settings({}) == DEFAULT_PROFILE_SETTINGS
-    assert effective_profile_settings("not an object") == DEFAULT_PROFILE_SETTINGS  # a damaged value never leaks out
+    assert (
+        effective_profile_settings("not an object") == DEFAULT_PROFILE_SETTINGS
+    )  # a damaged value never leaks out
 
 
 def test_defaults_are_a_copy_nobody_can_change():
@@ -45,14 +47,27 @@ def test_an_update_changes_only_what_it_names():
 
 def test_sections_are_switched_one_at_a_time():
     result = merge_profile_settings(None, {"sections": {"accounts": True}})
-    assert result["sections"] == {"play": True, "mains": True, "accounts": True, "badges": True}
+    assert result["sections"] == {
+        "play": True,
+        "mains": True,
+        "accounts": True,
+        "badges": True,
+    }
 
 
 def test_the_face_colour_and_pattern_can_go_back_to_the_ones_derived_from_the_handle():
-    chosen = merge_profile_settings(None, {"expression": "wink", "tone": "coral", "banner_pattern": "duo"})
+    chosen = merge_profile_settings(
+        None, {"expression": "wink", "tone": "coral", "banner_pattern": "duo"}
+    )
     assert chosen["expression"] == "wink" and chosen["banner_pattern"] == "duo"
-    back = merge_profile_settings(chosen, {"expression": None, "tone": None, "banner_pattern": None})
-    assert back["expression"] is None and back["tone"] is None and back["banner_pattern"] is None
+    back = merge_profile_settings(
+        chosen, {"expression": None, "tone": None, "banner_pattern": None}
+    )
+    assert (
+        back["expression"] is None
+        and back["tone"] is None
+        and back["banner_pattern"] is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -61,12 +76,18 @@ def test_the_face_colour_and_pattern_can_go_back_to_the_ones_derived_from_the_ha
         ({"frame": "flames"}, "frame"),  # not in the list
         ({"tone": "#ff0000"}, "tone"),  # colours are names, never free hex values
         ({"card_theme": "solid"}, "card_theme"),  # not one of mono / tinted / duo
-        ({"card_theme": None}, "card_theme"),  # only the face, the colours and the pattern may be null
+        (
+            {"card_theme": None},
+            "card_theme",
+        ),  # only the face, the colours and the pattern may be null
         ({"expression": "furious"}, "expression"),
         ({"name_font": "mono"}, "name_font"),
         ({"name_font": "comic sans"}, "name_font"),
         ({"motion": "spin"}, "motion"),
-        ({"unknown": 1}, "unknown"),  # not stored: the column is not a place for arbitrary data
+        (
+            {"unknown": 1},
+            "unknown",
+        ),  # not stored: the column is not a place for arbitrary data
         ({"sections": {"secret": True}}, "sections.secret"),
         ({"sections": {"play": "yes"}}, "sections.play"),
         ({"sections": "all"}, "sections"),
@@ -114,71 +135,140 @@ def test_a_new_profile_shows_the_defaults_and_no_text(client: TestClient, accoun
     assert profile["profile_settings"] == DEFAULT_PROFILE_SETTINGS
 
 
-def test_settings_are_saved_and_come_back_in_the_profile_and_the_list(client: TestClient, account):
+def test_settings_are_saved_and_come_back_in_the_profile_and_the_list(
+    client: TestClient, account
+):
     reply = client.put(
         "/api/v1/users/profile/appearance",
-        json={"auth_token": account.auth_token, "profile_settings": {"frame": "bubbles", "tone": "sage", "sections": {"accounts": True}}},
+        json={
+            "auth_token": account.auth_token,
+            "profile_settings": {
+                "frame": "bubbles",
+                "tone": "sage",
+                "sections": {"accounts": True},
+            },
+        },
     )
     assert reply.status_code == 200, reply.text
     assert reply.json()["profile_settings"]["frame"] == "bubbles"
 
     mine = _profile(client, account.auth_token)["profile_settings"]
-    assert mine["frame"] == "bubbles" and mine["tone"] == "sage" and mine["sections"]["accounts"] is True
+    assert (
+        mine["frame"] == "bubbles"
+        and mine["tone"] == "sage"
+        and mine["sections"]["accounts"] is True
+    )
     assert mine["card_theme"] == "mono"  # untouched
 
-    listed = client.get("/api/v1/users/list", params={"auth_token": account.auth_token}).json()["users"]
-    assert next(u for u in listed if u["username"] == account.username)["profile_settings"]["frame"] == "bubbles"
+    listed = client.get(
+        "/api/v1/users/list", params={"auth_token": account.auth_token}
+    ).json()["users"]
+    assert (
+        next(u for u in listed if u["username"] == account.username)[
+            "profile_settings"
+        ]["frame"]
+        == "bubbles"
+    )
 
 
 def test_a_second_update_keeps_what_the_first_set(client: TestClient, account):
-    put = lambda settings: client.put("/api/v1/users/profile/appearance", json={"auth_token": account.auth_token, "profile_settings": settings})
+    put = lambda settings: client.put(
+        "/api/v1/users/profile/appearance",
+        json={"auth_token": account.auth_token, "profile_settings": settings},
+    )
     assert put({"frame": "ring"}).status_code == 200
     assert put({"motion": "still"}).status_code == 200
     settings = _profile(client, account.auth_token)["profile_settings"]
     assert settings["frame"] == "ring" and settings["motion"] == "still"
 
 
-def test_a_bad_setting_is_a_400_that_names_the_field_and_changes_nothing(client: TestClient, account):
-    client.put("/api/v1/users/profile/appearance", json={"auth_token": account.auth_token, "profile_settings": {"frame": "ring"}})
+def test_a_bad_setting_is_a_400_that_names_the_field_and_changes_nothing(
+    client: TestClient, account
+):
+    client.put(
+        "/api/v1/users/profile/appearance",
+        json={"auth_token": account.auth_token, "profile_settings": {"frame": "ring"}},
+    )
 
     reply = client.put(
         "/api/v1/users/profile/appearance",
-        json={"auth_token": account.auth_token, "profile_settings": {"frame": "spines", "tone": "neon"}, "accent_color": "#112233"},
+        json={
+            "auth_token": account.auth_token,
+            "profile_settings": {"frame": "spines", "tone": "neon"},
+            "accent_color": "#112233",
+        },
     )
 
     assert reply.status_code == 400, reply.text
-    assert reply.json()["details"]["field"] == "tone" and reply.json()["error_code"] == "validation.field_range"
+    assert (
+        reply.json()["details"]["field"] == "tone"
+        and reply.json()["error_code"] == "validation.field_range"
+    )
     profile = _profile(client, account.auth_token)
-    assert profile["profile_settings"]["frame"] == "ring"  # not "spines": all or nothing
+    assert (
+        profile["profile_settings"]["frame"] == "ring"
+    )  # not "spines": all or nothing
     assert profile["accent_color"] != "#112233"
 
 
 def test_settings_cannot_be_set_for_somebody_else(client: TestClient, make_account):
     ada, bo = make_account("ada"), make_account("bo")
-    client.put("/api/v1/users/profile/appearance", json={"auth_token": ada.auth_token, "profile_settings": {"frame": "spines"}})
+    client.put(
+        "/api/v1/users/profile/appearance",
+        json={"auth_token": ada.auth_token, "profile_settings": {"frame": "spines"}},
+    )
     assert _profile(client, bo.auth_token)["profile_settings"]["frame"] == "none"
 
 
-def test_pronouns_and_a_custom_status_are_saved_trimmed_and_can_be_cleared(client: TestClient, account):
-    reply = client.put("/api/v1/users/profile", json={"auth_token": account.auth_token, "pronouns": "  she/her ", "custom_status": "grinding to Phantom"})
+def test_pronouns_and_a_custom_status_are_saved_trimmed_and_can_be_cleared(
+    client: TestClient, account
+):
+    reply = client.put(
+        "/api/v1/users/profile",
+        json={
+            "auth_token": account.auth_token,
+            "pronouns": "  she/her ",
+            "custom_status": "grinding to Phantom",
+        },
+    )
     assert reply.status_code == 200, reply.text
     profile = _profile(client, account.auth_token)
-    assert profile["pronouns"] == "she/her" and profile["custom_status"] == "grinding to Phantom"
+    assert (
+        profile["pronouns"] == "she/her"
+        and profile["custom_status"] == "grinding to Phantom"
+    )
 
-    client.put("/api/v1/users/profile", json={"auth_token": account.auth_token, "custom_status": ""})
+    client.put(
+        "/api/v1/users/profile",
+        json={"auth_token": account.auth_token, "custom_status": ""},
+    )
     profile = _profile(client, account.auth_token)
-    assert profile["custom_status"] is None and profile["pronouns"] == "she/her"  # only the one was cleared
+    assert (
+        profile["custom_status"] is None and profile["pronouns"] == "she/her"
+    )  # only the one was cleared
 
 
 @pytest.mark.parametrize(
     "field, limit",
-    [("pronouns", PRONOUNS_MAX), ("custom_status", CUSTOM_STATUS_MAX), ("about", ABOUT_MAX)],
+    [
+        ("pronouns", PRONOUNS_MAX),
+        ("custom_status", CUSTOM_STATUS_MAX),
+        ("about", ABOUT_MAX),
+    ],
 )
-def test_text_over_the_limit_is_refused_with_the_limit(client: TestClient, account, field, limit):
-    ok = client.put("/api/v1/users/profile", json={"auth_token": account.auth_token, field: "x" * limit})
+def test_text_over_the_limit_is_refused_with_the_limit(
+    client: TestClient, account, field, limit
+):
+    ok = client.put(
+        "/api/v1/users/profile",
+        json={"auth_token": account.auth_token, field: "x" * limit},
+    )
     assert ok.status_code == 200, ok.text
 
-    refused = client.put("/api/v1/users/profile", json={"auth_token": account.auth_token, field: "x" * (limit + 1)})
+    refused = client.put(
+        "/api/v1/users/profile",
+        json={"auth_token": account.auth_token, field: "x" * (limit + 1)},
+    )
 
     assert refused.status_code == 400, refused.text
     details = refused.json()["details"]
@@ -194,14 +284,23 @@ def test_the_migration_adds_the_columns_to_an_older_users_table():
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
-    path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0005_profile_customization.py"
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "migrations"
+        / "versions"
+        / "0005_profile_customization.py"
+    )
     spec = importlib.util.spec_from_file_location("rev0005", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
     engine = sa.create_engine("sqlite://")
     with engine.begin() as connection:
-        connection.execute(sa.text("CREATE TABLE users (user_id VARCHAR PRIMARY KEY, username VARCHAR)"))
+        connection.execute(
+            sa.text(
+                "CREATE TABLE users (user_id VARCHAR PRIMARY KEY, username VARCHAR)"
+            )
+        )
         with Operations.context(MigrationContext.configure(connection)):
             module.upgrade()
             module.upgrade()  # idempotent
@@ -215,43 +314,98 @@ def test_the_migration_adds_the_columns_to_an_older_users_table():
 def test_retargeting_changes_only_the_face_and_colour_and_only_for_default_art():
     from pufferblow.api.utils.default_art import retarget_default_art
 
-    assert retarget_default_art("/assets/avatars/pb-avatar-happy-ink.svg", expression="wink", tone="sky") == "/assets/avatars/pb-avatar-wink-sky.svg"
-    assert retarget_default_art("/assets/avatars/pb-avatar-happy-ink.svg", tone="sage") == "/assets/avatars/pb-avatar-happy-sage.svg"
-    assert retarget_default_art("https://chat.example/assets/banners/pb-banner-wink-ash.png?v=1", tone="coral") == "https://chat.example/assets/banners/pb-banner-wink-coral.png?v=1"
-    assert retarget_default_art("/storage/" + "a" * 64, tone="sky") is None  # an upload is never touched
+    assert (
+        retarget_default_art(
+            "/assets/avatars/pb-avatar-happy-ink.svg", expression="wink", tone="sky"
+        )
+        == "/assets/avatars/pb-avatar-wink-sky.svg"
+    )
+    assert (
+        retarget_default_art("/assets/avatars/pb-avatar-happy-ink.svg", tone="sage")
+        == "/assets/avatars/pb-avatar-happy-sage.svg"
+    )
+    assert (
+        retarget_default_art(
+            "https://chat.example/assets/banners/pb-banner-wink-ash.png?v=1",
+            tone="coral",
+        )
+        == "https://chat.example/assets/banners/pb-banner-wink-coral.png?v=1"
+    )
+    assert (
+        retarget_default_art("/storage/" + "a" * 64, tone="sky") is None
+    )  # an upload is never touched
     assert retarget_default_art(None, tone="sky") is None
     # a name outside the set is ignored, never turned into a URL to a file that does not exist
-    assert retarget_default_art("/assets/avatars/pb-avatar-happy-ink.svg", expression="furious", tone="neon") == "/assets/avatars/pb-avatar-happy-ink.svg"
+    assert (
+        retarget_default_art(
+            "/assets/avatars/pb-avatar-happy-ink.svg", expression="furious", tone="neon"
+        )
+        == "/assets/avatars/pb-avatar-happy-ink.svg"
+    )
 
 
-def test_choosing_a_face_and_colour_changes_the_avatar_url_every_client_sees(client: TestClient, account):
+def test_choosing_a_face_and_colour_changes_the_avatar_url_every_client_sees(
+    client: TestClient, account
+):
     reply = client.put(
         "/api/v1/users/profile/appearance",
-        json={"auth_token": account.auth_token, "profile_settings": {"expression": "wink", "tone": "violet"}},
+        json={
+            "auth_token": account.auth_token,
+            "profile_settings": {"expression": "wink", "tone": "violet"},
+        },
     )
     assert reply.status_code == 200, reply.text
     assert reply.json()["avatar_url"] == "/assets/avatars/pb-avatar-wink-violet.svg"
     profile = _profile(client, account.auth_token)
     assert profile["avatar_url"] == "/assets/avatars/pb-avatar-wink-violet.svg"
-    assert profile["banner_url"].endswith("-violet.svg")  # the banner takes the colour too
+    assert profile["banner_url"].endswith(
+        "-violet.svg"
+    )  # the banner takes the colour too
     assert client.get(profile["avatar_url"]).status_code == 200  # and it is a real file
 
 
-def test_clearing_the_choice_goes_back_to_the_art_the_account_was_given(client: TestClient, account):
+def test_clearing_the_choice_goes_back_to_the_art_the_account_was_given(
+    client: TestClient, account
+):
     before = _profile(client, account.auth_token)
-    client.put("/api/v1/users/profile/appearance", json={"auth_token": account.auth_token, "profile_settings": {"expression": "grumpy", "tone": "rose"}})
+    client.put(
+        "/api/v1/users/profile/appearance",
+        json={
+            "auth_token": account.auth_token,
+            "profile_settings": {"expression": "grumpy", "tone": "rose"},
+        },
+    )
 
-    client.put("/api/v1/users/profile/appearance", json={"auth_token": account.auth_token, "profile_settings": {"expression": None, "tone": None}})
+    client.put(
+        "/api/v1/users/profile/appearance",
+        json={
+            "auth_token": account.auth_token,
+            "profile_settings": {"expression": None, "tone": None},
+        },
+    )
 
     after = _profile(client, account.auth_token)
-    assert after["avatar_url"] == before["avatar_url"] and after["banner_url"] == before["banner_url"]
+    assert (
+        after["avatar_url"] == before["avatar_url"]
+        and after["banner_url"] == before["banner_url"]
+    )
 
 
-def test_a_chosen_face_does_not_overwrite_an_uploaded_avatar(client: TestClient, account):
+def test_a_chosen_face_does_not_overwrite_an_uploaded_avatar(
+    client: TestClient, account
+):
     from pufferblow.core.bootstrap import api_initializer
 
-    api_initializer.database_handler.update_user_appearance(user_id=account.user_id, avatar_kind="image", avatar_url="/storage/" + "b" * 64)
+    api_initializer.database_handler.update_user_appearance(
+        user_id=account.user_id, avatar_kind="image", avatar_url="/storage/" + "b" * 64
+    )
 
-    client.put("/api/v1/users/profile/appearance", json={"auth_token": account.auth_token, "profile_settings": {"expression": "wink", "tone": "sky"}})
+    client.put(
+        "/api/v1/users/profile/appearance",
+        json={
+            "auth_token": account.auth_token,
+            "profile_settings": {"expression": "wink", "tone": "sky"},
+        },
+    )
 
     assert _profile(client, account.auth_token)["avatar_url"] == "/storage/" + "b" * 64

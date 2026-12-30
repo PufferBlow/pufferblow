@@ -1,8 +1,7 @@
 import base64
-import hashlib
 import random
-import string
 import uuid
+from datetime import UTC
 
 from loguru import logger
 
@@ -59,9 +58,7 @@ def build_search_index_text(
     return " ".join(parts).strip()
 
 
-def _summarize_reactions(
-    reactions: list, viewer_user_id: str | None
-) -> list[dict]:
+def _summarize_reactions(reactions: list, viewer_user_id: str | None) -> list[dict]:
     """Group raw reaction rows by emoji and emit summary dicts.
 
     Each summary has ``{emoji, count, viewer_reacted, user_ids}`` where
@@ -74,12 +71,14 @@ def _summarize_reactions(
 
     summary: list[dict] = []
     for emoji, user_ids in groups.items():
-        summary.append({
-            "emoji": emoji,
-            "count": len(user_ids),
-            "viewer_reacted": bool(viewer_user_id) and viewer_user_id in user_ids,
-            "user_ids": user_ids,
-        })
+        summary.append(
+            {
+                "emoji": emoji,
+                "count": len(user_ids),
+                "viewer_reacted": bool(viewer_user_id) and viewer_user_id in user_ids,
+                "user_ids": user_ids,
+            }
+        )
     summary.sort(key=lambda entry: (-entry["count"], entry["emoji"]))
     return summary
 
@@ -92,9 +91,9 @@ def _summarize_reactions(
 DEFAULT_DM_DISAPPEAR_SECONDS = 24 * 60 * 60
 
 
-
 #: How much of the answered message's text a reply carries.
 REPLY_PREVIEW_LENGTH = 200
+
 
 class MessagesManager:
     """Messages manager class"""
@@ -243,19 +242,30 @@ class MessagesManager:
             )
             if ranked:
                 # Postgres path: strip the score (clients don't see it today; rank is implicit in the order).
-                hydrated = self._hydrate_messages([(message, user) for message, user, _ in ranked], viewer_user_id=viewer_user_id)
+                hydrated = self._hydrate_messages(
+                    [(message, user) for message, user, _ in ranked],
+                    viewer_user_id=viewer_user_id,
+                )
                 if filters.active:
-                    hydrated = [m for m in hydrated if search_filters.matches(m, filters)]
+                    hydrated = [
+                        m for m in hydrated if search_filters.matches(m, filters)
+                    ]
                 return hydrated[:max_results], len(ranked), False
 
             # SQLite fallback (or "Postgres found nothing"). On Postgres an empty ranked result means no
             # message has the text, so the decrypt path is only reached by the SQLite tests.
-            if not str(self.database_handler.database_engine.url).startswith("sqlite://"):
+            if not str(self.database_handler.database_engine.url).startswith(
+                "sqlite://"
+            ):
                 return [], 0, False
 
         # No text (filters only), or the SQLite harness: read the most recent rows the row-level filters allow,
         # decrypt them and keep those that match the text and the content filters.
-        from_row = filters.from_user_id if filters.from_user_id and not filters.from_user_id.startswith("bot:") else None
+        from_row = (
+            filters.from_user_id
+            if filters.from_user_id and not filters.from_user_id.startswith("bot:")
+            else None
+        )
         candidates = self.database_handler.fetch_channel_messages_for_search(
             channel_id=channel_id,
             scan_limit=scan_limit,
@@ -287,7 +297,11 @@ class MessagesManager:
                 continue
             if filters.active and not search_filters.matches(
                 {
-                    "sender_user_id": f"bot:{message_data.sender_bot_id}" if message_data.sender_bot_id else str(message_data.sender_id),
+                    "sender_user_id": (
+                        f"bot:{message_data.sender_bot_id}"
+                        if message_data.sender_bot_id
+                        else str(message_data.sender_id)
+                    ),
                     "message": raw_message,
                     "attachments": message_data.attachments or [],
                     "sent_at": message_data.sent_at,
@@ -322,13 +336,17 @@ class MessagesManager:
 
     # --- Reactions -------------------------------------------------------
 
-    def add_reaction(self, message_id: str, user_id: str, emoji: str, *, as_bot: bool = False) -> bool:
+    def add_reaction(
+        self, message_id: str, user_id: str, emoji: str, *, as_bot: bool = False
+    ) -> bool:
         """Apply a reaction. Returns True if newly added, False if no-op."""
         return self.database_handler.add_message_reaction(
             message_id=message_id, user_id=user_id, emoji=emoji, as_bot=as_bot
         )
 
-    def remove_reaction(self, message_id: str, user_id: str, emoji: str, *, as_bot: bool = False) -> bool:
+    def remove_reaction(
+        self, message_id: str, user_id: str, emoji: str, *, as_bot: bool = False
+    ) -> bool:
         """Remove a reaction. Returns True if removed, False if not present."""
         return self.database_handler.remove_message_reaction(
             message_id=message_id, user_id=user_id, emoji=emoji, as_bot=as_bot
@@ -403,7 +421,9 @@ class MessagesManager:
         # via try/except, so a bump failure can't break the send.
         try:
             if api_initializer.stickers_manager is not None:
-                api_initializer.stickers_manager.bump_usage_from_attachments(attachments)
+                api_initializer.stickers_manager.bump_usage_from_attachments(
+                    attachments
+                )
         except Exception:  # pragma: no cover - defensive only
             pass
         return message_metadata
@@ -442,6 +462,7 @@ class MessagesManager:
         # Same sticker-usage bump as send_message. Best-effort.
         try:
             from pufferblow.core.bootstrap import api_initializer as _ai
+
             if _ai.stickers_manager is not None:
                 _ai.stickers_manager.bump_usage_from_attachments(attachments)
         except Exception:  # pragma: no cover - defensive only
@@ -472,7 +493,6 @@ class MessagesManager:
         edit_count, last_edited_at) so the route can echo it back
         without a second fetch.
         """
-        import base64
         import datetime
 
         existing = self.database_handler.get_message_by_id(message_id=message_id)
@@ -495,7 +515,7 @@ class MessagesManager:
         )
 
         new_edit_count = (existing.edit_count or 0) + 1
-        new_last_edited_at = datetime.datetime.now(datetime.timezone.utc)
+        new_last_edited_at = datetime.datetime.now(datetime.UTC)
         new_search_text = build_search_index_text(
             message=new_body, attachments=existing.attachments
         )
@@ -711,7 +731,7 @@ class MessagesManager:
         # (conversation_id is None) never expire — the moderator
         # delete path is the channel surface for purges.
         if conversation_id:
-            from datetime import datetime, timedelta, timezone
+            from datetime import datetime, timedelta
 
             ttl_seconds = DEFAULT_DM_DISAPPEAR_SECONDS
             settings = self.database_handler.get_dm_conversation_settings(
@@ -721,7 +741,7 @@ class MessagesManager:
                 # Explicit None on the row means "never expire."
                 ttl_seconds = settings.disappear_after_seconds
             if ttl_seconds is not None and ttl_seconds > 0:
-                message_metadata.expires_at = datetime.now(timezone.utc) + timedelta(
+                message_metadata.expires_at = datetime.now(UTC) + timedelta(
                     seconds=ttl_seconds
                 )
 
@@ -793,7 +813,9 @@ class MessagesManager:
                 key = keys_by_message.get(str(message_data.message_id))
                 if key is not None and str(key.user_id) == str(message_data.sender_id):
                     raw_message = self.encrypt_manager.decrypt(
-                        ciphertext=base64.b64decode(message_data.hashed_message), key=key.key_value, iv=key.iv
+                        ciphertext=base64.b64decode(message_data.hashed_message),
+                        key=key.key_value,
+                        iv=key.iv,
                     )
                 else:
                     raw_message = self.decrypt_message(
@@ -830,14 +852,17 @@ class MessagesManager:
                 # in sync per-message — a single source of truth
                 # (file_objects.lqip_path) is consulted at read
                 # time.
-                from pufferblow.api.user.user_manager import (
-                    _resolve_storage_lqip_url,
+                from pufferblow.api.user.user_manager import _resolve_storage_lqip_url
+
+                json_metadata_format["sender_avatar_lqip_url"] = (
+                    _resolve_storage_lqip_url(
+                        user_data.avatar_url, self.database_handler
+                    )
                 )
-                json_metadata_format["sender_avatar_lqip_url"] = _resolve_storage_lqip_url(
-                    user_data.avatar_url, self.database_handler
-                )
-                json_metadata_format["sender_banner_lqip_url"] = _resolve_storage_lqip_url(
-                    user_data.banner_url, self.database_handler
+                json_metadata_format["sender_banner_lqip_url"] = (
+                    _resolve_storage_lqip_url(
+                        user_data.banner_url, self.database_handler
+                    )
                 )
                 json_metadata_format["sender_status"] = user_data.status or "offline"
                 json_metadata_format["sender_roles"] = user_data.roles_ids or []
@@ -870,9 +895,8 @@ class MessagesManager:
                 # is best-effort — a failed lookup just leaves the
                 # client to render skeleton until the full image
                 # finishes.
-                from pufferblow.api.user.user_manager import (
-                    _resolve_storage_lqip_url,
-                )
+                from pufferblow.api.user.user_manager import _resolve_storage_lqip_url
+
                 hydrated: list[dict] = []
                 for attachment in message_data.attachments:
                     if not isinstance(attachment, dict):
@@ -903,7 +927,9 @@ class MessagesManager:
                 # bot-authored message apart from the owner's own messages —
                 # matching the live/send shape built in MessageService.create.
                 json_metadata_format["sender_user_id"] = f"bot:{bot_id}"
-                json_metadata_format["sender_username"] = bot_row.name if bot_row else "Unknown Bot"
+                json_metadata_format["sender_username"] = (
+                    bot_row.name if bot_row else "Unknown Bot"
+                )
                 json_metadata_format["sender_avatar_url"] = None
                 json_metadata_format["sender_banner_url"] = None
                 json_metadata_format["sender_avatar_lqip_url"] = None
@@ -918,7 +944,11 @@ class MessagesManager:
             messages_metadata.append(json_metadata_format)
 
         # What each reply answers, looked up once per distinct target on the page.
-        reply_ids = {m["reply_to_message_id"] for m in messages_metadata if m.get("reply_to_message_id")}
+        reply_ids = {
+            m["reply_to_message_id"]
+            for m in messages_metadata
+            if m.get("reply_to_message_id")
+        }
         previews = {reply_id: self.reply_preview(reply_id) for reply_id in reply_ids}
         for metadata in messages_metadata:
             reply_id = metadata.get("reply_to_message_id")
@@ -965,4 +995,3 @@ class MessagesManager:
             "has_attachments": bool(row.attachments),
             "deleted": False,
         }
-

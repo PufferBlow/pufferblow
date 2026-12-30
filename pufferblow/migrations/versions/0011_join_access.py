@@ -9,18 +9,19 @@ Adds ``users.membership_status`` (``active``, ``pending`` or ``denied``) and the
 (``server_access``, ``server_invites``, ``server_join_requests``, ``federation_assertion_nonces``) come from
 ``create_all``.
 """
+
 from __future__ import annotations
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 from alembic import op
 
 from pufferblow.api.database import join_access
 
 revision: str = "0011"
-down_revision: Union[str, None] = "0010"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0010"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

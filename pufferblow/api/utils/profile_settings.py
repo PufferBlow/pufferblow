@@ -67,18 +67,25 @@ class ProfileSettingsError(ValueError):
 
 def effective_profile_settings(stored: dict[str, Any] | None) -> dict[str, Any]:
     """The settings a person has, with defaults for anything they never chose."""
-    merged = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULT_PROFILE_SETTINGS.items()}
+    merged = {
+        k: (dict(v) if isinstance(v, dict) else v)
+        for k, v in DEFAULT_PROFILE_SETTINGS.items()
+    }
     if not isinstance(stored, dict):
         return merged
     for key, value in stored.items():
         if key == "sections" and isinstance(value, dict):
-            merged["sections"].update({k: bool(v) for k, v in value.items() if k in SECTIONS})
+            merged["sections"].update(
+                {k: bool(v) for k, v in value.items() if k in SECTIONS}
+            )
         elif key in merged and key != "sections":
             merged[key] = value
     return merged
 
 
-def merge_profile_settings(current: dict[str, Any] | None, changes: Any) -> dict[str, Any]:
+def merge_profile_settings(
+    current: dict[str, Any] | None, changes: Any
+) -> dict[str, Any]:
     """Apply a partial update to the stored settings, validating every part of it.
 
     ``changes`` is a (partial) settings object: only the keys sent change, and ``sections`` is merged
@@ -86,29 +93,45 @@ def merge_profile_settings(current: dict[str, Any] | None, changes: Any) -> dict
     in which case nothing should be written.
     """
     if not isinstance(changes, dict):
-        raise ProfileSettingsError("profile_settings", "profile_settings must be an object")
+        raise ProfileSettingsError(
+            "profile_settings", "profile_settings must be an object"
+        )
 
     result = effective_profile_settings(current)
     for key, value in changes.items():
         if key == "sections":
             if not isinstance(value, dict):
-                raise ProfileSettingsError("sections", "sections must be an object of true/false values")
+                raise ProfileSettingsError(
+                    "sections", "sections must be an object of true/false values"
+                )
             for name, shown in value.items():
                 if name not in SECTIONS:
-                    raise ProfileSettingsError(f"sections.{name}", f"sections.{name} is not a section; use one of {list(SECTIONS)}")
+                    raise ProfileSettingsError(
+                        f"sections.{name}",
+                        f"sections.{name} is not a section; use one of {list(SECTIONS)}",
+                    )
                 if not isinstance(shown, bool):
-                    raise ProfileSettingsError(f"sections.{name}", f"sections.{name} must be true or false")
+                    raise ProfileSettingsError(
+                        f"sections.{name}", f"sections.{name} must be true or false"
+                    )
                 result["sections"][name] = shown
             continue
         choices = _CHOICES.get(key)
         if choices is None:
-            raise ProfileSettingsError(key, f"{key} is not a profile setting; use any of {sorted([*_CHOICES, 'sections'])}")
+            raise ProfileSettingsError(
+                key,
+                f"{key} is not a profile setting; use any of {sorted([*_CHOICES, 'sections'])}",
+            )
         if value is None and key in _NULLABLE:
             result[key] = None
         elif isinstance(value, str) and value in choices:
             result[key] = value
         else:
-            raise ProfileSettingsError(key, f"{key} must be one of {list(choices)}" + (" or null" if key in _NULLABLE else ""))
+            raise ProfileSettingsError(
+                key,
+                f"{key} must be one of {list(choices)}"
+                + (" or null" if key in _NULLABLE else ""),
+            )
     return result
 
 

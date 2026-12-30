@@ -8,7 +8,6 @@ regression that only shows up with a second concurrent follow relationship
 from __future__ import annotations
 
 import httpx
-
 from common import Reporter
 from topology import ALICE, BOB, CAROL, DAVE
 
@@ -19,10 +18,16 @@ def _follow_and_verify(reporter: Reporter, follower, followee) -> None:
         json={"auth_token": follower.auth_token, "remote_handle": followee.handle},
         timeout=15.0,
     )
-    reporter.check(f"{follower.username} follows {followee.username}", resp.status_code == 200, resp.text)
+    reporter.check(
+        f"{follower.username} follows {followee.username}",
+        resp.status_code == 200,
+        resp.text,
+    )
 
     followers_page = httpx.get(
-        f"{followee.base_url}/ap/users/{followee.user_id}/followers", params={"page": 1}, timeout=5.0
+        f"{followee.base_url}/ap/users/{followee.user_id}/followers",
+        params={"page": 1},
+        timeout=5.0,
     ).json()
     reporter.check(
         f"{followee.username}'s followers page includes {follower.username}",
@@ -31,7 +36,9 @@ def _follow_and_verify(reporter: Reporter, follower, followee) -> None:
     )
 
     following_page = httpx.get(
-        f"{follower.base_url}/ap/users/{follower.user_id}/following", params={"page": 1}, timeout=5.0
+        f"{follower.base_url}/ap/users/{follower.user_id}/following",
+        params={"page": 1},
+        timeout=5.0,
     ).json()
     reporter.check(
         f"{follower.username}'s following page includes {followee.username} (direction column)",
@@ -46,10 +53,16 @@ def _unfollow_and_verify(reporter: Reporter, follower, followee) -> None:
         json={"auth_token": follower.auth_token, "remote_handle": followee.handle},
         timeout=15.0,
     )
-    reporter.check(f"{follower.username} unfollows {followee.username}", resp.status_code == 200, resp.text)
+    reporter.check(
+        f"{follower.username} unfollows {followee.username}",
+        resp.status_code == 200,
+        resp.text,
+    )
 
     followers_page = httpx.get(
-        f"{followee.base_url}/ap/users/{followee.user_id}/followers", params={"page": 1}, timeout=5.0
+        f"{followee.base_url}/ap/users/{followee.user_id}/followers",
+        params={"page": 1},
+        timeout=5.0,
     ).json()
     reporter.check(
         f"{followee.username}'s followers page no longer includes {follower.username} after Undo",

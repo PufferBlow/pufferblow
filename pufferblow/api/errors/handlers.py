@@ -153,7 +153,9 @@ async def _handle_http_exception(request: Request, exc: HTTPException) -> JSONRe
     available. That's fine — log noise comes from the
     request_logging_middleware exit line.
     """
-    fallback_code = _STATUS_FALLBACK.get(exc.status_code, ErrorCode.SERVER_INTERNAL_ERROR)
+    fallback_code = _STATUS_FALLBACK.get(
+        exc.status_code, ErrorCode.SERVER_INTERNAL_ERROR
+    )
     spec = get_error_spec(fallback_code)
 
     # detail can be: a string (the common case), a dict (rarely —
@@ -168,15 +170,21 @@ async def _handle_http_exception(request: Request, exc: HTTPException) -> JSONRe
     if isinstance(raw_detail, str):
         detail_message = raw_detail
     elif isinstance(raw_detail, dict):
-        detail_message = str(raw_detail.get("message") or raw_detail.get("detail") or raw_detail)
+        detail_message = str(
+            raw_detail.get("message") or raw_detail.get("detail") or raw_detail
+        )
         # Carry through extra context (e.g. retry_after_seconds the
         # rate-limit middleware embedded). Skip the message key.
-        detail_payload = {k: v for k, v in raw_detail.items() if k not in ("message", "detail")}
+        detail_payload = {
+            k: v for k, v in raw_detail.items() if k not in ("message", "detail")
+        }
     else:
         detail_message = str(raw_detail) if raw_detail else spec.user_message
 
     user_message = detail_message or spec.user_message
-    retry_after = detail_payload.pop("retry_after_seconds", None) if detail_payload else None
+    retry_after = (
+        detail_payload.pop("retry_after_seconds", None) if detail_payload else None
+    )
 
     # 5xx logging mirrors the ApiError handler.
     if exc.status_code >= 500:
@@ -216,14 +224,18 @@ async def _handle_validation_error(
         loc = err.get("loc", ())
         # loc is a tuple like ('body', 'username'); strip the source
         # prefix because the client cares about the field name.
-        field_name = ".".join(str(p) for p in loc[1:]) if len(loc) > 1 else (
-            str(loc[0]) if loc else "<unknown>"
+        field_name = (
+            ".".join(str(p) for p in loc[1:])
+            if len(loc) > 1
+            else (str(loc[0]) if loc else "<unknown>")
         )
-        fields.append({
-            "field": field_name,
-            "type": err.get("type", "unknown"),
-            "message": err.get("msg", "invalid value"),
-        })
+        fields.append(
+            {
+                "field": field_name,
+                "type": err.get("type", "unknown"),
+                "message": err.get("msg", "invalid value"),
+            }
+        )
 
     # Pick the headline code from the first error's type. ``missing``
     # → field_required; numeric range → field_range; everything else
@@ -232,9 +244,16 @@ async def _handle_validation_error(
     first_type = (raw_errors[0].get("type") if raw_errors else "") or ""
     if first_type == "missing" or first_type.endswith("required"):
         code = ErrorCode.VALIDATION_FIELD_REQUIRED
-    elif "greater_than" in first_type or "less_than" in first_type or "length" in first_type:
+    elif (
+        "greater_than" in first_type
+        or "less_than" in first_type
+        or "length" in first_type
+    ):
         code = ErrorCode.VALIDATION_FIELD_RANGE
-    elif "value_error" in first_type and "json" in (raw_errors[0].get("msg") or "").lower():
+    elif (
+        "value_error" in first_type
+        and "json" in (raw_errors[0].get("msg") or "").lower()
+    ):
         code = ErrorCode.VALIDATION_PAYLOAD_MALFORMED
     else:
         code = ErrorCode.VALIDATION_FIELD_TYPE
@@ -364,7 +383,7 @@ async def _handle_database_error(request: Request, exc: Exception) -> JSONRespon
     if marker < 0:
         return await _handle_unhandled_exception(request, exc)
     # The text is ours (written in the rule), not the database's: safe to show.
-    reason = original[marker + len(RULE_PREFIX):].splitlines()[0].strip().rstrip(".")
+    reason = original[marker + len(RULE_PREFIX) :].splitlines()[0].strip().rstrip(".")
     spec = get_error_spec(ErrorCode.STATE_RULE_VIOLATED)
     return _envelope(
         request=request,

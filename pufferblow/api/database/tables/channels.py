@@ -1,18 +1,22 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import ARRAY, JSON, Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.api.database.tables.declarative_base import Base
+
+
 class Channels(Base):
     """Channels table"""
 
     __tablename__ = "channels"
 
     channel_id: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
-    channel_name: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    channel_name: Mapped[str] = mapped_column(
+        String(128), nullable=False, unique=True, index=True
+    )
     channel_type: Mapped[str] = mapped_column(
         String(24), default="text", index=True
     )  # text, voice, mixed
@@ -28,12 +32,16 @@ class Channels(Base):
     )  # Active voice participants
     # Organisation: the category it sits in (see tables/channel_organization.py), its order within
     # that category, and one line about what it is for. All optional for a channel.
-    category_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    category_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True
+    )
+    position: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     topic: Mapped[str | None] = mapped_column(String(256), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
         nullable=False,
     )
 

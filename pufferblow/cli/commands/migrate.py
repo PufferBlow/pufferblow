@@ -147,9 +147,7 @@ def migrate_command(
         raise SystemExit(1)
 
     if missing_tables:
-        logger.success(
-            "Created tables: {names}", names=", ".join(missing_tables)
-        )
+        logger.success("Created tables: {names}", names=", ".join(missing_tables))
     if missing_columns:
         joined = ", ".join(f"{t}.{c}" for t, c in missing_columns)
         logger.success("Added columns: {names}", names=joined)
@@ -234,8 +232,7 @@ def _backfill_search_tokens(batch_size: int) -> None:
             return
 
         logger.info(
-            "Search backfill starting: {n} message(s) to index "
-            "(batch size {b}).",
+            "Search backfill starting: {n} message(s) to index " "(batch size {b}).",
             n=pending,
             b=batch_size,
         )

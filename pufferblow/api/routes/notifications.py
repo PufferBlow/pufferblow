@@ -16,7 +16,6 @@ from fastapi import APIRouter, Body, exceptions
 from pufferblow.api.dependencies import check_channel_access, get_current_user
 from pufferblow.core.bootstrap import api_initializer
 
-
 router = APIRouter(prefix="/api/v1/notifications")
 
 NOTIFICATIONS_DEFAULT_LIMIT = 50
@@ -47,7 +46,13 @@ def _with_preview(notification: dict, user_id: str, access: dict[str, bool]) -> 
         return notification
     if preview.get("deleted"):
         return {**notification, "preview": {"deleted": True}}
-    return {**notification, "preview": {"text": preview.get("content", ""), "has_attachments": bool(preview.get("has_attachments"))}}
+    return {
+        **notification,
+        "preview": {
+            "text": preview.get("content", ""),
+            "has_attachments": bool(preview.get("has_attachments")),
+        },
+    }
 
 
 @router.get("/", status_code=200)
@@ -78,13 +83,13 @@ def list_notifications(
         limit=effective_limit,
         unread_only=bool(unread_only),
     )
-    unread_count = api_initializer.notifications_manager.unread_count(
-        user_id=user_id
-    )
+    unread_count = api_initializer.notifications_manager.unread_count(user_id=user_id)
 
     return {
         "status_code": 200,
-        "notifications": [_with_preview(row.to_dict(), user_id, access_cache) for row in rows],
+        "notifications": [
+            _with_preview(row.to_dict(), user_id, access_cache) for row in rows
+        ],
         "unread_count": unread_count,
     }
 

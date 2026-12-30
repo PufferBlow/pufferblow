@@ -5,7 +5,6 @@ from fastapi.testclient import TestClient
 
 from pufferblow.api.security import sql_injection_detector
 
-
 # --- Detector unit tests ------------------------------------------------------
 
 
@@ -102,9 +101,16 @@ def test_middleware_blocks_ip_after_repeated_injection(client: TestClient):
 
     payload = {"auth_token": "abcd' OR 1=1--"}
 
-    statuses = [client.get(privileged_route, params=payload).status_code for _ in range(SQL_INJECTION_BLOCK_THRESHOLD)]
+    statuses = [
+        client.get(privileged_route, params=payload).status_code
+        for _ in range(SQL_INJECTION_BLOCK_THRESHOLD)
+    ]
 
     assert 403 in statuses, statuses  # the block arrives within the threshold
     first_block = statuses.index(403)
-    assert all(code == 400 for code in statuses[:first_block])  # until then each attempt is just rejected
-    assert client.get(privileged_route, params=payload).status_code == 403  # and the address stays blocked
+    assert all(
+        code == 400 for code in statuses[:first_block]
+    )  # until then each attempt is just rejected
+    assert (
+        client.get(privileged_route, params=payload).status_code == 403
+    )  # and the address stays blocked

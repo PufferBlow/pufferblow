@@ -8,7 +8,7 @@ column on a host whose session time zone wasn't UTC) made
 avatar / banner / hash-addressed file request.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -18,12 +18,12 @@ from pufferblow.api.utils.http_datetime import http_last_modified, to_utc
 def test_to_utc_naive_assumes_utc():
     naive = datetime(2026, 5, 13, 12, 0, 0)
     converted = to_utc(naive)
-    assert converted.tzinfo is timezone.utc
+    assert converted.tzinfo is UTC
     assert converted.hour == 12  # no shift; treat as UTC, don't reinterpret
 
 
 def test_to_utc_already_utc_passthrough():
-    aware = datetime(2026, 5, 13, 12, 0, 0, tzinfo=timezone.utc)
+    aware = datetime(2026, 5, 13, 12, 0, 0, tzinfo=UTC)
     converted = to_utc(aware)
     assert converted == aware
     assert converted.utcoffset() == timedelta(0)
@@ -53,7 +53,7 @@ def test_to_utc_negative_offset_converted():
         datetime(2026, 5, 13, 12, 0, 0, tzinfo=timezone(timedelta(hours=-7))),
         datetime(2026, 5, 13, 12, 0, 0, tzinfo=timezone(timedelta(minutes=330))),  # IST
         datetime(2026, 5, 13, 12, 0, 0),  # naive
-        datetime(2026, 5, 13, 12, 0, 0, tzinfo=timezone.utc),
+        datetime(2026, 5, 13, 12, 0, 0, tzinfo=UTC),
     ],
 )
 def test_http_last_modified_never_raises_on_legal_shapes(value):
@@ -78,8 +78,10 @@ def test_http_last_modified_uses_gmt_suffix_not_offset():
 def test_http_last_modified_idempotent_across_equivalent_inputs():
     """A given instant produces the same string regardless of source zone."""
     naive = datetime(2026, 5, 13, 12, 0, 0)
-    aware_utc = datetime(2026, 5, 13, 12, 0, 0, tzinfo=timezone.utc)
-    aware_plus_two = datetime(2026, 5, 13, 14, 0, 0, tzinfo=timezone(timedelta(hours=2)))
+    aware_utc = datetime(2026, 5, 13, 12, 0, 0, tzinfo=UTC)
+    aware_plus_two = datetime(
+        2026, 5, 13, 14, 0, 0, tzinfo=timezone(timedelta(hours=2))
+    )
 
     a = http_last_modified(naive)
     b = http_last_modified(aware_utc)

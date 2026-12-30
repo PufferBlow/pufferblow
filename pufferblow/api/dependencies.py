@@ -5,7 +5,6 @@ This module contains common dependencies used across multiple routes,
 such as authentication checks and permission validators.
 """
 
-from fastapi import HTTPException
 from loguru import logger
 
 from pufferblow.api.errors import ApiError, ErrorCode
@@ -148,7 +147,9 @@ def require_privilege(auth_token: str, privilege_id: str) -> str:
     return user_id
 
 
-def ensure_user_not_timed_out(user_id: str, action: str = "perform this action") -> None:
+def ensure_user_not_timed_out(
+    user_id: str, action: str = "perform this action"
+) -> None:
     """
     Ensure the user is not under an active timeout for interactive actions.
     """

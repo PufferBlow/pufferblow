@@ -19,12 +19,25 @@ _PREFIX = "scrypt$"
 
 
 def _derive(password: str, salt: bytes) -> bytes:
-    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=_N, r=_R, p=_P, dklen=32, maxmem=64 * 1024 * 1024)
+    return hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=_N,
+        r=_R,
+        p=_P,
+        dklen=32,
+        maxmem=64 * 1024 * 1024,
+    )
 
 
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
-    return _PREFIX + base64.b64encode(salt).decode("ascii") + "$" + base64.b64encode(_derive(password, salt)).decode("ascii")
+    return (
+        _PREFIX
+        + base64.b64encode(salt).decode("ascii")
+        + "$"
+        + base64.b64encode(_derive(password, salt)).decode("ascii")
+    )
 
 
 def verify_password(stored: str | None, given: str) -> bool:
@@ -32,7 +45,7 @@ def verify_password(stored: str | None, given: str) -> bool:
     if not stored or not stored.startswith(_PREFIX):
         return False
     try:
-        salt_b64, digest_b64 = stored[len(_PREFIX):].split("$", 1)
+        salt_b64, digest_b64 = stored[len(_PREFIX) :].split("$", 1)
         salt, expected = base64.b64decode(salt_b64), base64.b64decode(digest_b64)
     except (ValueError, TypeError):
         return False

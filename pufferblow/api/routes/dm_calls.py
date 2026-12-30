@@ -10,13 +10,13 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.dependencies import ensure_user_not_timed_out, get_current_user
-from pufferblow.api.voice.dm_call_manager import CallBusy
 from pufferblow.api.schemas import (
     DmCallActionRequest,
     DmCallFallbackRequest,
     DmCallInviteRequest,
     DmCallSignalRequest,
 )
+from pufferblow.api.voice.dm_call_manager import CallBusy
 from pufferblow.core.bootstrap import api_initializer
 
 router = APIRouter(prefix="/api/v1/dm-calls")
@@ -34,7 +34,9 @@ async def _log_finished_calls() -> None:
 
 def _was_rung(call: dict, recipient_id: str) -> bool:
     """Whether ``recipient_id`` ever heard of this call. A callee who was busy was never rung, so is told nothing."""
-    return call.get("delivered", True) or str(recipient_id) != str(call.get("callee_id"))
+    return call.get("delivered", True) or str(recipient_id) != str(
+        call.get("callee_id")
+    )
 
 
 @router.post("/{callee_id}/invite", status_code=200)
@@ -50,7 +52,8 @@ async def invite_dm_call(callee_id: str, request: DmCallInviteRequest):
     for expired in api_initializer.dm_call_manager.sweep_expired():
         if expired.get("delivered", True):
             await api_initializer.websockets_manager.broadcast_to_user(
-                expired["callee_id"], {"type": "dm_call_ended", "call_id": expired["call_id"]}
+                expired["callee_id"],
+                {"type": "dm_call_ended", "call_id": expired["call_id"]},
             )
 
     await _log_finished_calls()  # the ones swept just above rang out
@@ -81,7 +84,11 @@ async def invite_dm_call(callee_id: str, request: DmCallInviteRequest):
             },
         )
 
-    return {"status_code": 200, **call, "ice_servers": api_initializer.voice_session_manager.ice_servers()}
+    return {
+        "status_code": 200,
+        **call,
+        "ice_servers": api_initializer.voice_session_manager.ice_servers(),
+    }
 
 
 @router.post("/{call_id}/accept", status_code=200)

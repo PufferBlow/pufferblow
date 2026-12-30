@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -23,7 +23,9 @@ class IdentityKeys(Base):
     #: What the owner calls the device ("Laptop"), shown when someone's key changes.
     label: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
     )
 
     __table_args__ = (Index("ix_identity_keys_user_id", "user_id"),)
@@ -34,5 +36,9 @@ class IdentityKeys(Base):
             "user_id": self.user_id,
             "public_key": self.public_key,
             "label": self.label,
-            "created_at": (self.created_at if self.created_at.tzinfo else self.created_at.replace(tzinfo=timezone.utc)).isoformat(),
+            "created_at": (
+                self.created_at
+                if self.created_at.tzinfo
+                else self.created_at.replace(tzinfo=UTC)
+            ).isoformat(),
         }

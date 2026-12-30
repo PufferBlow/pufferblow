@@ -73,8 +73,12 @@ async def lifespan(app: FastAPI):
     if hasattr(publisher, "start"):
         await publisher.start()
 
-    async with lifespan_background_tasks(), health_sampling(
-        build_instance_health_payload, lambda: getattr(api_initializer, "database_handler", None)
+    async with (
+        lifespan_background_tasks(),
+        health_sampling(
+            build_instance_health_payload,
+            lambda: getattr(api_initializer, "database_handler", None),
+        ),
     ):
         logger.success("Server ready — accepting requests")
         yield
@@ -224,7 +228,9 @@ async def request_logging_middleware(request: Request, call_next):
     status_code = response.status_code
     response.headers["X-Request-ID"] = request_id
     if not path.startswith(("/healthz", "/readyz", "/assets/")):
-        monitor.latency.record(elapsed_ms)  # the chart is about real requests, not the checks themselves
+        monitor.latency.record(
+            elapsed_ms
+        )  # the chart is about real requests, not the checks themselves
 
     line = f"« {status_code} {method} {path} in {elapsed_ms}ms"
     exit_logger = request_logger.bind(

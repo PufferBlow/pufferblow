@@ -13,7 +13,13 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from pufferblow.api.utils.server_look import DEFAULT_SERVER_LOOK, ICON_STYLES, ServerLookError, effective_server_look, merge_server_look
+from pufferblow.api.utils.server_look import (
+    DEFAULT_SERVER_LOOK,
+    ICON_STYLES,
+    ServerLookError,
+    effective_server_look,
+    merge_server_look,
+)
 from pufferblow.core.bootstrap import api_initializer
 
 # ── the rules ─────────────────────────────────────────────────────

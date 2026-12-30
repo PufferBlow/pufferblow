@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
 from pufferblow.api.notifications.notifications_manager import extract_mention_usernames
 
@@ -33,7 +33,16 @@ class SearchFilters:
 
     @property
     def active(self) -> bool:
-        return any((self.from_user_id, self.mentions, self.has, self.before, self.after, self.author_type))
+        return any(
+            (
+                self.from_user_id,
+                self.mentions,
+                self.has,
+                self.before,
+                self.after,
+                self.author_type,
+            )
+        )
 
     @property
     def needs_content(self) -> bool:
@@ -43,7 +52,11 @@ class SearchFilters:
 
 def _day(value: str, name: str) -> date:
     try:
-        return datetime.fromisoformat(value.strip()).date() if "T" in value else date.fromisoformat(value.strip())
+        return (
+            datetime.fromisoformat(value.strip()).date()
+            if "T" in value
+            else date.fromisoformat(value.strip())
+        )
     except ValueError as exc:
         raise ValueError(f"`{name}` must be a date like 2026-03-31.") from exc
 
@@ -72,9 +85,13 @@ def build_filters(
         raise ValueError(f"`author_type` can be one of: {', '.join(AUTHOR_TYPES)}.")
     before_at = after_at = None
     if before and before.strip():
-        before_at = datetime.combine(_day(before, "before"), time.min, tzinfo=timezone.utc)  # before that day began
+        before_at = datetime.combine(
+            _day(before, "before"), time.min, tzinfo=UTC
+        )  # before that day began
     if after and after.strip():
-        after_at = datetime.combine(_day(after, "after") + timedelta(days=1), time.min, tzinfo=timezone.utc)  # after that day ended
+        after_at = datetime.combine(
+            _day(after, "after") + timedelta(days=1), time.min, tzinfo=UTC
+        )  # after that day ended
     if before_at and after_at and after_at > before_at:
         raise ValueError("`after` is later than `before`, so nothing can match.")
     return SearchFilters(
@@ -108,7 +125,7 @@ def _when(value) -> datetime | None:
             moment = datetime.fromisoformat(str(value))
         except (TypeError, ValueError):
             return None
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def matches(message: dict, filters: SearchFilters) -> bool:
@@ -132,10 +149,14 @@ def matches(message: dict, filters: SearchFilters) -> bool:
         if filters.after and not sent >= filters.after:
             return False
     text = str(message.get("message") or "")
-    if filters.mentions and filters.mentions not in {name.lower() for name in extract_mention_usernames(text)}:
+    if filters.mentions and filters.mentions not in {
+        name.lower() for name in extract_mention_usernames(text)
+    }:
         return False
     if filters.has:
-        attachments = [a for a in (message.get("attachments") or []) if isinstance(a, dict)]
+        attachments = [
+            a for a in (message.get("attachments") or []) if isinstance(a, dict)
+        ]
         present = {_kind(a) for a in attachments}
         if _LINK.search(text):
             present.add("link")

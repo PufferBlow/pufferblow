@@ -56,4 +56,6 @@ def sign_in_all() -> None:
     in `ALL_USERS`, filling in `auth_token`/`user_id` in place.
     """
     for user in ALL_USERS:
-        user.auth_token, user.user_id = signup_or_signin(user.base_url, user.username, user.password)
+        user.auth_token, user.user_id = signup_or_signin(
+            user.base_url, user.username, user.password
+        )

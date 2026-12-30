@@ -12,7 +12,10 @@ from types import SimpleNamespace
 import pytest
 
 from pufferblow.api.errors import ApiError, ErrorCode
-from pufferblow.api.messages.messages_manager import REPLY_PREVIEW_LENGTH, MessagesManager
+from pufferblow.api.messages.messages_manager import (
+    REPLY_PREVIEW_LENGTH,
+    MessagesManager,
+)
 from pufferblow.api.principals.principal import Principal
 from pufferblow.api.protocol.events import message_view
 from pufferblow.api.services.messages import MessageService
@@ -30,7 +33,12 @@ class FakeMessages:
         return SimpleNamespace(message_id="new-1", hashed_message="h", sent_at=None)
 
     def reply_preview(self, message_id: str) -> dict:
-        return {"message_id": message_id, "author_name": "grace", "content": "original", "deleted": False}
+        return {
+            "message_id": message_id,
+            "author_name": "grace",
+            "content": "original",
+            "deleted": False,
+        }
 
 
 class FakeDb:
@@ -65,7 +73,12 @@ def test_a_reply_is_saved_with_its_target_and_carries_a_preview():
     assert messages.sent[0]["reply_to_message_id"] == "orig-1"
     view = outcome.value["message"]
     assert view["reply_to_message_id"] == "orig-1"
-    assert view["reply_to"] == {"message_id": "orig-1", "author_name": "grace", "content": "original", "deleted": False}
+    assert view["reply_to"] == {
+        "message_id": "orig-1",
+        "author_name": "grace",
+        "content": "original",
+        "deleted": False,
+    }
     # The real-time event carries the same view.
     assert outcome.events[0].data["reply_to"]["message_id"] == "orig-1"
 
@@ -92,7 +105,9 @@ def test_a_reply_must_answer_a_message_in_the_same_channel(rows):
 
 
 def test_message_view_passes_the_reply_through():
-    view = message_view({"message_id": "m", "reply_to_message_id": "o", "reply_to": {"message_id": "o"}})
+    view = message_view(
+        {"message_id": "m", "reply_to_message_id": "o", "reply_to": {"message_id": "o"}}
+    )
     assert view["reply_to_message_id"] == "o"
     assert view["reply_to"] == {"message_id": "o"}
 
@@ -103,7 +118,9 @@ def _manager(rows: dict, users: dict) -> MessagesManager:
         get_message_by_id=lambda message_id: rows.get(message_id),
         get_user=lambda user_id: users.get(user_id),
     )
-    manager.decrypt_message = lambda user_id, message_id, encrypted_message: encrypted_message.decode()
+    manager.decrypt_message = (
+        lambda user_id, message_id, encrypted_message: encrypted_message.decode()
+    )
     return manager
 
 
@@ -115,7 +132,10 @@ def test_reply_preview_has_the_author_a_snippet_and_attachment_flag():
         hashed_message=base64.b64encode(long_text.encode()).decode(),
         attachments=[{"url": "/storage/a.png"}],
     )
-    manager = _manager({"orig-1": row}, {"u-grace": SimpleNamespace(username="grace", avatar_url="/a.png")})
+    manager = _manager(
+        {"orig-1": row},
+        {"u-grace": SimpleNamespace(username="grace", avatar_url="/a.png")},
+    )
 
     preview = manager.reply_preview("orig-1")
 
@@ -131,4 +151,7 @@ def test_reply_preview_has_the_author_a_snippet_and_attachment_flag():
 
 
 def test_reply_preview_of_a_deleted_message():
-    assert _manager({}, {}).reply_preview("gone") == {"message_id": "gone", "deleted": True}
+    assert _manager({}, {}).reply_preview("gone") == {
+        "message_id": "gone",
+        "deleted": True,
+    }

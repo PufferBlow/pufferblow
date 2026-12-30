@@ -27,10 +27,12 @@ def _patched_rtc_quality(**updates):
             setattr(cfg, key, value)
 
 
-def _bootstrap_headers(body: bytes, nonce: str = "quality-nonce", timestamp: int | None = None):
+def _bootstrap_headers(
+    body: bytes, nonce: str = "quality-nonce", timestamp: int | None = None
+):
     effective_timestamp = timestamp or int(time.time())
     secret = api_initializer.voice_session_manager.bootstrap_secret.encode("utf-8")
-    signed_payload = f"{effective_timestamp}.{nonce}.".encode("utf-8") + body
+    signed_payload = f"{effective_timestamp}.{nonce}.".encode() + body
     signature = hmac.new(secret, signed_payload, hashlib.sha256).hexdigest()
     return {
         "Content-Type": "application/json",
@@ -60,7 +62,9 @@ def test_server_info_exposes_voice_media_quality(client: TestClient):
 
 
 def test_internal_bootstrap_config_exposes_voice_media_quality(client: TestClient):
-    body = json.dumps({"service": "media-sfu", "nonce": "quality-bootstrap"}).encode("utf-8")
+    body = json.dumps({"service": "media-sfu", "nonce": "quality-bootstrap"}).encode(
+        "utf-8"
+    )
 
     with _patched_rtc_quality(
         RTC_DEFAULT_QUALITY_PROFILE="low",
@@ -90,8 +94,14 @@ def test_internal_bootstrap_config_exposes_voice_media_quality(client: TestClien
 
 def test_the_old_v1_channel_audio_routes_are_gone(client):
     """Voice lives under /api/v1/voice; the v1 join-audio/leave-audio/audio-status routes were removed."""
-    for method, path in (("post", "join-audio"), ("post", "leave-audio"), ("get", "audio-status")):
-        reply = getattr(client, method)(f"/api/v1/channels/some-channel/{path}", params={"auth_token": "x"})
+    for method, path in (
+        ("post", "join-audio"),
+        ("post", "leave-audio"),
+        ("get", "audio-status"),
+    ):
+        reply = getattr(client, method)(
+            f"/api/v1/channels/some-channel/{path}", params={"auth_token": "x"}
+        )
         assert reply.status_code in (404, 405), (path, reply.status_code)
 
 

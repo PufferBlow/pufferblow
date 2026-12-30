@@ -17,7 +17,9 @@ import pytest
 import sqlalchemy
 
 from pufferblow.api.database.database_handler import DatabaseHandler
-from pufferblow.api.database.tables.notification_preferences import NotificationPreferences
+from pufferblow.api.database.tables.notification_preferences import (
+    NotificationPreferences,
+)
 from pufferblow.api.database.tables.notifications import Notifications
 from pufferblow.api.database.tables.users import Users
 from pufferblow.api.encrypt.encrypt import Encrypt
@@ -29,7 +31,9 @@ def db():
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
     tmp.close()
     engine = sqlalchemy.create_engine(f"sqlite:///{tmp.name}")
-    handler = DatabaseHandler(database_engine=engine, encrypt_manager=Encrypt(), config=Config())
+    handler = DatabaseHandler(
+        database_engine=engine, encrypt_manager=Encrypt(), config=Config()
+    )
     yield handler
     handler.database_engine.dispose()
     try:
@@ -52,24 +56,30 @@ def test_marking_a_notification_read_is_saved(db):
             notification_id=notification_id,
             user_id=user_id,
             type="mention",
-            created_at=datetime.datetime.now(datetime.timezone.utc),
+            created_at=datetime.datetime.now(datetime.UTC),
         )
     )
 
     assert db.mark_notification_read(notification_id, user_id) is True
 
-    assert _fresh(db, Notifications, notification_id=notification_id).read_at is not None
+    assert (
+        _fresh(db, Notifications, notification_id=notification_id).read_at is not None
+    )
     assert db.mark_notification_read(notification_id, user_id) is False  # already read
 
 
 def test_a_notification_preference_is_saved_and_updated(db):
     user_id = str(uuid.uuid4())
 
-    db.upsert_notification_preference(user_id=user_id, channel_id="c1", muted=True, mention_only=False)
+    db.upsert_notification_preference(
+        user_id=user_id, channel_id="c1", muted=True, mention_only=False
+    )
     stored = _fresh(db, NotificationPreferences, user_id=user_id, channel_id="c1")
     assert stored is not None and stored.muted is True
 
-    db.upsert_notification_preference(user_id=user_id, channel_id="c1", muted=False, mention_only=True)
+    db.upsert_notification_preference(
+        user_id=user_id, channel_id="c1", muted=False, mention_only=True
+    )
     stored = _fresh(db, NotificationPreferences, user_id=user_id, channel_id="c1")
     assert (stored.muted, stored.mention_only) == (False, True)
 
@@ -85,8 +95,8 @@ def test_the_appearance_backfill_is_saved(db):
                 about="",
                 status="online",
                 auth_token="t",
-                auth_token_expire_time=datetime.datetime.now(datetime.timezone.utc),
-                created_at=datetime.datetime.now(datetime.timezone.utc),
+                auth_token_expire_time=datetime.datetime.now(datetime.UTC),
+                created_at=datetime.datetime.now(datetime.UTC),
                 accent_color=None,
                 avatar_seed=None,
             )
@@ -102,12 +112,16 @@ def test_the_appearance_backfill_is_saved(db):
 # ── channel members on PostgreSQL ────────────────────────────────
 
 
-@pytest.mark.parametrize("build", ["_add_channel_member_statement", "_remove_channel_member_statement"])
+@pytest.mark.parametrize(
+    "build", ["_add_channel_member_statement", "_remove_channel_member_statement"]
+)
 def test_channel_member_ids_are_bound_parameters_not_sql(build):
     from sqlalchemy.dialects import postgresql
 
     hostile = "x'); DROP TABLE users; --"
-    compiled = getattr(DatabaseHandler, build)("c1", hostile).compile(dialect=postgresql.dialect())
+    compiled = getattr(DatabaseHandler, build)("c1", hostile).compile(
+        dialect=postgresql.dialect()
+    )
 
     assert hostile not in str(compiled)
     assert hostile in compiled.params.values()

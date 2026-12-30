@@ -1,12 +1,12 @@
 import base64
 import datetime
-from datetime import datetime as _datetime, timezone
-import hashlib
-import json
 import time
 import uuid
+from collections.abc import Callable
+from datetime import UTC
+from datetime import datetime as _datetime
 from types import SimpleNamespace
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
 
 import sqlalchemy
 from loguru import logger
@@ -14,18 +14,16 @@ from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-from pufferblow.api.database.metrics_files_mixin import DatabaseMetricsFilesMixin
-from pufferblow.api.database.runtime_config_mixin import DatabaseRuntimeConfigMixin
 from pufferblow.api.database.channel_org_mixin import DatabaseChannelOrgMixin
 from pufferblow.api.database.dm_members_mixin import DatabaseDmMembersMixin
 from pufferblow.api.database.federation_mixin import DatabaseFederationMixin
-from pufferblow.api.database.identity_keys_mixin import DatabaseIdentityKeysMixin
-from pufferblow.api.database.realtime_bus_mixin import DatabaseRealtimeBusMixin
 from pufferblow.api.database.health_mixin import DatabaseHealthMixin
+from pufferblow.api.database.identity_keys_mixin import DatabaseIdentityKeysMixin
+from pufferblow.api.database.metrics_files_mixin import DatabaseMetricsFilesMixin
 from pufferblow.api.database.protocol_mixin import DatabaseProtocolMixin
+from pufferblow.api.database.realtime_bus_mixin import DatabaseRealtimeBusMixin
+from pufferblow.api.database.runtime_config_mixin import DatabaseRuntimeConfigMixin
 from pufferblow.api.database.server_access_mixin import DatabaseServerAccessMixin
-from pufferblow.api.database.tables.activity_audit import ActivityAudit
-from pufferblow.api.database.tables.activity_metrics import ActivityMetrics
 from pufferblow.api.database.tables.activitypub import (
     ActivityPubActor,
     ActivityPubFollow,
@@ -34,11 +32,14 @@ from pufferblow.api.database.tables.activitypub import (
 )
 from pufferblow.api.database.tables.auth_tokens import AuthTokens
 from pufferblow.api.database.tables.blocked_ips import BlockedIPS
-from pufferblow.api.database.tables.bots import Bots  # noqa: F401  (registers the table)
-from pufferblow.api.database.tables.command_idempotency import CommandIdempotency  # noqa: F401  (registers the table)
+from pufferblow.api.database.tables.bots import (  # noqa: F401  (registers the table)
+    Bots,
+)
 from pufferblow.api.database.tables.channel_organization import PinnedMessages
 from pufferblow.api.database.tables.channels import Channels
-from pufferblow.api.database.tables.chart_data import ChartData
+from pufferblow.api.database.tables.command_idempotency import (  # noqa: F401  (registers the table)
+    CommandIdempotency,
+)
 from pufferblow.api.database.tables.decentralized_sessions import (
     DecentralizedAuthChallenge,
     DecentralizedNodeSession,
@@ -47,30 +48,29 @@ from pufferblow.api.database.tables.declarative_base import Base
 from pufferblow.api.database.tables.dm_conversation_settings import (
     DmConversationSettings,
 )
-from pufferblow.api.database.tables.file_objects import FileObjects, FileReferences
-from pufferblow.api.database.tables.friend_request_blocks import FriendRequestBlocks
-from pufferblow.api.database.tables.friendships import Friendships
-from pufferblow.api.database.tables.instance_runtime_config import InstanceRuntimeConfig
 from pufferblow.api.database.tables.keys import Keys
-from pufferblow.api.database.tables.security_ledger import SecurityLedger  # noqa: F401  (so create_all makes the table)
-from pufferblow.api.database.tables.media_sfu_instances import MediaSFUInstance  # noqa: F401  (registers the table)
-from pufferblow.api.database.tables.message_reactions import BotMessageReactions, MessageReactions
+from pufferblow.api.database.tables.media_sfu_instances import (  # noqa: F401  (registers the table)
+    MediaSFUInstance,
+)
+from pufferblow.api.database.tables.message_reactions import (
+    BotMessageReactions,
+    MessageReactions,
+)
 from pufferblow.api.database.tables.message_read_history import MessageReadHistory
 from pufferblow.api.database.tables.messages import Messages
-from pufferblow.api.database.tables.notification_preferences import NotificationPreferences
+from pufferblow.api.database.tables.notification_preferences import (
+    NotificationPreferences,
+)
 from pufferblow.api.database.tables.notifications import Notifications
+from pufferblow.api.database.tables.pings import Pings
 from pufferblow.api.database.tables.privileges import Privileges
 from pufferblow.api.database.tables.roles import Roles
+from pufferblow.api.database.tables.security_ledger import (  # noqa: F401  (so create_all makes the table)
+    SecurityLedger,
+)
 from pufferblow.api.database.tables.server import Server
 from pufferblow.api.database.tables.server_settings import ServerSettings
 from pufferblow.api.database.tables.sticker_catalog import ServerGIFs, ServerStickers
-from pufferblow.api.database.tables.pings import Pings
-from pufferblow.api.database.tables.voice_sessions import (
-    VoiceJoinToken,
-    VoiceSession,
-    VoiceSessionEvent,
-    VoiceSessionParticipant,
-)
 from pufferblow.api.database.tables.users import Users
 from pufferblow.api.encrypt.encrypt import Encrypt
 from pufferblow.api.logger.msgs import debug, info
@@ -106,7 +106,7 @@ def _retry_on_disconnect(
             last_exc = exc
             if attempt >= retries:
                 break
-            backoff = base_backoff_seconds * (2 ** attempt)
+            backoff = base_backoff_seconds * (2**attempt)
             logger.warning(
                 f"DB disconnect on attempt {attempt + 1}/{retries + 1}, "
                 f"retrying in {backoff:.2f}s: {exc}"
@@ -123,10 +123,25 @@ def _as_uuid(value):
     return value if isinstance(value, _uuid.UUID) else _uuid.UUID(str(value))
 
 
-class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, DatabaseMetricsFilesMixin, DatabaseProtocolMixin, DatabaseHealthMixin, DatabaseChannelOrgMixin, DatabaseFederationMixin, DatabaseIdentityKeysMixin, DatabaseDmMembersMixin, DatabaseServerAccessMixin):
+class DatabaseHandler(
+    DatabaseRealtimeBusMixin,
+    DatabaseRuntimeConfigMixin,
+    DatabaseMetricsFilesMixin,
+    DatabaseProtocolMixin,
+    DatabaseHealthMixin,
+    DatabaseChannelOrgMixin,
+    DatabaseFederationMixin,
+    DatabaseIdentityKeysMixin,
+    DatabaseDmMembersMixin,
+    DatabaseServerAccessMixin,
+):
     """Database handler for PufferBlow's API"""
+
     def __init__(
-        self, database_engine: sqlalchemy.create_engine, encrypt_manager: Encrypt, config: Config
+        self,
+        database_engine: sqlalchemy.create_engine,
+        encrypt_manager: Encrypt,
+        config: Config,
     ) -> None:
         """Initialize the instance."""
         self.database_engine = database_engine
@@ -339,9 +354,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         try:
             self._apply_appearance_column_migration()
         except Exception as exc:
-            logger.error(
-                "Appearance column migration failed: {err}", err=str(exc)
-            )
+            logger.error("Appearance column migration failed: {err}", err=str(exc))
             raise
 
         # Same pattern for the blocked_ips attempt-counter columns.
@@ -351,9 +364,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         try:
             self._apply_blocked_ips_counter_migration()
         except Exception as exc:
-            logger.error(
-                "Blocked IPs counter migration failed: {err}", err=str(exc)
-            )
+            logger.error("Blocked IPs counter migration failed: {err}", err=str(exc))
             raise
 
         # Add lqip_path to file_objects for the LQIP (low-quality
@@ -472,7 +483,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             with self.database_engine.begin() as conn:
                 bus_setup.apply(conn)
         except Exception as exc:
-            logger.warning("realtime-bus triggers skipped due to error: {err}", err=str(exc))
+            logger.warning(
+                "realtime-bus triggers skipped due to error: {err}", err=str(exc)
+            )
 
         # Rules the database enforces itself, and the append-only ledger of who-may-do-what changes (PostgreSQL only).
         try:
@@ -490,7 +503,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             with self.database_engine.begin() as conn:
                 retire_admin.apply(conn)
         except Exception as exc:
-            logger.warning("retire-admin migration skipped due to error: {err}", err=str(exc))
+            logger.warning(
+                "retire-admin migration skipped due to error: {err}", err=str(exc)
+            )
 
         # Disappearing-DMs migration: adds messages.expires_at and
         # ensures the dm_conversation_settings table is in place
@@ -878,9 +893,13 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             return
         try:
             with self.database_engine.begin() as conn:
-                conn.execute(text("ALTER TABLE messages ADD COLUMN sender_bot_id VARCHAR"))
+                conn.execute(
+                    text("ALTER TABLE messages ADD COLUMN sender_bot_id VARCHAR")
+                )
         except Exception as exc:
-            logger.error("Failed to add column messages.sender_bot_id: {err}", err=str(exc))
+            logger.error(
+                "Failed to add column messages.sender_bot_id: {err}", err=str(exc)
+            )
             raise
         logger.info("Bot-authoring column added to live schema: messages.sender_bot_id")
 
@@ -920,9 +939,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                         )
                     )
         except Exception as exc:
-            logger.error(
-                "Failed to add messages.expires_at: {err}", err=str(exc)
-            )
+            logger.error("Failed to add messages.expires_at: {err}", err=str(exc))
             raise
 
         logger.info("Disappearing-DMs column added to messages")
@@ -946,7 +963,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
 
         with self.database_session() as session:
             row = session.get(DmConversationSettings, conversation_id)
-            now = datetime.datetime.now(datetime.timezone.utc)
+            now = datetime.datetime.now(datetime.UTC)
             if row is None:
                 row = DmConversationSettings(
                     conversation_id=conversation_id,
@@ -973,10 +990,11 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         so we issue an explicit DELETE).
         """
         import datetime
+
         from sqlalchemy import and_, delete
 
         if now is None:
-            now = datetime.datetime.now(datetime.timezone.utc)
+            now = datetime.datetime.now(datetime.UTC)
         with self.database_session() as session:
             # Pull the ids first so we can delete their key rows too.
             expired_ids = [
@@ -1082,6 +1100,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             return
 
         from sqlalchemy import select, text, update
+
         from pufferblow.api.database.tables.server import Server as _ServerTable
         from pufferblow.api.database.tables.users import Users as _UsersTable
 
@@ -1102,9 +1121,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             # Already widened, or column missing on an SQLite tester —
             # both are fine. Log at debug level so it doesn't look like
             # a real failure on every boot.
-            logger.debug(
-                "voice_sessions.server_id widen skipped: {err}", err=str(exc)
-            )
+            logger.debug("voice_sessions.server_id widen skipped: {err}", err=str(exc))
 
         with self.database_session() as session:
             server_row = session.execute(select(_ServerTable)).scalars().first()
@@ -1149,11 +1166,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             # boring way: read each user, swap the entry, write it
             # back. Users without the old id in their list are left
             # untouched.
-            users_rows = (
-                session.execute(select(_UsersTable))
-                .scalars()
-                .all()
-            )
+            users_rows = session.execute(select(_UsersTable)).scalars().all()
             users_touched = 0
             for user in users_rows:
                 if not user.joined_servers_ids:
@@ -1161,8 +1174,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 if old_id not in user.joined_servers_ids:
                     continue
                 user.joined_servers_ids = [
-                    new_id if sid == old_id else sid
-                    for sid in user.joined_servers_ids
+                    new_id if sid == old_id else sid for sid in user.joined_servers_ids
                 ]
                 users_touched += 1
 
@@ -1293,7 +1305,10 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         from pufferblow.api.database.tables.server import Server as _ServerTable
         from pufferblow.api.database.tables.users import Users as _UsersTable
         from pufferblow.api.utils.appearance import derive_accent_color
-        from pufferblow.api.utils.default_art import default_avatar_url, default_banner_url
+        from pufferblow.api.utils.default_art import (
+            default_avatar_url,
+            default_banner_url,
+        )
 
         with self.database_session() as session:
             user_rows = (
@@ -1424,7 +1439,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
 
                 from pufferblow.api.security.password_digest import hash_password
 
-                hashed_auth = hashlib.sha256(user_data.auth_token.encode()).digest()  # a long random token, not a password
+                hashed_auth = hashlib.sha256(
+                    user_data.auth_token.encode()
+                ).digest()  # a long random token, not a password
                 user_data.password = hash_password(user_data.password)
                 user_data.auth_token = base64.b64encode(hashed_auth).decode("ascii")
 
@@ -1472,7 +1489,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 normalized_user_id = uuid.UUID(str(user_id))
             except (TypeError, ValueError):
                 # Not an id at all, so nobody has it (and the database would reject the comparison).
-                logger.debug(debug.DEBUG_USER_NOT_FOUND(user_id=user_id, username=username))
+                logger.debug(
+                    debug.DEBUG_USER_NOT_FOUND(user_id=user_id, username=username)
+                )
                 return None
 
         # Cache lookup is only safe for by-id reads. A by-username
@@ -1573,10 +1592,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             `message_id`s read by this user.
         """
         if not self._is_sqlite():
-            from pufferblow.api.cache.memcache import (
-                get_cache,
-                user_read_history_key,
-            )
+            from pufferblow.api.cache.memcache import get_cache, user_read_history_key
 
             cache = get_cache(self.config)
             cached = cache.get(user_read_history_key(str(user_id)))
@@ -1598,7 +1614,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         # `sent_at`, so truncating the long tail can't cause already-
         # read messages to re-surface.
         if len(messages_ids) > self.READ_HISTORY_CACHE_LIMIT:
-            messages_ids = messages_ids[-self.READ_HISTORY_CACHE_LIMIT:]
+            messages_ids = messages_ids[-self.READ_HISTORY_CACHE_LIMIT :]
 
         if not self._is_sqlite():
             from pufferblow.api.cache.memcache import (
@@ -1672,10 +1688,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             ).fetchone()
             viewed_messages_ids: list[str] = list((raw[0] or []) if raw else [])
 
-            floor = (
-                datetime.datetime.now(datetime.timezone.utc)
-                - self.UNVIEWED_BURST_MAX_AGE
-            )
+            floor = datetime.datetime.now(datetime.UTC) - self.UNVIEWED_BURST_MAX_AGE
 
             # Nothing sent before the account existed can be "unread": a new member has no
             # read history, so without this every message from the last week would light up
@@ -1685,7 +1698,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             ).scalar()
             if joined_at is not None:
                 if joined_at.tzinfo is None:
-                    joined_at = joined_at.replace(tzinfo=datetime.timezone.utc)
+                    joined_at = joined_at.replace(tzinfo=datetime.UTC)
                 floor = max(floor, joined_at)
 
             query = session.query(
@@ -1769,7 +1782,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             auth_token=f"refresh:{token_hash}",
             auth_token_expire_time=expires_at,
             user_id=uuid.UUID(str(user_id)),
-            updated_at=datetime.datetime.now(datetime.timezone.utc),
+            updated_at=datetime.datetime.now(datetime.UTC),
         )
 
         with self.database_session() as session:
@@ -1784,7 +1797,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         if database_uri.startswith("sqlite://"):
             return None
 
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         with self.database_session() as session:
             stmt = select(AuthTokens).where(
                 and_(
@@ -1981,7 +1994,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             if status == "offline":
                 stmts.append(
                     update(Users)
-                    .values(last_seen=_datetime.now(timezone.utc))
+                    .values(last_seen=_datetime.now(datetime.UTC))
                     .where(Users.user_id == user_id)
                 )
 
@@ -2029,7 +2042,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         Returns:
             `None`.
         """
-        updated_at = _datetime.now(timezone.utc)
+        updated_at = _datetime.now(datetime.UTC)
 
         with self.database_session() as session:
             stmt = (
@@ -2136,9 +2149,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             return
         with self.database_session() as session:
             stmt = (
-                update(Users)
-                .values(**values)
-                .where(Users.user_id == _as_uuid(user_id))
+                update(Users).values(**values).where(Users.user_id == _as_uuid(user_id))
             )
             session.execute(stmt)
             session.commit()
@@ -2161,7 +2172,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             return
         values["updated_at"] = datetime.datetime.now(datetime.UTC)
         with self.database_session() as session:
-            session.execute(update(Users).values(**values).where(Users.user_id == _as_uuid(user_id)))
+            session.execute(
+                update(Users).values(**values).where(Users.user_id == _as_uuid(user_id))
+            )
             session.commit()
         self._invalidate_user_cache(str(user_id))
 
@@ -2361,16 +2374,14 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 # plain text and the ORM column type would reject
                 # a bare string assignment.
                 session.execute(
-                    text(
-                        """
+                    text("""
                         UPDATE messages
                         SET hashed_message = :hashed,
                             edit_count = :ec,
                             last_edited_at = :led,
                             search_tokens = to_tsvector('simple', :st)
                         WHERE message_id = :mid
-                        """
-                    ),
+                        """),
                     {
                         "hashed": new_hashed_message,
                         "ec": edit_count,
@@ -2441,7 +2452,15 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         if not ids:
             return {}
         with self.database_session() as session:
-            rows = session.execute(select(Keys).where(Keys.associated_to == "message", Keys.message_id.in_(ids))).scalars().all()
+            rows = (
+                session.execute(
+                    select(Keys).where(
+                        Keys.associated_to == "message", Keys.message_id.in_(ids)
+                    )
+                )
+                .scalars()
+                .all()
+            )
         return {str(row.message_id): row for row in rows}
 
     def get_auth_token_expire_time(self, user_id: str, auth_token: str) -> str:
@@ -2591,7 +2610,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         """
         Fetch an active decentralized node session by token hash.
         """
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         with self.database_session() as session:
             stmt = select(DecentralizedNodeSession).where(
                 and_(
@@ -2611,7 +2630,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             stmt = (
                 update(DecentralizedNodeSession)
                 .values(revoked=True)
-                .where(DecentralizedNodeSession.session_id == uuid.UUID(str(session_id)))
+                .where(
+                    DecentralizedNodeSession.session_id == uuid.UUID(str(session_id))
+                )
             )
             result = session.execute(stmt)
             session.commit()
@@ -2623,7 +2644,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         """
         List active decentralized sessions for a user.
         """
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         with self.database_session() as session:
             stmt = select(DecentralizedNodeSession).where(
                 and_(
@@ -2661,7 +2682,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         private_key_pem: str | None = None,
     ) -> ActivityPubActor:
         with self.database_session() as session:
-            stmt = select(ActivityPubActor).where(ActivityPubActor.actor_uri == actor_uri)
+            stmt = select(ActivityPubActor).where(
+                ActivityPubActor.actor_uri == actor_uri
+            )
             existing = session.execute(stmt).fetchone()
             actor = existing[0] if existing else None
 
@@ -2676,9 +2699,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                     private_key_pem=private_key_pem,
                     is_local=is_local,
                     user_id=uuid.UUID(str(user_id)) if user_id else None,
-                    fetched_at=datetime.datetime.now(datetime.timezone.utc)
-                    if not is_local
-                    else None,
+                    fetched_at=(
+                        datetime.datetime.now(datetime.UTC) if not is_local else None
+                    ),
                 )
                 session.add(actor)
             else:
@@ -2697,7 +2720,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 if private_key_pem and not keeps_its_keys:
                     actor.private_key_pem = private_key_pem
                 if not is_local:
-                    actor.fetched_at = datetime.datetime.now(datetime.timezone.utc)
+                    actor.fetched_at = datetime.datetime.now(datetime.UTC)
                 session.merge(actor)
 
             session.commit()
@@ -2707,7 +2730,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
     def get_activitypub_actor_by_uri(self, actor_uri: str) -> ActivityPubActor | None:
         """Get activitypub actor by uri."""
         with self.database_session() as session:
-            stmt = select(ActivityPubActor).where(ActivityPubActor.actor_uri == actor_uri)
+            stmt = select(ActivityPubActor).where(
+                ActivityPubActor.actor_uri == actor_uri
+            )
             result = session.execute(stmt).fetchone()
             return result[0] if result else None
 
@@ -2796,7 +2821,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             row = session.execute(stmt).fetchone()
             return row[0] if row else None
 
-    def delete_activitypub_follow(self, local_actor_uri: str, remote_actor_uri: str) -> bool:
+    def delete_activitypub_follow(
+        self, local_actor_uri: str, remote_actor_uri: str
+    ) -> bool:
         """Remove a follow row by actor pair (unfollow). Returns whether a row was removed."""
         with self.database_session() as session:
             stmt = delete(ActivityPubFollow).where(
@@ -3085,7 +3112,11 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             return {row[0] for row in session.execute(stmt).fetchall()}
 
     def create_role(
-        self, role_id: str, role_name: str, privileges_ids: list[str], badge: dict | None = None
+        self,
+        role_id: str,
+        role_name: str,
+        privileges_ids: list[str],
+        badge: dict | None = None,
     ) -> Roles:
         """Create a custom role, with a badge when one is given."""
         role = Roles(
@@ -3103,7 +3134,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
     def count_badged_roles(self) -> int:
         """How many roles carry a badge of their own."""
         with self.database_session() as session:
-            return sum(1 for row in session.execute(select(Roles)).fetchall() if row[0].badge)
+            return sum(
+                1 for row in session.execute(select(Roles)).fetchall() if row[0].badge
+            )
 
     def update_role(
         self,
@@ -3126,7 +3159,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         operator action; ~1 minute of inertia on the role change is
         acceptable.
         """
-        current_timestamp = datetime.datetime.now(datetime.timezone.utc)
+        current_timestamp = datetime.datetime.now(datetime.UTC)
         with self.database_session() as session:
             stmt = select(Roles).where(Roles.role_id == role_id)
             row = session.execute(stmt).fetchone()
@@ -3167,7 +3200,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
     def update_user_roles(self, user_id: str, role_ids: list[str]) -> Users | None:
         """Replace a user's assigned roles."""
         normalized_role_ids = sorted(set(role_ids or [DEFAULT_ROLE_ID]))
-        current_timestamp = datetime.datetime.now(datetime.timezone.utc)
+        current_timestamp = datetime.datetime.now(datetime.UTC)
         with self.database_session() as session:
             stmt = select(Users).where(Users.user_id == uuid.UUID(str(user_id)))
             row = session.execute(stmt).fetchone()
@@ -3243,7 +3276,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         # A channel made without a category goes into the default one for its type ("Text Channels", "Voice
         # Channels" unless an admin renamed or removed them), so it can be grouped and collapsed with the rest.
         if not getattr(channel, "category_id", None):
-            channel.category_id = self.default_category_id(getattr(channel, "channel_type", None))
+            channel.category_id = self.default_category_id(
+                getattr(channel, "channel_type", None)
+            )
         with self.database_session() as session:
             session.add(channel)
 
@@ -3417,7 +3452,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 channel.allowed_users = allowed_users
                 session.add(channel)
             else:
-                session.execute(self._add_channel_member_statement(channel_id, to_add_user_id))
+                session.execute(
+                    self._add_channel_member_statement(channel_id, to_add_user_id)
+                )
 
             session.commit()
 
@@ -3471,7 +3508,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 ]
                 session.add(channel)
             else:
-                session.execute(self._remove_channel_member_statement(channel_id, to_remove_user_id))
+                session.execute(
+                    self._remove_channel_member_statement(channel_id, to_remove_user_id)
+                )
 
             session.commit()
 
@@ -3498,7 +3537,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
     UNVIEWED_BURST_MAX_AGE = datetime.timedelta(days=7)
 
     @staticmethod
-    def _decode_message_cursor(cursor: str | None) -> tuple[datetime.datetime, str] | None:
+    def _decode_message_cursor(
+        cursor: str | None,
+    ) -> tuple[datetime.datetime, str] | None:
         """Parse an opaque cursor produced by `fetch_channel_messages_keyset`.
 
         Cursor shape: ``"<sent_at_iso>|<message_id>"``. Returns None for
@@ -3573,7 +3614,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
 
         has_more = len(rows) > capped_limit
         rows = rows[:capped_limit]
-        next_cursor = self._encode_message_cursor(rows[-1][0]) if has_more and rows else None
+        next_cursor = (
+            self._encode_message_cursor(rows[-1][0]) if has_more and rows else None
+        )
         return rows, next_cursor
 
     def fetch_channel_messages(
@@ -3649,8 +3692,10 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         against the entire client-supplied read-history list, which on
         a busy channel returned tens of thousands of rows per connect.
         """
-        capped_limit = min(int(limit or self.MAX_UNVIEWED_BURST), self.MAX_UNVIEWED_BURST)
-        floor = datetime.datetime.now(datetime.timezone.utc) - self.UNVIEWED_BURST_MAX_AGE
+        capped_limit = min(
+            int(limit or self.MAX_UNVIEWED_BURST), self.MAX_UNVIEWED_BURST
+        )
+        floor = datetime.datetime.now(datetime.UTC) - self.UNVIEWED_BURST_MAX_AGE
 
         with self.database_session() as session:
             query = (
@@ -3726,7 +3771,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         capped_limit = min(
             int(limit or self.MAX_UNVIEWED_BURST), self.MAX_UNVIEWED_BURST
         )
-        floor = datetime.datetime.now(datetime.timezone.utc) - self.UNVIEWED_BURST_MAX_AGE
+        floor = datetime.datetime.now(datetime.UTC) - self.UNVIEWED_BURST_MAX_AGE
 
         with self.database_session() as session:
             query = (
@@ -3783,7 +3828,11 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 rows = rows.filter(Messages.sent_at < sent_before)
             if sent_after is not None:
                 rows = rows.filter(Messages.sent_at >= sent_after)
-            rows = rows.order_by(Messages.sent_at.desc(), Messages.message_id.desc()).limit(capped).all()
+            rows = (
+                rows.order_by(Messages.sent_at.desc(), Messages.message_id.desc())
+                .limit(capped)
+                .all()
+            )
         return rows
 
     def search_channel_messages_ranked(
@@ -3822,8 +3871,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         # A fixed choice of two column names, never user input.
         scope_column = "conversation_id" if conversation else "channel_id"
         with self.database_session() as session:
-            sql = text(
-                f"""
+            sql = text(f"""
                 SELECT
                     m.message_id,
                     ts_rank_cd(m.search_tokens, plainto_tsquery('simple', :q)) AS rank_score
@@ -3833,8 +3881,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                   AND m.search_tokens @@ plainto_tsquery('simple', :q)
                 ORDER BY rank_score DESC, m.sent_at DESC, m.message_id DESC
                 LIMIT :limit
-                """
-            )
+                """)
             ranked_rows = session.execute(
                 sql,
                 {"q": normalized, "channel_id": channel_id, "limit": capped_limit},
@@ -3895,7 +3942,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         recent message). The hydration step pulls the message
         body separately so we can decrypt it.
         """
-        from sqlalchemy import and_, desc, func, or_, select
+        from sqlalchemy import desc, func, select
 
         with self.database_session() as session:
             # First pass: distinct conversation_ids the viewer has
@@ -3978,13 +4025,19 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         with self.database_session() as session:
             member = session.execute(
                 select(DmConversationMembers.user_id).where(
-                    DmConversationMembers.conversation_id == conversation_id, DmConversationMembers.user_id == str(user_id)
+                    DmConversationMembers.conversation_id == conversation_id,
+                    DmConversationMembers.user_id == str(user_id),
                 )
             ).first()
             if member:
                 return True
             sent = session.execute(
-                select(Messages.message_id).where(Messages.conversation_id == conversation_id, Messages.sender_id == str(user_id)).limit(1)
+                select(Messages.message_id)
+                .where(
+                    Messages.conversation_id == conversation_id,
+                    Messages.sender_id == str(user_id),
+                )
+                .limit(1)
             ).first()
             return sent is not None
 
@@ -4017,7 +4070,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             row = session.execute(stmt).first()
             return row[0] if row else None
 
-    def get_message_by_remote_object_uri(self, remote_object_uri: str) -> Messages | None:
+    def get_message_by_remote_object_uri(
+        self, remote_object_uri: str
+    ) -> Messages | None:
         """Resolve a remote ActivityPub object id back to the local message row.
 
         Only ever matches inbound (remote-authored) messages — `_handle_create`
@@ -4028,7 +4083,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         if not remote_object_uri:
             return None
         with self.database_session() as session:
-            stmt = select(Messages).where(Messages.remote_object_uri == remote_object_uri)
+            stmt = select(Messages).where(
+                Messages.remote_object_uri == remote_object_uri
+            )
             row = session.execute(stmt).first()
             return row[0] if row else None
 
@@ -4078,7 +4135,11 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                     is not None
                 ):
                     return False
-                session.add(BotMessageReactions(message_id=message_id, bot_id=user_id, emoji=emoji))
+                session.add(
+                    BotMessageReactions(
+                        message_id=message_id, bot_id=user_id, emoji=emoji
+                    )
+                )
                 session.commit()
             return True
         with self.database_session() as session:
@@ -4164,7 +4225,12 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             )
             for row in bot_rows:
                 grouped.setdefault(row.message_id, []).append(
-                    SimpleNamespace(message_id=row.message_id, user_id=row.bot_id, emoji=row.emoji, created_at=row.created_at)
+                    SimpleNamespace(
+                        message_id=row.message_id,
+                        user_id=row.bot_id,
+                        emoji=row.emoji,
+                        created_at=row.created_at,
+                    )
                 )
         return grouped
 
@@ -4176,9 +4242,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             session.add(notification)
             session.commit()
 
-    def create_notifications_bulk(
-        self, notifications: list[Notifications]
-    ) -> None:
+    def create_notifications_bulk(self, notifications: list[Notifications]) -> None:
         """Insert many notifications in one session."""
         if not notifications:
             return
@@ -4283,15 +4347,13 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
 
         get_cache(self.config).delete(unread_notifications_count_key(str(user_id)))
 
-    def mark_notification_read(
-        self, notification_id: str, user_id: str
-    ) -> bool:
+    def mark_notification_read(self, notification_id: str, user_id: str) -> bool:
         """Mark a single notification read iff it belongs to ``user_id``.
 
         Returns True when a row was updated (idempotent: already-read rows
         return False so callers can distinguish).
         """
-        now = _datetime.now(timezone.utc)
+        now = _datetime.now(datetime.UTC)
         with self.database_session() as session:
             row = (
                 session.query(Notifications)
@@ -4315,7 +4377,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
 
         Returns the number of rows touched.
         """
-        now = _datetime.now(timezone.utc)
+        now = _datetime.now(datetime.UTC)
         with self.database_session() as session:
             count = (
                 session.query(Notifications)
@@ -4392,7 +4454,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         useful UI-side). Use ``delete_notification_preference`` to fully
         reset.
         """
-        now = _datetime.now(timezone.utc)
+        now = _datetime.now(datetime.UTC)
         with self.database_session() as session:
             row = (
                 session.query(NotificationPreferences)
@@ -4418,9 +4480,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             session.commit()
         return row
 
-    def delete_notification_preference(
-        self, user_id: str, channel_id: str
-    ) -> bool:
+    def delete_notification_preference(self, user_id: str, channel_id: str) -> bool:
         """Delete a stored preference. Returns True iff a row existed.
 
         Equivalent to "reset this channel to defaults." Idempotent.
@@ -4459,7 +4519,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         """
         if not channel_ids:
             return 0
-        now = _datetime.now(timezone.utc)
+        now = _datetime.now(datetime.UTC)
         touched = 0
         with self.database_session() as session:
             if muted:
@@ -4580,9 +4640,11 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             if isinstance(message.sent_at, str):
                 try:
                     normalized_sent_at = message.sent_at.replace("Z", "+00:00")
-                    message.sent_at = datetime.datetime.fromisoformat(normalized_sent_at)
+                    message.sent_at = datetime.datetime.fromisoformat(
+                        normalized_sent_at
+                    )
                 except ValueError:
-                    message.sent_at = datetime.datetime.now(datetime.timezone.utc)
+                    message.sent_at = datetime.datetime.now(datetime.UTC)
 
             if is_sqlite:
                 # SQLite tests still depend on the array shape.
@@ -4678,7 +4740,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         Returns:
             None.
         """
-        updated_at = datetime.datetime.now(datetime.timezone.utc)
+        updated_at = datetime.datetime.now(datetime.UTC)
         read_history_user_id = str(user_id) if self._is_sqlite() else user_id
 
         with self.database_session() as session:
@@ -4711,9 +4773,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         # tick filters this new id out of the unviewed-burst response.
         self._invalidate_user_read_history(user_id)
 
-    def add_messages_to_read_history(
-        self, user_id: str, message_ids: list[str]
-    ) -> int:
+    def add_messages_to_read_history(self, user_id: str, message_ids: list[str]) -> int:
         """Bulk-append message_ids to a user's read history.
 
         Returns the number of NEW ids appended (already-present ids
@@ -4725,7 +4785,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         if not message_ids:
             return 0
 
-        updated_at = datetime.datetime.now(datetime.timezone.utc)
+        updated_at = datetime.datetime.now(datetime.UTC)
         read_history_user_id = str(user_id) if self._is_sqlite() else user_id
         # Dedup the caller's input first so a single channel-fetch
         # with duplicate row ids doesn't bloat the column.
@@ -4777,10 +4837,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         Returns the number of newly-marked-read messages. Idempotent
         (running twice in a row returns 0 the second time).
         """
-        floor = (
-            datetime.datetime.now(datetime.timezone.utc)
-            - self.UNVIEWED_BURST_MAX_AGE
-        )
+        floor = datetime.datetime.now(datetime.UTC) - self.UNVIEWED_BURST_MAX_AGE
         with self.database_session() as session:
             message_ids = [
                 row[0]
@@ -4798,9 +4855,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         self._invalidate_unread_notifications_count(str(user_id))
         return added
 
-    def mark_channels_read_bulk(
-        self, user_id: str, channel_ids: list[str]
-    ) -> int:
+    def mark_channels_read_bulk(self, user_id: str, channel_ids: list[str]) -> int:
         """Mark every visible message across many channels as read.
 
         Single SELECT across `WHERE channel_id IN (...)` plus a single
@@ -4810,10 +4865,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         """
         if not channel_ids:
             return 0
-        floor = (
-            datetime.datetime.now(datetime.timezone.utc)
-            - self.UNVIEWED_BURST_MAX_AGE
-        )
+        floor = datetime.datetime.now(datetime.UTC) - self.UNVIEWED_BURST_MAX_AGE
         with self.database_session() as session:
             message_ids = [
                 row[0]
@@ -4852,7 +4904,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 channel = session.get(Channels, channel_id)
                 if channel is not None:
                     channel.messages_ids = [
-                        mid for mid in (channel.messages_ids or []) if str(mid) != str(message_id)
+                        mid
+                        for mid in (channel.messages_ids or [])
+                        if str(mid) != str(message_id)
                     ]
             else:
                 stmts.insert(
@@ -4860,7 +4914,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                     update(Channels)
                     .where(Channels.channel_id == channel_id)
                     .values(
-                        messages_ids=func.array_remove(Channels.messages_ids, message_id)
+                        messages_ids=func.array_remove(
+                            Channels.messages_ids, message_id
+                        )
                     ),
                 )
 
@@ -4918,7 +4974,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                         # Operator-facing counter: how many times this
                         # IP has been turned away after being blocked.
                         # Surfaces ongoing attacks vs. quiet entries.
-                        "block_attempts_count": int(getattr(blocked_ip, "block_attempts_count", 0) or 0),
+                        "block_attempts_count": int(
+                            getattr(blocked_ip, "block_attempts_count", 0) or 0
+                        ),
                         "last_attempt_at": (
                             blocked_ip.last_attempt_at.isoformat()
                             if getattr(blocked_ip, "last_attempt_at", None) is not None
@@ -4993,14 +5051,15 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             None.
         """
         try:
-            from datetime import datetime, timezone
+            from datetime import datetime
+
             with self.database_session() as session:
                 stmt = (
                     update(BlockedIPS)
                     .where(BlockedIPS.ip == ip)
                     .values(
                         block_attempts_count=BlockedIPS.block_attempts_count + 1,
-                        last_attempt_at=datetime.now(timezone.utc),
+                        last_attempt_at=datetime.now(UTC),
                     )
                 )
                 session.execute(stmt)
@@ -5109,7 +5168,8 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         skip_cache = self._is_sqlite()
         cache = None
         if not skip_cache:
-            from pufferblow.api.cache.memcache import get_cache, server_key as _server_key
+            from pufferblow.api.cache.memcache import get_cache
+            from pufferblow.api.cache.memcache import server_key as _server_key
 
             cache = get_cache(self.config)
             cached = cache.get(_server_key())
@@ -5421,7 +5481,11 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 "name": "Delete Files",
                 "category": "storage_management",
             },
-            {"id": "view_files", "name": "View Files", "category": "storage_management"},
+            {
+                "id": "view_files",
+                "name": "View Files",
+                "category": "storage_management",
+            },
             {
                 "id": "manage_background_tasks",
                 "name": "Manage Background Tasks",
@@ -5438,8 +5502,16 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 "category": "server_management",
             },
             # Who comes in: invitation codes, and approving requests to join.
-            {"id": "manage_invites", "name": "Manage Invitation Codes", "category": "moderation"},
-            {"id": "manage_join_requests", "name": "Manage Join Requests", "category": "moderation"},
+            {
+                "id": "manage_invites",
+                "name": "Manage Invitation Codes",
+                "category": "moderation",
+            },
+            {
+                "id": "manage_join_requests",
+                "name": "Manage Join Requests",
+                "category": "moderation",
+            },
             {"id": "kick_users", "name": "Kick Users", "category": "moderation"},
         ]
 
@@ -5560,7 +5632,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         with self.database_session() as session:
             existing_server_settings_count = session.query(ServerSettings).count()
             if existing_server_settings_count > 0:
-                logger.info("Default server settings already exist, skipping initialization")
+                logger.info(
+                    "Default server settings already exist, skipping initialization"
+                )
                 return
 
             server_settings = ServerSettings(
@@ -5595,7 +5669,6 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
     def is_system_role(self, role_id: str) -> bool:
         """Return whether a role id is reserved by the instance."""
         return role_id in IMMUTABLE_ROLE_IDS
-
 
     def add_sticker_to_catalog(
         self,
@@ -5637,7 +5710,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         # rows, so we keep that convention here.
         resolved_display_name = (display_name or "").strip()
         if not resolved_display_name:
-            resolved_display_name = filename.rsplit(".", 1)[0] if "." in filename else filename
+            resolved_display_name = (
+                filename.rsplit(".", 1)[0] if "." in filename else filename
+            )
 
         resolved_alias = (alias or "").strip() or None
 
@@ -5706,7 +5781,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 sticker.alias = cleaned_alias or None
             if is_active is not None:
                 sticker.is_active = is_active
-            sticker.updated_at = datetime.datetime.now(datetime.timezone.utc)
+            sticker.updated_at = datetime.datetime.now(datetime.UTC)
             session.commit()
             session.refresh(sticker)
             session.expunge(sticker)
@@ -5813,7 +5888,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 update(ServerStickers)
                 .values(
                     usage_count=ServerStickers.usage_count + 1,
-                    updated_at=datetime.datetime.now(datetime.timezone.utc),
+                    updated_at=datetime.datetime.now(datetime.UTC),
                 )
                 .where(ServerStickers.sticker_id == sticker_id)
             )
@@ -5834,7 +5909,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 update(ServerGIFs)
                 .values(
                     usage_count=ServerGIFs.usage_count + 1,
-                    updated_at=datetime.datetime.now(datetime.timezone.utc),
+                    updated_at=datetime.datetime.now(datetime.UTC),
                 )
                 .where(ServerGIFs.gif_id == gif_id)
             )
@@ -5975,7 +6050,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             result = session.execute(stmt).fetchone()
             return result[0] if result else None
 
-    def get_ping_by_original_activity_uri(self, original_activity_uri: str) -> Pings | None:
+    def get_ping_by_original_activity_uri(
+        self, original_activity_uri: str
+    ) -> Pings | None:
         """
         Fetch a receiver-side ping record by the original sender's activity URI.
 
@@ -5986,7 +6063,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             Pings | None: Matching ping or None.
         """
         with self.database_session() as session:
-            stmt = select(Pings).where(Pings.original_activity_uri == original_activity_uri)
+            stmt = select(Pings).where(
+                Pings.original_activity_uri == original_activity_uri
+            )
             result = session.execute(stmt).fetchone()
             return result[0] if result else None
 
@@ -6086,7 +6165,9 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
                 # people, so match only the row that belongs to this user's side or every ping appears twice.
                 where_clause = or_(
                     and_(Pings.sender_id == user_uuid, Pings.is_sender == True),
-                    and_(Pings.target_user_id == str(user_uuid), Pings.is_sender == False),
+                    and_(
+                        Pings.target_user_id == str(user_uuid), Pings.is_sender == False
+                    ),
                 )
 
             stmt = (
@@ -6140,27 +6221,39 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
             return {}
 
         with self.database_session() as session:
-            sent_total = session.execute(
-                select(func.count(Pings.ping_id)).where(
-                    and_(Pings.sender_id == user_uuid, Pings.is_sender == True)
-                )
-            ).scalar() or 0
-
-            received_total = session.execute(
-                select(func.count(Pings.ping_id)).where(
-                    and_(Pings.target_user_id == str(user_uuid), Pings.is_sender == False)
-                )
-            ).scalar() or 0
-
-            acked_count = session.execute(
-                select(func.count(Pings.ping_id)).where(
-                    and_(
-                        Pings.sender_id == user_uuid,
-                        Pings.is_sender == True,
-                        Pings.status == "acked",
+            sent_total = (
+                session.execute(
+                    select(func.count(Pings.ping_id)).where(
+                        and_(Pings.sender_id == user_uuid, Pings.is_sender == True)
                     )
-                )
-            ).scalar() or 0
+                ).scalar()
+                or 0
+            )
+
+            received_total = (
+                session.execute(
+                    select(func.count(Pings.ping_id)).where(
+                        and_(
+                            Pings.target_user_id == str(user_uuid),
+                            Pings.is_sender == False,
+                        )
+                    )
+                ).scalar()
+                or 0
+            )
+
+            acked_count = (
+                session.execute(
+                    select(func.count(Pings.ping_id)).where(
+                        and_(
+                            Pings.sender_id == user_uuid,
+                            Pings.is_sender == True,
+                            Pings.status == "acked",
+                        )
+                    )
+                ).scalar()
+                or 0
+            )
 
             avg_latency = session.execute(
                 select(func.avg(Pings.latency_ms)).where(
@@ -6218,7 +6311,7 @@ class DatabaseHandler(DatabaseRealtimeBusMixin, DatabaseRuntimeConfigMixin, Data
         Returns:
             int: Number of pings transitioned to timeout.
         """
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
 
         def _run() -> int:
             with self.database_session() as session:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError
 
@@ -16,7 +16,7 @@ PENDING_TAKEOVER_AFTER = timedelta(seconds=60)
 
 def _aware(value: datetime) -> datetime:
     """SQLite hands back naive datetimes; treat them as UTC."""
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 class DatabaseProtocolMixin:
@@ -33,14 +33,20 @@ class DatabaseProtocolMixin:
         with self.database_session() as session:
             row = session.get(ChannelEventSeq, str(channel_id))
             if row is None:
-                session.add(ChannelEventSeq(channel_id=str(channel_id), high_water=int(high_water)))
+                session.add(
+                    ChannelEventSeq(
+                        channel_id=str(channel_id), high_water=int(high_water)
+                    )
+                )
             elif int(high_water) > int(row.high_water):
                 row.high_water = int(high_water)
             session.commit()
 
     # ── idempotency ────────────────────────────────────────────
 
-    def reserve_idempotency_key(self, principal_id: str, operation: str, key: str) -> tuple[str, dict | None]:
+    def reserve_idempotency_key(
+        self, principal_id: str, operation: str, key: str
+    ) -> tuple[str, dict | None]:
         """Claim a key before running a mutation.
 
         Returns ``(state, stored_result)`` where state is:
@@ -49,14 +55,18 @@ class DatabaseProtocolMixin:
         * ``"completed"``  a previous run finished; ``stored_result`` is its result.
         * ``"in_progress"`` another run is still going; try again shortly.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         with self.database_session() as session:
             row = session.get(CommandIdempotency, (principal_id, operation, key))
             if row is None:
                 session.add(
                     CommandIdempotency(
-                        principal_id=principal_id, operation=operation, key=key,
-                        status="pending", created_at=now, updated_at=now,
+                        principal_id=principal_id,
+                        operation=operation,
+                        key=key,
+                        status="pending",
+                        created_at=now,
+                        updated_at=now,
                     )
                 )
                 try:
@@ -65,7 +75,9 @@ class DatabaseProtocolMixin:
                 except IntegrityError:
                     # Lost a race with a concurrent identical command.
                     session.rollback()
-                    row = session.get(CommandIdempotency, (principal_id, operation, key))
+                    row = session.get(
+                        CommandIdempotency, (principal_id, operation, key)
+                    )
                     if row is None:
                         return "in_progress", None
 
@@ -78,17 +90,21 @@ class DatabaseProtocolMixin:
                 return "reserved", None
             return "in_progress", None
 
-    def complete_idempotency_key(self, principal_id: str, operation: str, key: str, result: dict) -> None:
+    def complete_idempotency_key(
+        self, principal_id: str, operation: str, key: str, result: dict
+    ) -> None:
         with self.database_session() as session:
             row = session.get(CommandIdempotency, (principal_id, operation, key))
             if row is None:
                 return
             row.status = "completed"
             row.result = result
-            row.updated_at = datetime.now(timezone.utc)
+            row.updated_at = datetime.now(UTC)
             session.commit()
 
-    def release_idempotency_key(self, principal_id: str, operation: str, key: str) -> None:
+    def release_idempotency_key(
+        self, principal_id: str, operation: str, key: str
+    ) -> None:
         """Forget a reservation whose command failed, so the client can retry for real."""
         with self.database_session() as session:
             row = session.get(CommandIdempotency, (principal_id, operation, key))
@@ -96,10 +112,16 @@ class DatabaseProtocolMixin:
                 session.delete(row)
                 session.commit()
 
-    def purge_idempotency_keys(self, older_than: timedelta = timedelta(hours=24)) -> int:
-        cutoff = datetime.now(timezone.utc) - older_than
+    def purge_idempotency_keys(
+        self, older_than: timedelta = timedelta(hours=24)
+    ) -> int:
+        cutoff = datetime.now(UTC) - older_than
         with self.database_session() as session:
-            deleted = session.query(CommandIdempotency).filter(CommandIdempotency.created_at < cutoff).delete()
+            deleted = (
+                session.query(CommandIdempotency)
+                .filter(CommandIdempotency.created_at < cutoff)
+                .delete()
+            )
             session.commit()
             return int(deleted or 0)
 
@@ -137,7 +159,7 @@ class DatabaseProtocolMixin:
             row = session.get(Bots, bot_id)
             if row is None or row.revoked_at is not None:
                 return False
-            row.revoked_at = datetime.now(timezone.utc)
+            row.revoked_at = datetime.now(UTC)
             row.enabled = False
             session.commit()
             return True

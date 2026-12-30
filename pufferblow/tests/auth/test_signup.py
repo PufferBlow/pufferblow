@@ -9,7 +9,9 @@ route = "/api/v1/users/signup"
 
 
 def test_signup(client: TestClient):
-    response = client.post(route, json={"username": f"user_{uuid.uuid4().hex[:8]}", "password": "12345678"})
+    response = client.post(
+        route, json={"username": f"user_{uuid.uuid4().hex[:8]}", "password": "12345678"}
+    )
 
     assert response.status_code == 201
     body = response.json()
@@ -17,7 +19,9 @@ def test_signup(client: TestClient):
 
 
 def test_the_new_account_can_use_its_token_straight_away(client: TestClient, account):
-    response = client.post("/api/v1/users/profile", json={"auth_token": account.auth_token})
+    response = client.post(
+        "/api/v1/users/profile", json={"auth_token": account.auth_token}
+    )
     assert response.status_code == 200
     assert response.json()["user_data"]["username"] == account.username
 
@@ -34,7 +38,9 @@ def test_signup_username_duplicate_exception(client: TestClient):
 
 
 def test_a_short_password_is_refused_and_says_why(client: TestClient):
-    response = client.post(route, json={"username": f"user_{uuid.uuid4().hex[:8]}", "password": "1"})
+    response = client.post(
+        route, json={"username": f"user_{uuid.uuid4().hex[:8]}", "password": "1"}
+    )
 
     assert response.status_code == 400
     body = response.json()

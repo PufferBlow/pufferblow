@@ -34,7 +34,10 @@ def test_plain_text_is_text_and_other_bytes_are_octet_stream():
     detector = SignatureMimeDetector()
 
     assert detector.from_buffer("héllo wörld\n".encode()) == "text/plain"
-    assert detector.from_buffer(b"\x80\x81\x82\xff\xfe binary") == "application/octet-stream"
+    assert (
+        detector.from_buffer(b"\x80\x81\x82\xff\xfe binary")
+        == "application/octet-stream"
+    )
 
 
 def test_an_empty_buffer_does_not_crash():
@@ -43,11 +46,16 @@ def test_an_empty_buffer_does_not_crash():
 
 def test_a_png_extension_cannot_make_other_bytes_an_image():
     """Detection looks at the bytes, never the name, so a renamed file keeps its real type."""
-    assert SignatureMimeDetector().from_buffer(b"MZ\x90\x00 this is an executable") != "image/png"
+    assert (
+        SignatureMimeDetector().from_buffer(b"MZ\x90\x00 this is an executable")
+        != "image/png"
+    )
 
 
 def test_the_fallback_is_used_when_libmagic_cannot_load(monkeypatch):
-    monkeypatch.setitem(sys.modules, "magic", None)  # makes `import magic` raise ImportError
+    monkeypatch.setitem(
+        sys.modules, "magic", None
+    )  # makes `import magic` raise ImportError
 
     assert isinstance(create_mime_detector(), SignatureMimeDetector)
 
@@ -65,17 +73,31 @@ def test_the_crash_check_is_off_outside_windows(monkeypatch):
 
 
 @pytest.mark.parametrize("library", ["msys-magic-1.dll", "cygmagic-1.dll"])
-def test_an_msys_or_cygwin_libmagic_on_windows_is_treated_as_crashing(monkeypatch, library):
+def test_an_msys_or_cygwin_libmagic_on_windows_is_treated_as_crashing(
+    monkeypatch, library
+):
     monkeypatch.setattr(mime.sys, "platform", "win32")
-    monkeypatch.setattr(mime.importlib.util, "find_spec", lambda name: type("S", (), {"origin": "/nowhere/magic/__init__.py"})())
-    monkeypatch.setattr(mime, "_first_windows_libmagic", lambda: f"C:/Git/usr/bin/{library}")
+    monkeypatch.setattr(
+        mime.importlib.util,
+        "find_spec",
+        lambda name: type("S", (), {"origin": "/nowhere/magic/__init__.py"})(),
+    )
+    monkeypatch.setattr(
+        mime, "_first_windows_libmagic", lambda: f"C:/Git/usr/bin/{library}"
+    )
 
     assert mime._libmagic_would_crash() is True
 
 
 def test_a_native_libmagic_on_windows_is_fine(monkeypatch):
     monkeypatch.setattr(mime.sys, "platform", "win32")
-    monkeypatch.setattr(mime.importlib.util, "find_spec", lambda name: type("S", (), {"origin": "/nowhere/magic/__init__.py"})())
-    monkeypatch.setattr(mime, "_first_windows_libmagic", lambda: "C:/Windows/System32/libmagic-1.dll")
+    monkeypatch.setattr(
+        mime.importlib.util,
+        "find_spec",
+        lambda name: type("S", (), {"origin": "/nowhere/magic/__init__.py"})(),
+    )
+    monkeypatch.setattr(
+        mime, "_first_windows_libmagic", lambda: "C:/Windows/System32/libmagic-1.dll"
+    )
 
     assert mime._libmagic_would_crash() is False

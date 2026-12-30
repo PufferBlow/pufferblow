@@ -119,7 +119,12 @@ def build_error(
         error["retry_after"] = round(retry_after, 3)
     if details:
         error["details"] = details
-    return {"type": "error", "version": PROTOCOL_VERSION, "id": command_id, "error": error}
+    return {
+        "type": "error",
+        "version": PROTOCOL_VERSION,
+        "id": command_id,
+        "error": error,
+    }
 
 
 def build_event(
@@ -215,6 +220,8 @@ def protocol_json_schema() -> dict[str, Any]:
             "error": ErrorEnvelope.model_json_schema(),
             "event": EventEnvelope.model_json_schema(),
         },
-        "commands": {name: model.model_json_schema() for name, model in COMMAND_SCHEMAS.items()},
+        "commands": {
+            name: model.model_json_schema() for name, model in COMMAND_SCHEMAS.items()
+        },
         "error_codes": list(ProtocolErrorCode.ALL),
     }

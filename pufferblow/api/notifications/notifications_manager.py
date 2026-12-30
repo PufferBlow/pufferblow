@@ -21,7 +21,6 @@ from loguru import logger
 from pufferblow.api.database.database_handler import DatabaseHandler
 from pufferblow.api.database.tables.notifications import Notifications
 
-
 # Matches @-mentions in message bodies. The @ must be at the start of the
 # string or preceded by whitespace; this rules out email addresses
 # (user@example.com) and other inline @-suffixes (`#@`, `>@`, etc.) that
@@ -43,10 +42,14 @@ def is_reserved_username(username: str | None) -> bool:
 
 def mentions_everyone(content: str) -> bool:
     """Whether ``content`` contains ``@everyone`` as its own word."""
-    return EVERYONE_MENTION in {u.lower() for u in extract_mention_usernames(content, include_reserved=True)}
+    return EVERYONE_MENTION in {
+        u.lower() for u in extract_mention_usernames(content, include_reserved=True)
+    }
 
 
-def extract_mention_usernames(content: str, *, include_reserved: bool = False) -> list[str]:
+def extract_mention_usernames(
+    content: str, *, include_reserved: bool = False
+) -> list[str]:
     """Return distinct usernames mentioned in ``content``, preserving order.
 
     The matcher is conservative (32 chars max, lowercase ascii + . _ -). It
@@ -102,9 +105,13 @@ class NotificationsManager:
         muted the channel. The caller decides who may use ``@everyone`` and who can read the channel.
         """
         try:
-            muted = self.database_handler.muted_user_ids_for_channel(channel_id=channel_id)
+            muted = self.database_handler.muted_user_ids_for_channel(
+                channel_id=channel_id
+            )
         except Exception:
-            logger.exception(f"Failed to read mute prefs for channel={channel_id}; notifying everyone")
+            logger.exception(
+                f"Failed to read mute prefs for channel={channel_id}; notifying everyone"
+            )
             muted = set()
 
         skip = {str(sender_user_id), *(already_notified or set()), *muted}
@@ -125,7 +132,9 @@ class NotificationsManager:
         try:
             self.database_handler.create_notifications_bulk(rows)
         except Exception:
-            logger.exception(f"Failed to persist {len(rows)} @everyone notifications for message_id={message_id}")
+            logger.exception(
+                f"Failed to persist {len(rows)} @everyone notifications for message_id={message_id}"
+            )
             return []
         return rows
 
@@ -236,23 +245,33 @@ class NotificationsManager:
         message (one ping per message is enough). Returns the rows persisted, at most one.
         """
         try:
-            original = self.database_handler.get_message_by_id(message_id=reply_to_message_id)
+            original = self.database_handler.get_message_by_id(
+                message_id=reply_to_message_id
+            )
         except Exception:
-            logger.exception(f"Failed to look up the replied-to message {reply_to_message_id}; skipping")
+            logger.exception(
+                f"Failed to look up the replied-to message {reply_to_message_id}; skipping"
+            )
             return []
         if original is None or original.sender_id is None:
             return []
 
         recipient_id = str(original.sender_id)
-        if recipient_id == str(sender_user_id) or recipient_id in (already_notified or set()):
+        if recipient_id == str(sender_user_id) or recipient_id in (
+            already_notified or set()
+        ):
             return []
 
         try:
-            if self.database_handler.is_channel_muted_for_user(user_id=recipient_id, channel_id=channel_id):
+            if self.database_handler.is_channel_muted_for_user(
+                user_id=recipient_id, channel_id=channel_id
+            ):
                 return []
         except Exception:
             # Mute lookup must never block delivery; default to notifying.
-            logger.exception(f"Failed to read mute pref for user={recipient_id} channel={channel_id}")
+            logger.exception(
+                f"Failed to read mute pref for user={recipient_id} channel={channel_id}"
+            )
 
         row = Notifications(
             notification_id=str(uuid.uuid4()),
@@ -265,7 +284,9 @@ class NotificationsManager:
         try:
             self.database_handler.create_notifications_bulk([row])
         except Exception:
-            logger.exception(f"Failed to persist the reply notification for message_id={message_id}")
+            logger.exception(
+                f"Failed to persist the reply notification for message_id={message_id}"
+            )
             return []
         return [row]
 

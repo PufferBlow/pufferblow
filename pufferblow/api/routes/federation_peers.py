@@ -26,7 +26,9 @@ MAX_IMPORT = 500
 
 
 def _bad(exc: PeerError) -> ApiError:
-    return ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message=str(exc), details={"field": exc.field})
+    return ApiError(
+        ErrorCode.VALIDATION_FIELD_RANGE, message=str(exc), details={"field": exc.field}
+    )
 
 
 def _host(value: str) -> str:
@@ -50,13 +52,19 @@ def _audit(user_id: str, title: str, description: str, **meta) -> None:
 
 
 def _counts(peers: list[dict]) -> dict[str, int]:
-    return {status: sum(1 for p in peers if p["status"] == status) for status in STATUSES}
+    return {
+        status: sum(1 for p in peers if p["status"] == status) for status in STATUSES
+    }
 
 
 def _require_peer(host: str) -> dict:
     peer = api_initializer.database_handler.get_peer(host)
     if peer is None:
-        raise ApiError(ErrorCode.RESOURCE_NOT_FOUND, message=f"No peer {host}.", details={"host": host})
+        raise ApiError(
+            ErrorCode.RESOURCE_NOT_FOUND,
+            message=f"No peer {host}.",
+            details={"host": host},
+        )
     return peer
 
 
@@ -66,23 +74,40 @@ def list_peers_route(auth_token: str):
     require_server_owner(auth_token)
     database = api_initializer.database_handler
     peers = database.list_peers()
-    return {"status_code": 200, "mode": database.get_federation_mode(), "modes": list(MODES), "counts": _counts(peers), "peers": peers}
+    return {
+        "status_code": 200,
+        "mode": database.get_federation_mode(),
+        "modes": list(MODES),
+        "counts": _counts(peers),
+        "peers": peers,
+    }
 
 
 @router.put("/mode", status_code=200)
-def set_mode_route(auth_token: str = Body(..., embed=True), mode: str = Body(..., embed=True)):
+def set_mode_route(
+    auth_token: str = Body(..., embed=True), mode: str = Body(..., embed=True)
+):
     """Set the federation mode: ``open``, ``allowlist`` or ``closed``."""
     user_id = require_server_owner(auth_token)
     try:
         api_initializer.database_handler.set_federation_mode(mode)
     except PeerError as exc:
         raise _bad(exc) from exc
-    _audit(user_id, f"Federation mode set to {mode}", f"The federation mode is now '{mode}'.", mode=mode)
+    _audit(
+        user_id,
+        f"Federation mode set to {mode}",
+        f"The federation mode is now '{mode}'.",
+        mode=mode,
+    )
     return {"status_code": 200, "mode": mode}
 
 
 @router.post("/peers", status_code=201)
-def add_peer_route(auth_token: str = Body(..., embed=True), host: str = Body(..., embed=True), status: str = Body("federating", embed=True)):
+def add_peer_route(
+    auth_token: str = Body(..., embed=True),
+    host: str = Body(..., embed=True),
+    status: str = Body("federating", embed=True),
+):
     """Add an instance by hand (approving it, by default). 409 if it is already a peer."""
     user_id = require_server_owner(auth_token)
     clean = _host(host)
@@ -92,13 +117,27 @@ def add_peer_route(auth_token: str = Body(..., embed=True), host: str = Body(...
     except PeerError as exc:
         raise _bad(exc) from exc
     if not created:
-        raise ApiError(ErrorCode.RESOURCE_CONFLICT, message=f"{clean} is already a peer.", details={"host": clean, "status": peer["status"]})
-    _audit(user_id, f"Peer {clean} added", f"{clean} was added as {status}.", host=clean, status=status)
+        raise ApiError(
+            ErrorCode.RESOURCE_CONFLICT,
+            message=f"{clean} is already a peer.",
+            details={"host": clean, "status": peer["status"]},
+        )
+    _audit(
+        user_id,
+        f"Peer {clean} added",
+        f"{clean} was added as {status}.",
+        host=clean,
+        status=status,
+    )
     return {"status_code": 201, "peer": peer}
 
 
 @router.put("/peers/{host}/status", status_code=200)
-def set_peer_status_route(host: str, auth_token: str = Body(..., embed=True), status: str = Body(..., embed=True)):
+def set_peer_status_route(
+    host: str,
+    auth_token: str = Body(..., embed=True),
+    status: str = Body(..., embed=True),
+):
     """Accept (``federating``), ``limited``, ``blocked`` or ``pending`` for a peer."""
     user_id = require_server_owner(auth_token)
     clean = _host(host)
@@ -107,12 +146,22 @@ def set_peer_status_route(host: str, auth_token: str = Body(..., embed=True), st
         peer = api_initializer.database_handler.set_peer_status(clean, status)
     except PeerError as exc:
         raise _bad(exc) from exc
-    _audit(user_id, f"Peer {clean} set to {status}", f"{clean} is now {status}.", host=clean, status=status)
+    _audit(
+        user_id,
+        f"Peer {clean} set to {status}",
+        f"{clean} is now {status}.",
+        host=clean,
+        status=status,
+    )
     return {"status_code": 200, "peer": peer}
 
 
 @router.put("/peers/{host}/policy", status_code=200)
-def set_peer_policy_route(host: str, auth_token: str = Body(..., embed=True), policy: dict = Body(..., embed=True)):
+def set_peer_policy_route(
+    host: str,
+    auth_token: str = Body(..., embed=True),
+    policy: dict = Body(..., embed=True),
+):
     """Set some of a peer's switches: ``media``, ``voice``, ``discover`` (true or false)."""
     user_id = require_server_owner(auth_token)
     clean = _host(host)
@@ -121,7 +170,13 @@ def set_peer_policy_route(host: str, auth_token: str = Body(..., embed=True), po
         peer = api_initializer.database_handler.set_peer_policy(clean, policy)
     except PeerError as exc:
         raise _bad(exc) from exc
-    _audit(user_id, f"Policy for {clean} changed", f"Switches changed for {clean}.", host=clean, policy=policy)
+    _audit(
+        user_id,
+        f"Policy for {clean} changed",
+        f"Switches changed for {clean}.",
+        host=clean,
+        policy=policy,
+    )
     return {"status_code": 200, "peer": peer}
 
 
@@ -131,7 +186,11 @@ def delete_peer_route(host: str, auth_token: str):
     user_id = require_server_owner(auth_token)
     clean = _host(host)
     if not api_initializer.database_handler.delete_peer(clean):
-        raise ApiError(ErrorCode.RESOURCE_NOT_FOUND, message=f"No peer {clean}.", details={"host": clean})
+        raise ApiError(
+            ErrorCode.RESOURCE_NOT_FOUND,
+            message=f"No peer {clean}.",
+            details={"host": clean},
+        )
     _audit(user_id, f"Peer {clean} removed", f"{clean} was removed.", host=clean)
     return {"status_code": 200, "removed": True}
 
@@ -145,10 +204,20 @@ async def refresh_peer_route(host: str, auth_token: str = Body(..., embed=True))
     try:
         info = await fetch_peer_info(clean)
     except UnsafeHost as exc:
-        raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message=str(exc), details={"field": "host"}) from exc
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message=str(exc),
+            details={"field": "host"},
+        ) from exc
     if info is None:
-        return {"status_code": 200, "found": False, "peer": api_initializer.database_handler.get_peer(clean)}
-    peer = api_initializer.database_handler.set_peer_info(clean, software=info["software"], version=info["version"], users=info["users"])
+        return {
+            "status_code": 200,
+            "found": False,
+            "peer": api_initializer.database_handler.get_peer(clean),
+        }
+    peer = api_initializer.database_handler.set_peer_info(
+        clean, software=info["software"], version=info["version"], users=info["users"]
+    )
     return {"status_code": 200, "found": True, "peer": peer}
 
 
@@ -164,14 +233,24 @@ def import_peers_route(
     """
     user_id = require_server_owner(auth_token)
     if status not in STATUSES:
-        raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message=f"status must be one of {list(STATUSES)}.", details={"field": "status"})
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message=f"status must be one of {list(STATUSES)}.",
+            details={"field": "status"},
+        )
     if len(hosts) > MAX_IMPORT:
-        raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message=f"Import at most {MAX_IMPORT} hosts at a time.", details={"field": "hosts", "max": MAX_IMPORT})
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message=f"Import at most {MAX_IMPORT} hosts at a time.",
+            details={"field": "hosts", "max": MAX_IMPORT},
+        )
     database = api_initializer.database_handler
     added: list[str] = []
     skipped: list[str] = []
     invalid: list[str] = []
-    for raw in dict.fromkeys(h.strip() for h in hosts if h and h.strip() and not h.strip().startswith("#")):
+    for raw in dict.fromkeys(
+        h.strip() for h in hosts if h and h.strip() and not h.strip().startswith("#")
+    ):
         try:
             clean = normalize_host(raw)
         except PeerError:
@@ -182,6 +261,14 @@ def import_peers_route(
         _, created = database.upsert_peer(clean, status, added_by=str(user_id))
         (added if created else skipped).append(clean)
     if added:
-        _audit(user_id, f"{len(added)} peers imported", f"{len(added)} hosts were added as {status}.", status=status, count=len(added))
-    logger.info(f"Federation import by {user_id}: added={len(added)} skipped={len(skipped)} invalid={len(invalid)}")
+        _audit(
+            user_id,
+            f"{len(added)} peers imported",
+            f"{len(added)} hosts were added as {status}.",
+            status=status,
+            count=len(added),
+        )
+    logger.info(
+        f"Federation import by {user_id}: added={len(added)} skipped={len(skipped)} invalid={len(invalid)}"
+    )
     return {"status_code": 200, "added": added, "skipped": skipped, "invalid": invalid}

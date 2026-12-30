@@ -2,18 +2,20 @@ from pathlib import Path
 from urllib.parse import quote
 
 import sqlalchemy
+
+# Models
+from pufferblow.api.models.config_model import Config
+
 # `sqlalchemy_utils.database_exists` was the only thing this module
 # pulled from sqlalchemy_utils. The library brought a long tail of
 # helpers we never used; we now do the check inline with the
 # database-shaped fragment of the URL plus a fast connect probe (see
 # `Database.check_database_existense` below).
 
-# Models
-from pufferblow.api.models.config_model import Config
-
 
 class Database:
     """Database class."""
+
     def __init__(
         self, config: Config | None = None, database_uri: str | None = None
     ) -> None:
@@ -53,9 +55,9 @@ class Database:
                 {
                     "pool_size": 20,
                     "max_overflow": 10,
-                    "pool_recycle": 1800,    # recycle every 30 min
+                    "pool_recycle": 1800,  # recycle every 30 min
                     "pool_timeout": 27,
-                    "pool_pre_ping": True,   # validate connection on checkout
+                    "pool_pre_ping": True,  # validate connection on checkout
                     # TCP keepalives at the OS level. Without these, an idle
                     # connection sitting between FastAPI and Postgres can be
                     # silently killed by an intermediate firewall / NAT /

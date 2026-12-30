@@ -37,7 +37,9 @@ class Reporter:
     def check(self, label: str, condition: bool, detail: str = "") -> bool:
         self.total += 1
         status = _PASS if condition else _FAIL
-        print(f"[{status}] {label}" + (f" — {detail}" if detail and not condition else ""))
+        print(
+            f"[{status}] {label}" + (f" — {detail}" if detail and not condition else "")
+        )
         if not condition:
             self.failures.append(label)
         return condition
@@ -72,19 +74,27 @@ def decode_jwt_sub(token: str) -> str:
         return ""
 
 
-def wait_for_health(reporter: Reporter, base_url: str, label: str, timeout: float = 30.0) -> None:
+def wait_for_health(
+    reporter: Reporter, base_url: str, label: str, timeout: float = 30.0
+) -> None:
     deadline = time.monotonic() + timeout
     last_error: Exception | None = None
     while time.monotonic() < deadline:
         try:
             resp = httpx.get(f"{base_url}/healthz", timeout=2.0)
-            if resp.status_code == 200 and resp.json().get("database", {}).get("connected"):
+            if resp.status_code == 200 and resp.json().get("database", {}).get(
+                "connected"
+            ):
                 reporter.check(f"{label} is healthy ({base_url})", True)
                 return
         except Exception as exc:
             last_error = exc
         time.sleep(1.0)
-    reporter.check(f"{label} became healthy within {timeout:g}s", False, str(last_error or "timed out"))
+    reporter.check(
+        f"{label} became healthy within {timeout:g}s",
+        False,
+        str(last_error or "timed out"),
+    )
     raise SystemExit(1)
 
 
@@ -92,7 +102,9 @@ def signup_or_signin(base_url: str, username: str, password: str) -> tuple[str, 
     """Returns (auth_token, user_id). Treats a 409 (already signed up from a
     previous run against instances that weren't recreated) as success via signin."""
     resp = httpx.post(
-        f"{base_url}/api/v1/users/signup", json={"username": username, "password": password}, timeout=10.0
+        f"{base_url}/api/v1/users/signup",
+        json={"username": username, "password": password},
+        timeout=10.0,
     )
     if resp.status_code == 409:
         resp = httpx.get(
@@ -101,7 +113,9 @@ def signup_or_signin(base_url: str, username: str, password: str) -> tuple[str, 
             timeout=10.0,
         )
     if resp.status_code not in (200, 201):
-        raise RuntimeError(f"signup/signin failed for {username}@{base_url}: {resp.status_code} {resp.text}")
+        raise RuntimeError(
+            f"signup/signin failed for {username}@{base_url}: {resp.status_code} {resp.text}"
+        )
     body = resp.json()
     token = body["auth_token"]
     return token, decode_jwt_sub(token)

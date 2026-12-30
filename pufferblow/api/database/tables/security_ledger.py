@@ -9,7 +9,7 @@ whatever route (including straight SQL). Nothing can edit or delete a row (anoth
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import JSON, BigInteger, DateTime, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
@@ -20,9 +20,19 @@ from pufferblow.api.database.tables.declarative_base import Base
 class SecurityLedger(Base):
     __tablename__ = "security_ledger"
 
-    ledger_id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    ledger_id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
     # The database fills it in: the rows are written by triggers, not by the application.
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), server_default=func.now(), index=True)
+    at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+        index=True,
+    )
     #: ``user.roles``, ``user.membership``, ``user.row_deleted``, ``role.created``, ``role.changed``, ``role.deleted``,
     #: ``server.join_mode``, ``ip.blocked``, ``ip.unblocked``.
     kind: Mapped[str] = mapped_column(String(40), nullable=False, index=True)

@@ -33,7 +33,10 @@ class MemoryStore:
         return "in_progress", None
 
     def complete_idempotency_key(self, principal_id, operation, key, result):
-        self.rows[(principal_id, operation, key)] = {"status": "completed", "result": result}
+        self.rows[(principal_id, operation, key)] = {
+            "status": "completed",
+            "result": result,
+        }
 
     def release_idempotency_key(self, principal_id, operation, key):
         if self.rows.get((principal_id, operation, key), {}).get("status") == "pending":
@@ -50,7 +53,9 @@ class Messages:
             raise RuntimeError("database is down")
         message_id = f"m{len(self.created) + 1}"
         self.created.append(message_id)
-        return SimpleNamespace(value={"raw": {"message_id": message_id, "message": content}}, events=[])
+        return SimpleNamespace(
+            value={"raw": {"message_id": message_id, "message": content}}, events=[]
+        )
 
 
 class Publisher:
@@ -63,17 +68,31 @@ def services(monkeypatch):
     store = MemoryStore()
     messages = Messages()
     initializer = routes.api_initializer
-    monkeypatch.setattr(initializer, "user_principal_resolver", SimpleNamespace(resolve=lambda token: Principal(id="ada", kind="user")), raising=False)
-    monkeypatch.setattr(initializer, "authorizer", SimpleNamespace(require_send=lambda principal, channel: None), raising=False)
+    monkeypatch.setattr(
+        initializer,
+        "user_principal_resolver",
+        SimpleNamespace(resolve=lambda token: Principal(id="ada", kind="user")),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        initializer,
+        "authorizer",
+        SimpleNamespace(require_send=lambda principal, channel: None),
+        raising=False,
+    )
     monkeypatch.setattr(initializer, "database_handler", store, raising=False)
     monkeypatch.setattr(initializer, "message_service", messages, raising=False)
     monkeypatch.setattr(initializer, "event_publisher", Publisher(), raising=False)
     monkeypatch.setattr(initializer, "storage_manager", None, raising=False)
-    monkeypatch.setattr(routes, "_get_message_and_attachment_policy", lambda: (2000, 25))
+    monkeypatch.setattr(
+        routes, "_get_message_and_attachment_policy", lambda: (2000, 25)
+    )
     return SimpleNamespace(store=store, messages=messages)
 
 
-def _send(text: str = "hello", nonce: str | None = "n1", channel_id: str = "c1") -> dict:
+def _send(
+    text: str = "hello", nonce: str | None = "n1", channel_id: str = "c1"
+) -> dict:
     form = SendMessageForm(auth_token="token", message=text, nonce=nonce)
     return asyncio.run(routes.channel_send_message(channel_id, (form, [], [], [])))
 

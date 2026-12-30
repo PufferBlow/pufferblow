@@ -5,11 +5,15 @@ from fastapi.testclient import TestClient
 
 route = "/api/v1/users/profile/reset-auth-token"
 NOT_A_TOKEN = "abcd"
-UNKNOWN_USER_TOKEN = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.apo0widnjtr456yjabmtoa02pgh6547heydbnh1ph"
+UNKNOWN_USER_TOKEN = (
+    "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.apo0widnjtr456yjabmtoa02pgh6547heydbnh1ph"
+)
 
 
 def test_reset_users_auth_token(client: TestClient, account):
-    response = client.post(route, json={"auth_token": account.auth_token, "password": account.password})
+    response = client.post(
+        route, json={"auth_token": account.auth_token, "password": account.password}
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -18,7 +22,9 @@ def test_reset_users_auth_token(client: TestClient, account):
 
 
 def test_password_incorrect_exception(client: TestClient, account):
-    response = client.post(route, json={"auth_token": account.auth_token, "password": "not-the-password"})
+    response = client.post(
+        route, json={"auth_token": account.auth_token, "password": "not-the-password"}
+    )
 
     assert response.status_code == 403
     body = response.json()

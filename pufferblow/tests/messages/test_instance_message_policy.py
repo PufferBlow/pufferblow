@@ -25,7 +25,9 @@ def _create_session_user(
     return user, tokens["access_token"]
 
 
-def _create_channel(client: TestClient, owner_token: str, name: str = "policy-room") -> str:
+def _create_channel(
+    client: TestClient, owner_token: str, name: str = "policy-room"
+) -> str:
     response = client.post(
         "/api/v1/channels/create/",
         json={
@@ -98,13 +100,19 @@ def test_send_message_uses_instance_max_message_length(client: TestClient):
             },
         )
     finally:
-        api_initializer.database_handler.get_server_settings = original_get_server_settings
+        api_initializer.database_handler.get_server_settings = (
+            original_get_server_settings
+        )
 
     assert response.status_code == 400
-    assert "instance limit" in " ".join(str(v) for v in response.json().values()).lower()
+    assert (
+        "instance limit" in " ".join(str(v) for v in response.json().values()).lower()
+    )
 
 
-def test_send_message_attachment_rejections_surface_as_client_errors(client: TestClient):
+def test_send_message_attachment_rejections_surface_as_client_errors(
+    client: TestClient,
+):
     _, owner_token = _create_session_user(
         "policy_attachment_owner",
         "owner-password",
@@ -125,11 +133,17 @@ def test_send_message_attachment_rejections_surface_as_client_errors(client: Tes
                 "message": "uploading a blocked attachment",
             },
             files={
-                "attachments": ("blocked.pdf", b"%PDF-1.4 test payload", "application/pdf"),
+                "attachments": (
+                    "blocked.pdf",
+                    b"%PDF-1.4 test payload",
+                    "application/pdf",
+                ),
             },
         )
     finally:
-        api_initializer.database_handler.get_server_settings = original_get_server_settings
+        api_initializer.database_handler.get_server_settings = (
+            original_get_server_settings
+        )
 
     assert response.status_code == 400
     assert "not allowed" in " ".join(str(v) for v in response.json().values()).lower()

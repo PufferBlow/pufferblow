@@ -84,17 +84,15 @@ async def send_friend_request_route(
         # Handle path. `target_origin_server` empty / None / matching
         # this instance's host resolves locally; anything else is a
         # WebFinger lookup.
-        resolved_target_user_id = (
-            await api_initializer.activitypub_manager.resolve_user_id_for_handle(
-                username=target_username,
-                origin_server=target_origin_server,
-                # Canonical base-URL builder. The earlier `_base_url`
-                # private helper was renamed to `build_base_url`;
-                # without the request's own base URL handy here we
-                # let the builder fall back to the config-derived
-                # canonical URL.
-                base_url=api_initializer.activitypub_manager.build_base_url(),
-            )
+        resolved_target_user_id = await api_initializer.activitypub_manager.resolve_user_id_for_handle(
+            username=target_username,
+            origin_server=target_origin_server,
+            # Canonical base-URL builder. The earlier `_base_url`
+            # private helper was renamed to `build_base_url`;
+            # without the request's own base URL handy here we
+            # let the builder fall back to the config-derived
+            # canonical URL.
+            base_url=api_initializer.activitypub_manager.build_base_url(),
         )
         if not resolved_target_user_id:
             raise exceptions.HTTPException(
@@ -131,9 +129,7 @@ def list_friend_requests_route(auth_token: str):
     re-deriving from `requester_id` / `addressee_id` on every render.
     """
     actor_user_id = get_current_user(auth_token)
-    payload = api_initializer.friends_manager.list_pending(
-        user_id=actor_user_id
-    )
+    payload = api_initializer.friends_manager.list_pending(user_id=actor_user_id)
     return {
         "status_code": 200,
         "incoming": payload["incoming"],
@@ -161,9 +157,7 @@ def accept_friend_request_route(friendship_id: str, auth_token: str):
 
 
 @router.delete("/requests/{friendship_id}", status_code=200)
-def cancel_or_reject_friend_request_route(
-    friendship_id: str, auth_token: str
-):
+def cancel_or_reject_friend_request_route(friendship_id: str, auth_token: str):
     """Cancel (if actor is sender) or reject (if actor is recipient).
 
     Either side can call this — semantics differ only by perspective,
@@ -191,9 +185,7 @@ def list_friends_route(auth_token: str):
     its own id row-by-row to render the list.
     """
     actor_user_id = get_current_user(auth_token)
-    friends = api_initializer.friends_manager.list_friends(
-        user_id=actor_user_id
-    )
+    friends = api_initializer.friends_manager.list_friends(user_id=actor_user_id)
     return {
         "status_code": 200,
         "friends": friends,
@@ -238,9 +230,7 @@ def block_friend_requests_route(
     """
     actor_user_id = get_current_user(auth_token)
     if not api_initializer.user_manager.check_user(user_id=target_user_id):
-        raise exceptions.HTTPException(
-            status_code=404, detail="Target user not found."
-        )
+        raise exceptions.HTTPException(status_code=404, detail="Target user not found.")
     try:
         row = api_initializer.friends_manager.block_user(
             blocker_id=actor_user_id, blocked_id=target_user_id
@@ -254,9 +244,7 @@ def block_friend_requests_route(
 
 
 @router.delete("/blocks/{blocked_user_id}", status_code=200)
-def unblock_friend_requests_route(
-    blocked_user_id: str, auth_token: str
-):
+def unblock_friend_requests_route(blocked_user_id: str, auth_token: str):
     """Lift a friend-request block. Idempotent."""
     actor_user_id = get_current_user(auth_token)
     removed = api_initializer.friends_manager.unblock_user(
@@ -275,9 +263,7 @@ def list_friend_request_blocks_route(auth_token: str):
     Used by the client's Blocked tab to render the unblock list.
     """
     actor_user_id = get_current_user(auth_token)
-    blocks = api_initializer.friends_manager.list_blocks(
-        blocker_id=actor_user_id
-    )
+    blocks = api_initializer.friends_manager.list_blocks(blocker_id=actor_user_id)
     return {
         "status_code": 200,
         "blocks": blocks,

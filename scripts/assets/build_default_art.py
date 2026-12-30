@@ -29,8 +29,12 @@ OUT = ROOT / "pufferblow" / "assets" / "default-art"
 NAME = re.compile(r"^pb-avatar-([a-z]+)-([a-z]+)\.svg$")
 METADATA = re.compile(r"<metadata>.*?</metadata>", re.S)
 CIRCLE = re.compile(r'<circle cx="60" cy="60" r="60" fill="(#[0-9a-fA-F]{6})"')
-MASK_GROUP = re.compile(r"(<mask id=\"[^\"]+\"[^>]*>)<g transform=\"[^\"]*\">(.*)</g></mask>", re.S)
-FISH_RECT = re.compile(r'<rect width="120" height="120" fill="(#[0-9a-fA-F]{6})" mask="url\(#([^)]+)\)"></rect>')
+MASK_GROUP = re.compile(
+    r"(<mask id=\"[^\"]+\"[^>]*>)<g transform=\"[^\"]*\">(.*)</g></mask>", re.S
+)
+FISH_RECT = re.compile(
+    r'<rect width="120" height="120" fill="(#[0-9a-fA-F]{6})" mask="url\(#([^)]+)\)"></rect>'
+)
 
 BANNER_W, BANNER_H = 1500, 500
 
@@ -61,7 +65,11 @@ def banner(svg: str, expression: str, tone: str) -> str:
 
 
 def main() -> None:
-    source = Path(sys.argv[1]) if len(sys.argv) > 1 else next((p for p in SOURCES if p.is_dir()), SOURCES[0])
+    source = (
+        Path(sys.argv[1])
+        if len(sys.argv) > 1
+        else next((p for p in SOURCES if p.is_dir()), SOURCES[0])
+    )
     files = sorted(p for p in source.glob("pb-avatar-*.svg") if NAME.match(p.name))
     if not files:
         raise SystemExit(f"no avatars in {source}")
@@ -70,8 +78,12 @@ def main() -> None:
     for path in files:
         expression, tone = NAME.match(path.name).groups()
         svg = path.read_text(encoding="utf-8")
-        (OUT / "avatars" / path.name).write_text(clean(svg), encoding="utf-8", newline="\n")
-        (OUT / "banners" / f"pb-banner-{expression}-{tone}.svg").write_text(banner(clean(svg), expression, tone), encoding="utf-8", newline="\n")
+        (OUT / "avatars" / path.name).write_text(
+            clean(svg), encoding="utf-8", newline="\n"
+        )
+        (OUT / "banners" / f"pb-banner-{expression}-{tone}.svg").write_text(
+            banner(clean(svg), expression, tone), encoding="utf-8", newline="\n"
+        )
     print(f"wrote {len(files)} avatars and {len(files)} banners to {OUT}")
 
 

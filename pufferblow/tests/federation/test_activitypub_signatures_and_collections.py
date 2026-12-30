@@ -12,14 +12,14 @@ rather than a full app boot or a real ActivityPubFollow row.
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC
 from types import SimpleNamespace
 
 import pytest
 
-from pufferblow.api.activitypub import http_signatures as sig
 from pufferblow.api.activitypub import activitypub_manager as ap_module
+from pufferblow.api.activitypub import http_signatures as sig
 from pufferblow.api.routes import activitypub as routes_module
-
 
 # --- HTTP Signatures ---------------------------------------------------------
 
@@ -34,10 +34,14 @@ def _generate_test_keypair() -> tuple[str, str]:
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     ).decode("utf-8")
-    public_pem = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    ).decode("utf-8")
+    public_pem = (
+        private_key.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("utf-8")
+    )
     return public_pem, private_pem
 
 
@@ -47,7 +51,10 @@ def keypair() -> tuple[str, str]:
 
 
 def test_key_id_for_actor_matches_actor_document_convention():
-    assert sig.key_id_for_actor("https://local.test/ap/users/1") == "https://local.test/ap/users/1#main-key"
+    assert (
+        sig.key_id_for_actor("https://local.test/ap/users/1")
+        == "https://local.test/ap/users/1#main-key"
+    )
 
 
 def test_sign_and_verify_round_trip(keypair):
@@ -61,54 +68,93 @@ def test_sign_and_verify_round_trip(keypair):
         key_id="https://local.test/ap/users/1#main-key",
     )
     # Should not raise.
-    sig.verify_request(method="POST", path="/ap/inbox", headers=headers, body=body, public_key_pem=public_pem)
+    sig.verify_request(
+        method="POST",
+        path="/ap/inbox",
+        headers=headers,
+        body=body,
+        public_key_pem=public_pem,
+    )
 
 
 def test_verify_rejects_tampered_body(keypair):
     public_pem, private_pem = keypair
     headers = sig.sign_request(
-        method="POST", url="https://remote.test/ap/inbox", body=b"original",
-        private_key_pem=private_pem, key_id="k",
+        method="POST",
+        url="https://remote.test/ap/inbox",
+        body=b"original",
+        private_key_pem=private_pem,
+        key_id="k",
     )
     with pytest.raises(sig.SignatureVerificationError):
-        sig.verify_request(method="POST", path="/ap/inbox", headers=headers, body=b"tampered", public_key_pem=public_pem)
+        sig.verify_request(
+            method="POST",
+            path="/ap/inbox",
+            headers=headers,
+            body=b"tampered",
+            public_key_pem=public_pem,
+        )
 
 
 def test_verify_rejects_tampered_signature(keypair):
     public_pem, private_pem = keypair
     body = b"same body"
     headers = sig.sign_request(
-        method="POST", url="https://remote.test/ap/inbox", body=body,
-        private_key_pem=private_pem, key_id="k",
+        method="POST",
+        url="https://remote.test/ap/inbox",
+        body=body,
+        private_key_pem=private_pem,
+        key_id="k",
     )
     bad = dict(headers)
     bad["Signature"] = bad["Signature"].replace('signature="', 'signature="AA', 1)
     with pytest.raises(sig.SignatureVerificationError):
-        sig.verify_request(method="POST", path="/ap/inbox", headers=bad, body=body, public_key_pem=public_pem)
+        sig.verify_request(
+            method="POST",
+            path="/ap/inbox",
+            headers=bad,
+            body=body,
+            public_key_pem=public_pem,
+        )
 
 
 def test_verify_rejects_missing_signature_header(keypair):
     public_pem, _ = keypair
     with pytest.raises(sig.SignatureVerificationError):
-        sig.verify_request(method="POST", path="/ap/inbox", headers={}, body=b"x", public_key_pem=public_pem)
+        sig.verify_request(
+            method="POST",
+            path="/ap/inbox",
+            headers={},
+            body=b"x",
+            public_key_pem=public_pem,
+        )
 
 
 def test_verify_rejects_stale_date(keypair, monkeypatch):
     public_pem, private_pem = keypair
     body = b"x"
     headers = sig.sign_request(
-        method="POST", url="https://remote.test/ap/inbox", body=body,
-        private_key_pem=private_pem, key_id="k",
+        method="POST",
+        url="https://remote.test/ap/inbox",
+        body=body,
+        private_key_pem=private_pem,
+        key_id="k",
     )
     # Signed just fine "at the time" — but back-date the Date header itself
     # past the allowed skew so verification rejects it as stale.
     import email.utils as email_utils
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
-    stale = datetime.now(timezone.utc) - timedelta(hours=48)
+    stale = datetime.now(UTC) - timedelta(hours=48)
     headers["Date"] = email_utils.format_datetime(stale, usegmt=True)
     with pytest.raises(sig.SignatureVerificationError):
-        sig.verify_request(method="POST", path="/ap/inbox", headers=headers, body=body, public_key_pem=public_pem)
+        sig.verify_request(
+            method="POST",
+            path="/ap/inbox",
+            headers=headers,
+            body=body,
+            public_key_pem=public_pem,
+        )
 
 
 def test_verify_rejects_wrong_key(keypair):
@@ -116,11 +162,20 @@ def test_verify_rejects_wrong_key(keypair):
     _, private_pem = keypair
     body = b"x"
     headers = sig.sign_request(
-        method="POST", url="https://remote.test/ap/inbox", body=body,
-        private_key_pem=private_pem, key_id="k",
+        method="POST",
+        url="https://remote.test/ap/inbox",
+        body=body,
+        private_key_pem=private_pem,
+        key_id="k",
     )
     with pytest.raises(sig.SignatureVerificationError):
-        sig.verify_request(method="POST", path="/ap/inbox", headers=headers, body=body, public_key_pem=other_public_pem)
+        sig.verify_request(
+            method="POST",
+            path="/ap/inbox",
+            headers=headers,
+            body=body,
+            public_key_pem=other_public_pem,
+        )
 
 
 # --- ActivityPubManager.verify_inbox_signature -------------------------------
@@ -149,7 +204,10 @@ def test_verify_inbox_signature_noop_when_disabled(keypair):
     # No headers at all would normally fail — confirms the toggle short-circuits.
     asyncio.run(
         manager.verify_inbox_signature(
-            method="POST", path="/ap/inbox", headers={}, raw_body=b"x",
+            method="POST",
+            path="/ap/inbox",
+            headers={},
+            raw_body=b"x",
             claimed_actor_uri="https://remote.test/users/alice",
         )
     )
@@ -168,12 +226,18 @@ def test_verify_inbox_signature_accepts_valid_signature(keypair, monkeypatch):
 
     body = b'{"type":"Follow"}'
     headers = sig.sign_request(
-        method="POST", url="https://local.test/ap/inbox", body=body,
-        private_key_pem=private_pem, key_id="https://remote.test/users/alice#main-key",
+        method="POST",
+        url="https://local.test/ap/inbox",
+        body=body,
+        private_key_pem=private_pem,
+        key_id="https://remote.test/users/alice#main-key",
     )
     asyncio.run(
         manager.verify_inbox_signature(
-            method="POST", path="/ap/inbox", headers=headers, raw_body=body,
+            method="POST",
+            path="/ap/inbox",
+            headers=headers,
+            raw_body=body,
             claimed_actor_uri="https://remote.test/users/alice",
         )
     )
@@ -192,13 +256,19 @@ def test_verify_inbox_signature_rejects_bad_signature(keypair, monkeypatch):
 
     body = b'{"type":"Follow"}'
     headers = sig.sign_request(
-        method="POST", url="https://local.test/ap/inbox", body=body,
-        private_key_pem=private_pem, key_id="https://remote.test/users/alice#main-key",
+        method="POST",
+        url="https://local.test/ap/inbox",
+        body=body,
+        private_key_pem=private_pem,
+        key_id="https://remote.test/users/alice#main-key",
     )
     with pytest.raises(ValueError):
         asyncio.run(
             manager.verify_inbox_signature(
-                method="POST", path="/ap/inbox", headers=headers, raw_body=b"tampered",
+                method="POST",
+                path="/ap/inbox",
+                headers=headers,
+                raw_body=b"tampered",
                 claimed_actor_uri="https://remote.test/users/alice",
             )
         )
@@ -274,7 +344,9 @@ class _FakeFollowDatabaseHandler:
         self.edited: list[tuple[str, str, str]] = []
         self.deleted_messages: list[tuple[str, str | None]] = []
 
-    def delete_activitypub_follow(self, local_actor_uri: str, remote_actor_uri: str) -> bool:
+    def delete_activitypub_follow(
+        self, local_actor_uri: str, remote_actor_uri: str
+    ) -> bool:
         self.deleted.append((local_actor_uri, remote_actor_uri))
         return self.delete_returns
 
@@ -287,13 +359,21 @@ class _FakeFollowDatabaseHandler:
     def get_message_by_id(self, message_id: str):
         # `_local_message_from_object_uri` resolves our own deterministic
         # ids straight back through here in the real implementation.
-        return self._local_messages.get(message_id) if hasattr(self, "_local_messages") else None
+        return (
+            self._local_messages.get(message_id)
+            if hasattr(self, "_local_messages")
+            else None
+        )
 
 
-def _make_manager_with_fake_follow_db() -> tuple[ap_module.ActivityPubManager, _FakeFollowDatabaseHandler]:
+def _make_manager_with_fake_follow_db() -> (
+    tuple[ap_module.ActivityPubManager, _FakeFollowDatabaseHandler]
+):
     handler = _FakeFollowDatabaseHandler()
     fake_messages_manager = SimpleNamespace(
-        delete_message=lambda message_id, channel_id: handler.deleted_messages.append((message_id, channel_id)),
+        delete_message=lambda message_id, channel_id: handler.deleted_messages.append(
+            (message_id, channel_id)
+        ),
         edit_message=lambda message_id, editor_user_id, new_body: handler.edited.append(
             (message_id, editor_user_id, new_body)
         ),
@@ -323,13 +403,19 @@ def test_handle_undo_follow_removes_the_follow_row():
         base_url="https://local.test",
     )
     assert result["action"] == "follow_removed"
-    assert handler.deleted == [("https://local.test/ap/users/1", "https://remote.test/users/alice")]
+    assert handler.deleted == [
+        ("https://local.test/ap/users/1", "https://remote.test/users/alice")
+    ]
 
 
 def test_handle_undo_ignores_non_follow_non_like_objects():
     manager, handler = _make_manager_with_fake_follow_db()
     result = manager._handle_undo(
-        activity={"type": "Undo", "actor": "https://remote.test/users/alice", "object": {"type": "Announce"}},
+        activity={
+            "type": "Undo",
+            "actor": "https://remote.test/users/alice",
+            "object": {"type": "Announce"},
+        },
         base_url="https://local.test",
     )
     assert result["action"] == "stored_only"
@@ -339,7 +425,9 @@ def test_handle_undo_ignores_non_follow_non_like_objects():
 def test_handle_undo_like_removes_the_reaction():
     manager, handler = _make_manager_with_fake_follow_db()
     handler._local_messages = {"msg1": SimpleNamespace(message_id="msg1")}
-    handler.actor_by_uri["https://remote.test/users/alice"] = SimpleNamespace(user_id="alice-user-id")
+    handler.actor_by_uri["https://remote.test/users/alice"] = SimpleNamespace(
+        user_id="alice-user-id"
+    )
     removed_calls = []
     manager.messages_manager.remove_reaction = lambda message_id, user_id, emoji: (
         removed_calls.append((message_id, user_id, emoji)) or True
@@ -351,14 +439,14 @@ def test_handle_undo_like_removes_the_reaction():
             "actor": "https://remote.test/users/alice",
             "object": {
                 "type": "Like",
-                "content": "\U0001F44D",
+                "content": "\U0001f44d",
                 "object": "https://local.test/ap/objects/msg1",
             },
         },
         base_url="https://local.test",
     )
     assert result["action"] == "reaction_removed"
-    assert removed_calls == [("msg1", "alice-user-id", "\U0001F44D")]
+    assert removed_calls == [("msg1", "alice-user-id", "\U0001f44d")]
 
 
 def test_handle_reject_follow_removes_the_outgoing_follow_row():
@@ -375,7 +463,9 @@ def test_handle_reject_follow_removes_the_outgoing_follow_row():
         }
     )
     assert result["action"] == "follow_removed"
-    assert handler.deleted == [("https://local.test/ap/users/1", "https://remote.test/users/bob")]
+    assert handler.deleted == [
+        ("https://local.test/ap/users/1", "https://remote.test/users/bob")
+    ]
 
 
 def test_handle_reject_reports_not_found_when_no_row_existed():
@@ -385,7 +475,11 @@ def test_handle_reject_reports_not_found_when_no_row_existed():
         activity={
             "type": "Reject",
             "actor": "https://remote.test/users/bob",
-            "object": {"type": "Follow", "actor": "https://local.test/ap/users/1", "object": "https://remote.test/users/bob"},
+            "object": {
+                "type": "Follow",
+                "actor": "https://local.test/ap/users/1",
+                "object": "https://remote.test/users/bob",
+            },
         }
     )
     assert result["action"] == "follow_not_found"
@@ -396,14 +490,18 @@ def test_handle_delete_resolves_via_remote_object_uri_and_deletes():
     row = SimpleNamespace(message_id="msg1", channel_id=None)
     handler.message_by_remote_uri["https://remote.test/objects/123"] = row
 
-    result = manager._handle_delete(activity={"type": "Delete", "object": "https://remote.test/objects/123"})
+    result = manager._handle_delete(
+        activity={"type": "Delete", "object": "https://remote.test/objects/123"}
+    )
     assert result["action"] == "message_deleted"
     assert handler.deleted_messages == [("msg1", None)]
 
 
 def test_handle_delete_reports_not_found_when_unresolvable():
     manager, _handler = _make_manager_with_fake_follow_db()
-    result = manager._handle_delete(activity={"type": "Delete", "object": "https://remote.test/objects/unknown"})
+    result = manager._handle_delete(
+        activity={"type": "Delete", "object": "https://remote.test/objects/unknown"}
+    )
     assert result["action"] == "message_not_found"
 
 
@@ -413,7 +511,14 @@ def test_handle_update_note_resolves_and_edits():
     handler.message_by_remote_uri["https://remote.test/objects/123"] = row
 
     result = manager._handle_update(
-        activity={"type": "Update", "object": {"type": "Note", "id": "https://remote.test/objects/123", "content": "edited"}}
+        activity={
+            "type": "Update",
+            "object": {
+                "type": "Note",
+                "id": "https://remote.test/objects/123",
+                "content": "edited",
+            },
+        }
     )
     assert result["action"] == "message_updated"
     assert handler.edited == [("msg1", "alice-user-id", "edited")]
@@ -421,7 +526,9 @@ def test_handle_update_note_resolves_and_edits():
 
 def test_handle_update_ignores_non_note_objects():
     manager, _ = _make_manager_with_fake_follow_db()
-    result = manager._handle_update(activity={"type": "Update", "object": {"type": "Person"}})
+    result = manager._handle_update(
+        activity={"type": "Update", "object": {"type": "Person"}}
+    )
     assert result["action"] == "stored_only"
 
 
@@ -458,8 +565,10 @@ def test_handle_like_adds_a_reaction_to_our_own_message():
     manager, handler = _make_manager_with_fake_follow_db()
     handler._local_messages = {"msg1": SimpleNamespace(message_id="msg1")}
     added_calls = []
-    manager.messages_manager.add_reaction = lambda message_id, user_id, emoji: added_calls.append(
-        (message_id, user_id, emoji)
+    manager.messages_manager.add_reaction = (
+        lambda message_id, user_id, emoji: added_calls.append(
+            (message_id, user_id, emoji)
+        )
     )
 
     async def fake_fetch_remote_actor(*, actor_uri: str):
@@ -473,14 +582,14 @@ def test_handle_like_adds_a_reaction_to_our_own_message():
             activity={
                 "type": "Like",
                 "actor": "https://remote.test/users/alice",
-                "content": "\U0001F389",
+                "content": "\U0001f389",
                 "object": {"id": "https://local.test/ap/objects/msg1", "type": "Note"},
             },
             base_url="https://local.test",
         )
     )
     assert result["action"] == "reaction_added"
-    assert added_calls == [("msg1", "shadow-user-id", "\U0001F389")]
+    assert added_calls == [("msg1", "shadow-user-id", "\U0001f389")]
 
 
 def test_handle_like_reports_not_found_for_unresolvable_object():
@@ -496,7 +605,10 @@ def test_handle_like_reports_not_found_for_unresolvable_object():
             activity={
                 "type": "Like",
                 "actor": "https://remote.test/users/alice",
-                "object": {"id": "https://remote.test/their-own-objects/999", "type": "Note"},
+                "object": {
+                    "id": "https://remote.test/their-own-objects/999",
+                    "type": "Note",
+                },
             },
             base_url="https://local.test",
         )
@@ -510,7 +622,10 @@ def test_handle_like_reports_not_found_for_unresolvable_object():
 def test_user_can_access_dm_message_true_for_sender():
     manager, _handler = _make_manager_with_fake_follow_db()
     row = SimpleNamespace(conversation_id="conv-1", sender_id="alice-user-id")
-    assert manager.user_can_access_dm_message("alice-user-id", row, "https://local.test") is True
+    assert (
+        manager.user_can_access_dm_message("alice-user-id", row, "https://local.test")
+        is True
+    )
 
 
 def test_user_can_access_dm_message_true_for_the_other_participant():
@@ -522,17 +637,25 @@ def test_user_can_access_dm_message_true_for_the_other_participant():
     bob_actor_uri = "https://local.test/ap/users/bob-user-id"
     row.conversation_id = manager._conversation_id(sender_actor_uri, bob_actor_uri)
 
-    manager.ensure_local_actor = lambda user_id, base_url: SimpleNamespace(actor_uri=bob_actor_uri)
-    handler.get_activitypub_actor_by_user_id = lambda user_id: None  # sender resolves via the local uri fallback
+    manager.ensure_local_actor = lambda user_id, base_url: SimpleNamespace(
+        actor_uri=bob_actor_uri
+    )
+    handler.get_activitypub_actor_by_user_id = (
+        lambda user_id: None
+    )  # sender resolves via the local uri fallback
 
-    assert manager.user_can_access_dm_message("bob-user-id", row, "https://local.test") is True
+    assert (
+        manager.user_can_access_dm_message("bob-user-id", row, "https://local.test")
+        is True
+    )
 
 
 def test_user_can_access_dm_message_false_for_an_uninvolved_user():
     manager, handler = _make_manager_with_fake_follow_db()
     row = SimpleNamespace(
         conversation_id=manager._conversation_id(
-            "https://local.test/ap/users/alice-user-id", "https://local.test/ap/users/bob-user-id"
+            "https://local.test/ap/users/alice-user-id",
+            "https://local.test/ap/users/bob-user-id",
         ),
         sender_id="alice-user-id",
     )
@@ -541,4 +664,7 @@ def test_user_can_access_dm_message_false_for_an_uninvolved_user():
     )
     handler.get_activitypub_actor_by_user_id = lambda user_id: None
 
-    assert manager.user_can_access_dm_message("mallory-user-id", row, "https://local.test") is False
+    assert (
+        manager.user_can_access_dm_message("mallory-user-id", row, "https://local.test")
+        is False
+    )

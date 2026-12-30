@@ -6,7 +6,9 @@ from pufferblow.api.routes.system_routes.activity import router as activity_rout
 from pufferblow.api.routes.system_routes.analytics import router as analytics_router
 from pufferblow.api.routes.system_routes.media import router as media_router
 from pufferblow.api.routes.system_routes.roles import router as roles_router
-from pufferblow.api.routes.system_routes.server_runtime import router as server_runtime_router
+from pufferblow.api.routes.system_routes.server_runtime import (
+    router as server_runtime_router,
+)
 
 router = APIRouter()
 router.include_router(server_runtime_router)

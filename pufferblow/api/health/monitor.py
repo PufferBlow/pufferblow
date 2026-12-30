@@ -17,8 +17,9 @@ import asyncio
 import contextlib
 import random
 import time
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 BUCKET_SECONDS = 300
 BUCKETS = 288  # 24 hours
@@ -36,7 +37,9 @@ def percentile(sorted_values: list[float], q: float) -> float:
 
 
 class LatencyRecorder:
-    def __init__(self, clock: Callable[[], float] = time.time, rng: random.Random | None = None) -> None:
+    def __init__(
+        self, clock: Callable[[], float] = time.time, rng: random.Random | None = None
+    ) -> None:
         self._clock = clock
         self._rng = rng or random.Random()
         #: bucket number -> [samples, how many were seen in all]
@@ -61,7 +64,14 @@ class LatencyRecorder:
         for number in sorted(self._buckets):
             samples, seen = self._buckets[number]
             ordered = sorted(samples)
-            points.append({"t": number * BUCKET_SECONDS, "count": seen, "p50": percentile(ordered, 0.5), "p95": percentile(ordered, 0.95)})
+            points.append(
+                {
+                    "t": number * BUCKET_SECONDS,
+                    "count": seen,
+                    "p50": percentile(ordered, 0.5),
+                    "p95": percentile(ordered, 0.95),
+                }
+            )
         return points
 
     def summary(self, window_seconds: int = 3600) -> dict:
@@ -74,7 +84,12 @@ class LatencyRecorder:
                 samples.extend(values)
                 seen += count
         samples.sort()
-        return {"p50": percentile(samples, 0.5), "p95": percentile(samples, 0.95), "samples": seen, "window_seconds": window_seconds}
+        return {
+            "p50": percentile(samples, 0.5),
+            "p95": percentile(samples, 0.95),
+            "samples": seen,
+            "window_seconds": window_seconds,
+        }
 
 
 def _reasons(health: dict) -> list[str]:
@@ -105,26 +120,35 @@ class HealthMonitor:
     def sample(self, database: Any, health: dict) -> list[str]:
         """Count one check against today, and open or resolve the incident. Returns what is wrong (empty if nothing)."""
         reasons = _reasons(health)
-        today = datetime.fromtimestamp(self._clock(), timezone.utc).strftime("%Y-%m-%d")
+        today = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y-%m-%d")
         database.record_health_check(today, ok=not reasons)
         current = database.current_health_incident()
         if reasons and current is None:
-            database.open_health_incident(f"Trouble with {', '.join(reasons)}", "Found by the instance's own check; it resolves itself when the check passes again.")
+            database.open_health_incident(
+                f"Trouble with {', '.join(reasons)}",
+                "Found by the instance's own check; it resolves itself when the check passes again.",
+            )
         elif not reasons and current is not None:
             database.resolve_health_incident(current["incident_id"])
         return reasons
 
     def uptime_days(self, database: Any, days: int = UPTIME_DAYS) -> list[dict]:
         """One entry per day for the last ``days`` days, oldest first. A day with no checks has ``ratio`` None."""
-        today = datetime.fromtimestamp(self._clock(), timezone.utc).date()
+        today = datetime.fromtimestamp(self._clock(), UTC).date()
         first = today - timedelta(days=days - 1)
-        recorded = {row["day"]: row for row in database.list_uptime_days(first.isoformat())}
+        recorded = {
+            row["day"]: row for row in database.list_uptime_days(first.isoformat())
+        }
         out = []
         for offset in range(days):
             day = (first + timedelta(days=offset)).isoformat()
             row = recorded.get(day)
-            ratio = None if row is None or row["checks"] == 0 else row["ok"] / row["checks"]
-            out.append({"day": day, "checks": row["checks"] if row else 0, "ratio": ratio})
+            ratio = (
+                None if row is None or row["checks"] == 0 else row["ok"] / row["checks"]
+            )
+            out.append(
+                {"day": day, "checks": row["checks"] if row else 0, "ratio": ratio}
+            )
         return out
 
 
@@ -141,7 +165,11 @@ def uptime_percent(days: list[dict]) -> float | None:
 
 
 @contextlib.asynccontextmanager
-async def health_sampling(take_health: Callable[[], dict], get_database: Callable[[], Any], interval: float = SAMPLE_INTERVAL_SECONDS):
+async def health_sampling(
+    take_health: Callable[[], dict],
+    get_database: Callable[[], Any],
+    interval: float = SAMPLE_INTERVAL_SECONDS,
+):
     """Run the once-a-minute check for as long as the application is up."""
 
     async def loop() -> None:

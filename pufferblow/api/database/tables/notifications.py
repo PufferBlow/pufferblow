@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import DateTime, ForeignKey, Index, String
-from pufferblow.api.database.tables.uuid_type import SA_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.api.database.tables.declarative_base import Base
+from pufferblow.api.database.tables.uuid_type import SA_UUID
 
 
 class Notifications(Base):
@@ -21,7 +21,9 @@ class Notifications(Base):
 
     __tablename__ = "notifications"
 
-    notification_id: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
+    notification_id: Mapped[str] = mapped_column(
+        String, primary_key=True, nullable=False
+    )
 
     # Recipient — every notification belongs to exactly one user.
     user_id: Mapped[UUID] = mapped_column(
@@ -59,7 +61,7 @@ class Notifications(Base):
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
         nullable=False,
         index=True,
     )
@@ -69,9 +71,7 @@ class Notifications(Base):
         DateTime(timezone=True), nullable=True
     )
 
-    __table_args__ = (
-        Index("ix_notifications_user_read", "user_id", "read_at"),
-    )
+    __table_args__ = (Index("ix_notifications_user_read", "user_id", "read_at"),)
 
     def to_dict(self) -> dict:
         """Render as a client-facing dict."""

@@ -146,10 +146,26 @@ TRIGGERS = (
            WHEN (OLD.roles_ids::text IS DISTINCT FROM NEW.roles_ids::text OR OLD.membership_status IS DISTINCT FROM NEW.membership_status)
            EXECUTE FUNCTION pufferblow_users_guard()""",
     ),
-    ("users", "pufferblow_users_guard_delete", "BEFORE DELETE ON users FOR EACH ROW EXECUTE FUNCTION pufferblow_users_guard()"),
-    ("roles", "pufferblow_roles_guard_delete", "BEFORE DELETE ON roles FOR EACH ROW EXECUTE FUNCTION pufferblow_roles_guard()"),
-    ("server_join_requests", "pufferblow_join_requests_guard_update", "BEFORE UPDATE ON server_join_requests FOR EACH ROW EXECUTE FUNCTION pufferblow_join_requests_guard()"),
-    ("security_ledger", "pufferblow_ledger_append_only", "BEFORE UPDATE OR DELETE ON security_ledger FOR EACH ROW EXECUTE FUNCTION pufferblow_ledger_guard()"),
+    (
+        "users",
+        "pufferblow_users_guard_delete",
+        "BEFORE DELETE ON users FOR EACH ROW EXECUTE FUNCTION pufferblow_users_guard()",
+    ),
+    (
+        "roles",
+        "pufferblow_roles_guard_delete",
+        "BEFORE DELETE ON roles FOR EACH ROW EXECUTE FUNCTION pufferblow_roles_guard()",
+    ),
+    (
+        "server_join_requests",
+        "pufferblow_join_requests_guard_update",
+        "BEFORE UPDATE ON server_join_requests FOR EACH ROW EXECUTE FUNCTION pufferblow_join_requests_guard()",
+    ),
+    (
+        "security_ledger",
+        "pufferblow_ledger_append_only",
+        "BEFORE UPDATE OR DELETE ON security_ledger FOR EACH ROW EXECUTE FUNCTION pufferblow_ledger_guard()",
+    ),
     (
         "users",
         "pufferblow_ledger_users_update",
@@ -157,16 +173,40 @@ TRIGGERS = (
            WHEN (OLD.roles_ids::text IS DISTINCT FROM NEW.roles_ids::text OR OLD.membership_status IS DISTINCT FROM NEW.membership_status)
            EXECUTE FUNCTION pufferblow_ledger()""",
     ),
-    ("users", "pufferblow_ledger_users_delete", "AFTER DELETE ON users FOR EACH ROW EXECUTE FUNCTION pufferblow_ledger()"),
-    ("roles", "pufferblow_ledger_roles", "AFTER INSERT OR UPDATE OR DELETE ON roles FOR EACH ROW EXECUTE FUNCTION pufferblow_ledger()"),
-    ("server_access", "pufferblow_ledger_join_mode", "AFTER UPDATE ON server_access FOR EACH ROW EXECUTE FUNCTION pufferblow_ledger()"),
-    ("blocked_ips", "pufferblow_ledger_ips", "AFTER INSERT OR DELETE ON blocked_ips FOR EACH ROW EXECUTE FUNCTION pufferblow_ledger()"),
+    (
+        "users",
+        "pufferblow_ledger_users_delete",
+        "AFTER DELETE ON users FOR EACH ROW EXECUTE FUNCTION pufferblow_ledger()",
+    ),
+    (
+        "roles",
+        "pufferblow_ledger_roles",
+        "AFTER INSERT OR UPDATE OR DELETE ON roles FOR EACH ROW EXECUTE FUNCTION pufferblow_ledger()",
+    ),
+    (
+        "server_access",
+        "pufferblow_ledger_join_mode",
+        "AFTER UPDATE ON server_access FOR EACH ROW EXECUTE FUNCTION pufferblow_ledger()",
+    ),
+    (
+        "blocked_ips",
+        "pufferblow_ledger_ips",
+        "AFTER INSERT OR DELETE ON blocked_ips FOR EACH ROW EXECUTE FUNCTION pufferblow_ledger()",
+    ),
 )
 
 #: (table, constraint name, definition). Added as NOT VALID: new writes are checked, rows from before are not rescanned.
 CONSTRAINTS = (
-    ("users", "pufferblow_users_membership_status_check", f"CHECK (membership_status IN ({', '.join(repr(v) for v in MEMBERSHIP_VALUES)}))"),
-    ("server_invites", "pufferblow_invites_uses_check", "CHECK (uses >= 0 AND (max_uses IS NULL OR uses <= max_uses))"),
+    (
+        "users",
+        "pufferblow_users_membership_status_check",
+        f"CHECK (membership_status IN ({', '.join(repr(v) for v in MEMBERSHIP_VALUES)}))",
+    ),
+    (
+        "server_invites",
+        "pufferblow_invites_uses_check",
+        "CHECK (uses >= 0 AND (max_uses IS NULL OR uses <= max_uses))",
+    ),
 )
 
 
@@ -178,7 +218,9 @@ def apply(bind) -> None:
     if "security_ledger" not in tables:
         return  # the tables come first (create_all at boot); the next start installs the rest
     # The rows are written by triggers, which cannot use the application's default.
-    bind.execute(sa.text("ALTER TABLE security_ledger ALTER COLUMN at SET DEFAULT now()"))
+    bind.execute(
+        sa.text("ALTER TABLE security_ledger ALTER COLUMN at SET DEFAULT now()")
+    )
     for sql in FUNCTIONS.values():
         bind.execute(sa.text(sql))
     for table, name, definition in TRIGGERS:
@@ -189,6 +231,12 @@ def apply(bind) -> None:
     for table, name, definition in CONSTRAINTS:
         if table not in tables:
             continue
-        exists = bind.execute(sa.text("SELECT 1 FROM pg_constraint WHERE conname = :n"), {"n": name}).first()
+        exists = bind.execute(
+            sa.text("SELECT 1 FROM pg_constraint WHERE conname = :n"), {"n": name}
+        ).first()
         if exists is None:
-            bind.execute(sa.text(f"ALTER TABLE {table} ADD CONSTRAINT {name} {definition} NOT VALID"))
+            bind.execute(
+                sa.text(
+                    f"ALTER TABLE {table} ADD CONSTRAINT {name} {definition} NOT VALID"
+                )
+            )

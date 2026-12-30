@@ -1,5 +1,5 @@
-import hashlib
 import datetime
+import hashlib
 import uuid
 
 from loguru import logger
@@ -20,7 +20,6 @@ from pufferblow.api.encrypt.encrypt import Encrypt
 from pufferblow.api.logger.msgs import info
 
 # Utils
-from pufferblow.api.utils.current_date import date_in_gmt
 
 
 class ChannelsManager:
@@ -92,7 +91,7 @@ class ChannelsManager:
         channel.channel_name = channel_name
         channel.channel_type = channel_type
         channel.is_private = is_private
-        channel.created_at = datetime.datetime.now(datetime.timezone.utc)
+        channel.created_at = datetime.datetime.now(datetime.UTC)
         self.database_handler.create_new_channel(user_id=user_id, channel=channel)
 
         return channel
@@ -243,6 +242,3 @@ class ChannelsManager:
         generated_uuid = uuid.uuid5(uuid.NAMESPACE_DNS, hashed_channel_name)
 
         return str(generated_uuid)
-
-
-

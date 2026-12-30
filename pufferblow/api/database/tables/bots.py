@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import JSON, Boolean, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -27,10 +27,16 @@ class Bots(Base):
     #: Privilege names the bot is allowed to use, e.g. ["send_messages"]. Empty means nothing.
     scopes: Mapped[list] = mapped_column(JSON(), nullable=False, default=list)
 
-    token_prefix: Mapped[str] = mapped_column(String, nullable=False, unique=True, index=True)
+    token_prefix: Mapped[str] = mapped_column(
+        String, nullable=False, unique=True, index=True
+    )
     token_hash: Mapped[str] = mapped_column(String, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
     )
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, exceptions
 
@@ -73,7 +73,9 @@ def report_messages_route(request: MessageReportRequest) -> dict:
     channels: set[str] = set()
 
     for message_id in request.message_ids:
-        message_metadata = api_initializer.database_handler.get_message_metadata(message_id)
+        message_metadata = api_initializer.database_handler.get_message_metadata(
+            message_id
+        )
         if message_metadata is None:
             raise exceptions.HTTPException(
                 status_code=404,
@@ -100,7 +102,7 @@ def report_messages_route(request: MessageReportRequest) -> dict:
             "category": request.category,
             "description": request.description,
             "reporter_user_id": reporter_user_id,
-            "submitted_at": datetime.now(timezone.utc).isoformat(),
+            "submitted_at": datetime.now(UTC).isoformat(),
         },
     )
 
@@ -119,7 +121,9 @@ def report_user_route(request: UserReportRequest) -> dict:
     if not api_initializer.user_manager.check_user(user_id=request.target_user_id):
         raise exceptions.HTTPException(status_code=404, detail="Target user not found.")
 
-    target_user = api_initializer.user_manager.user_profile(user_id=request.target_user_id)
+    target_user = api_initializer.user_manager.user_profile(
+        user_id=request.target_user_id
+    )
 
     _create_audit_entry(
         actor_user_id=reporter_user_id,
@@ -132,7 +136,7 @@ def report_user_route(request: UserReportRequest) -> dict:
             "category": request.category,
             "description": request.description,
             "reporter_user_id": reporter_user_id,
-            "submitted_at": datetime.now(timezone.utc).isoformat(),
+            "submitted_at": datetime.now(UTC).isoformat(),
         },
     )
 
@@ -160,7 +164,7 @@ def ban_user_route(target_user_id: str, request: UserBanRequest) -> dict:
             "target_user_id": target_user_id,
             "target_username": target_user.get("username"),
             "reason": request.reason,
-            "banned_at": datetime.now(timezone.utc).isoformat(),
+            "banned_at": datetime.now(UTC).isoformat(),
         },
     )
     # Drop the cached moderation state so the next authenticated
@@ -193,7 +197,7 @@ def unban_user_route(target_user_id: str, auth_token: str) -> dict:
         metadata={
             "target_user_id": target_user_id,
             "target_username": target_user.get("username"),
-            "unbanned_at": datetime.now(timezone.utc).isoformat(),
+            "unbanned_at": datetime.now(UTC).isoformat(),
         },
     )
     api_initializer.user_manager.invalidate_user_moderation_state(target_user_id)
@@ -212,7 +216,7 @@ def timeout_user_route(target_user_id: str, request: UserTimeoutRequest) -> dict
     _ensure_target_user_is_actionable(actor_user_id, target_user_id)
 
     target_user = api_initializer.user_manager.user_profile(user_id=target_user_id)
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=request.duration_minutes)
+    expires_at = datetime.now(UTC) + timedelta(minutes=request.duration_minutes)
 
     _create_audit_entry(
         actor_user_id=actor_user_id,
@@ -225,7 +229,7 @@ def timeout_user_route(target_user_id: str, request: UserTimeoutRequest) -> dict
             "duration_minutes": request.duration_minutes,
             "expires_at": expires_at.isoformat(),
             "reason": request.reason,
-            "timed_out_at": datetime.now(timezone.utc).isoformat(),
+            "timed_out_at": datetime.now(UTC).isoformat(),
         },
     )
     api_initializer.user_manager.invalidate_user_moderation_state(target_user_id)
@@ -274,8 +278,14 @@ def get_reports_route(request: GetReportsRequest) -> dict:
 
         report: dict = {
             "id": entry.activity_id,
-            "type": "message_report" if entry.activity_type == "message_report_submitted" else "user_report",
-            "status": "resolved" if entry.activity_id in resolved_report_ids else "pending",
+            "type": (
+                "message_report"
+                if entry.activity_type == "message_report_submitted"
+                else "user_report"
+            ),
+            "status": (
+                "resolved" if entry.activity_id in resolved_report_ids else "pending"
+            ),
             "category": metadata.get("category", "Unknown"),
             "description": metadata.get("description"),
             "reporter": reporter_info,
@@ -289,9 +299,13 @@ def get_reports_route(request: GetReportsRequest) -> dict:
 
             sender_info = None
             if message_ids:
-                msg_meta = api_initializer.database_handler.get_message_metadata(message_ids[0])
+                msg_meta = api_initializer.database_handler.get_message_metadata(
+                    message_ids[0]
+                )
                 if msg_meta and msg_meta.sender_id:
-                    sender_profile = api_initializer.user_manager.user_profile(str(msg_meta.sender_id))
+                    sender_profile = api_initializer.user_manager.user_profile(
+                        str(msg_meta.sender_id)
+                    )
                     if sender_profile:
                         sender_info = {
                             "id": str(msg_meta.sender_id),
@@ -329,7 +343,7 @@ def resolve_report_route(report_id: str, request: ResolveReportRequest) -> dict:
             "action": request.action,
             "reason": request.reason,
             "resolved_by": actor_user_id,
-            "resolved_at": datetime.now(timezone.utc).isoformat(),
+            "resolved_at": datetime.now(UTC).isoformat(),
         },
     )
 
@@ -358,7 +372,7 @@ def clear_user_timeout_route(target_user_id: str, auth_token: str) -> dict:
         metadata={
             "target_user_id": target_user_id,
             "target_username": target_user.get("username"),
-            "cleared_at": datetime.now(timezone.utc).isoformat(),
+            "cleared_at": datetime.now(UTC).isoformat(),
         },
     )
     api_initializer.user_manager.invalidate_user_moderation_state(target_user_id)

@@ -86,7 +86,9 @@ def _libmagic_would_crash() -> bool:
     if any(Path(spec.origin).parent.rglob("*.dll")):
         return False  # python-magic-bin's bundled library
     library = _first_windows_libmagic()
-    return library is not None and Path(library).name.lower().startswith(("msys-", "cyg"))
+    return library is not None and Path(library).name.lower().startswith(
+        ("msys-", "cyg")
+    )
 
 
 def create_mime_detector():

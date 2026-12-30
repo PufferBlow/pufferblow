@@ -8,15 +8,12 @@ from loguru import logger
 
 from pufferblow.api.database.tables.activity_audit import ActivityAudit
 from pufferblow.api.dependencies import get_current_user
-from pufferblow.api.user.user_manager import DELETED_PREFIX
 from pufferblow.api.errors import ApiError, ErrorCode
 from pufferblow.api.logger.msgs import info
-from pufferblow.api.server.join_announce import announce_join_request
-from pufferblow.api.server.join_policy import ACTIVE, PENDING, JoinPolicy
 from pufferblow.api.notifications.notifications_manager import is_reserved_username
 from pufferblow.api.schemas import (
-    DeleteAccountRequest,
     AuthTokenQuery,
+    DeleteAccountRequest,
     EditProfileRequest,
     JoinServerRequest,
     ResetTokenRequest,
@@ -24,6 +21,9 @@ from pufferblow.api.schemas import (
     SignupRequest,
     UserProfileRequest,
 )
+from pufferblow.api.server.join_announce import announce_join_request
+from pufferblow.api.server.join_policy import ACTIVE, PENDING, JoinPolicy
+from pufferblow.api.user.user_manager import DELETED_PREFIX
 from pufferblow.api.utils.appearance import (
     VALID_AVATAR_KINDS,
     VALID_BANNER_KINDS,
@@ -31,16 +31,16 @@ from pufferblow.api.utils.appearance import (
     is_valid_hex_color,
 )
 from pufferblow.api.utils.default_art import apply_chosen_look, plan_appearance_update
+from pufferblow.api.utils.is_able_to_update import is_able_to_update
 from pufferblow.api.utils.profile_settings import (
     ABOUT_MAX,
-    effective_profile_settings,
     CUSTOM_STATUS_MAX,
     PRONOUNS_MAX,
     ProfileSettingsError,
     check_text_length,
+    effective_profile_settings,
     merge_profile_settings,
 )
-from pufferblow.api.utils.is_able_to_update import is_able_to_update
 from pufferblow.core.bootstrap import api_initializer
 
 router = APIRouter(prefix="/api/v1/users")
@@ -81,7 +81,11 @@ def _checked_text(field: str, value: str, limit: int) -> str:
     try:
         return check_text_length(field, value, limit)
     except ProfileSettingsError as exc:
-        raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message=str(exc), details={"field": field, "max": limit}) from exc
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message=str(exc),
+            details={"field": field, "max": limit},
+        ) from exc
 
 
 def _validate_username_format(username: str) -> None:
@@ -98,7 +102,9 @@ def _validate_username_format(username: str) -> None:
         )
     # Names like "everyone" belong to mentions, not to people; this guards sign-up and renaming alike.
     # The name an erased account is left under is nobody's to take (signing up, renaming, any path).
-    if is_reserved_username(username) or username.strip().lower().startswith(DELETED_PREFIX):
+    if is_reserved_username(username) or username.strip().lower().startswith(
+        DELETED_PREFIX
+    ):
         raise ApiError(
             ErrorCode.AUTH_USERNAME_INVALID,
             message=f"Username is reserved: {username!r}",
@@ -277,7 +283,9 @@ def _sign_in(username: str, password: str) -> dict:
     # The server-side ``message`` field carries the specific reason
     # for logs so operators can still debug — only the public
     # surface stays generic.
-    if username.lower().startswith(DELETED_PREFIX) or not api_initializer.user_manager.check_username(username=username):
+    if username.lower().startswith(
+        DELETED_PREFIX
+    ) or not api_initializer.user_manager.check_username(username=username):
         raise ApiError(
             ErrorCode.AUTH_INVALID_CREDENTIALS,
             message=f"Sign-in attempt for unknown username {username!r}",
@@ -401,8 +409,11 @@ async def edit_users_profile_route(request: EditProfileRequest):
     if request.new_password is not None:
         # The current password is what stands between a stolen session token and a taken-over
         # account, so it is checked, not just required to be present.
-        if not request.old_password or not api_initializer.user_manager.check_user_password(
-            user_id=user_id, password=request.old_password
+        if (
+            not request.old_password
+            or not api_initializer.user_manager.check_user_password(
+                user_id=user_id, password=request.old_password
+            )
         ):
             raise ApiError(
                 ErrorCode.AUTH_RESET_PASSWORD_WRONG,
@@ -420,14 +431,31 @@ async def edit_users_profile_route(request: EditProfileRequest):
         return {"status_code": 200, "message": "About updated successfully"}
 
     if request.pronouns is not None or request.custom_status is not None:
-        pronouns = None if request.pronouns is None else _checked_text("pronouns", request.pronouns, PRONOUNS_MAX)
-        custom_status = None if request.custom_status is None else _checked_text("custom_status", request.custom_status, CUSTOM_STATUS_MAX)
+        pronouns = (
+            None
+            if request.pronouns is None
+            else _checked_text("pronouns", request.pronouns, PRONOUNS_MAX)
+        )
+        custom_status = (
+            None
+            if request.custom_status is None
+            else _checked_text(
+                "custom_status", request.custom_status, CUSTOM_STATUS_MAX
+            )
+        )
         api_initializer.database_handler.update_user_profile_text(
             user_id=user_id, pronouns=pronouns, custom_status=custom_status
         )
-        return {"status_code": 200, "message": "Profile updated successfully", "pronouns": pronouns, "custom_status": custom_status}
+        return {
+            "status_code": 200,
+            "message": "Profile updated successfully",
+            "pronouns": pronouns,
+            "custom_status": custom_status,
+        }
 
-    raise exceptions.HTTPException(status_code=400, detail="No update payload was provided")
+    raise exceptions.HTTPException(
+        status_code=400, detail="No update payload was provided"
+    )
 
 
 @router.post("/profile/avatar", status_code=201)
@@ -458,9 +486,7 @@ async def upload_user_avatar_route(
     # Return the LQIP URL alongside the full URL so the client can
     # immediately swap to a placeholder-with-blur render of the
     # just-uploaded avatar without a second profile fetch.
-    lqip_url = _resolve_storage_lqip_url(
-        avatar_url, api_initializer.database_handler
-    )
+    lqip_url = _resolve_storage_lqip_url(avatar_url, api_initializer.database_handler)
     return {
         "status_code": 201,
         "message": (
@@ -486,9 +512,7 @@ async def upload_user_banner_route(
     banner_url, is_duplicate = await api_initializer.user_manager.update_user_banner(
         user_id=user_id, banner_file=file
     )
-    lqip_url = _resolve_storage_lqip_url(
-        banner_url, api_initializer.database_handler
-    )
+    lqip_url = _resolve_storage_lqip_url(banner_url, api_initializer.database_handler)
     return {
         "status_code": 201,
         "message": (
@@ -560,9 +584,15 @@ def update_profile_appearance_route(
     new_settings = None
     if profile_settings is not None:
         try:
-            new_settings = merge_profile_settings(current.profile_settings, profile_settings)
+            new_settings = merge_profile_settings(
+                current.profile_settings, profile_settings
+            )
         except ProfileSettingsError as exc:
-            raise ApiError(ErrorCode.VALIDATION_FIELD_RANGE, message=str(exc), details={"field": exc.field}) from exc
+            raise ApiError(
+                ErrorCode.VALIDATION_FIELD_RANGE,
+                message=str(exc),
+                details={"field": exc.field},
+            ) from exc
 
     # The URLs follow the kinds, so a client that only reads avatar_url / banner_url is never out of step.
     plan = plan_appearance_update(
@@ -629,8 +659,12 @@ def reset_users_auth_token_route(request: ResetTokenRequest):
             details={"field": "password"},
         )
 
-    updated_at = api_initializer.database_handler.get_auth_tokens_updated_at(user_id=user_id)
-    if updated_at is not None and not is_able_to_update(updated_at=updated_at, suspend_time=2):
+    updated_at = api_initializer.database_handler.get_auth_tokens_updated_at(
+        user_id=user_id
+    )
+    if updated_at is not None and not is_able_to_update(
+        updated_at=updated_at, suspend_time=2
+    ):
         logger.info(info.INFO_AUTH_TOKEN_SUSPENSION_TIME(user_id=user_id))
         raise ApiError(
             ErrorCode.AUTH_RESET_COOLDOWN,

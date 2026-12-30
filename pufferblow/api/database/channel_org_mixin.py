@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
-from pufferblow.api.database.tables.channel_organization import ChannelCategories, PinnedMessages
+from pufferblow.api.database.tables.channel_organization import (
+    ChannelCategories,
+    PinnedMessages,
+)
 from pufferblow.api.database.tables.channels import Channels
 from pufferblow.api.database.tables.messages import Messages
 from pufferblow.api.database.tables.users import Users
@@ -27,14 +30,22 @@ class DatabaseChannelOrgMixin:
     def list_categories(self) -> list[dict]:
         """Every category, in order."""
         with self.database_session() as session:
-            rows = session.execute(select(ChannelCategories).order_by(ChannelCategories.position, ChannelCategories.name)).scalars()
+            rows = session.execute(
+                select(ChannelCategories).order_by(
+                    ChannelCategories.position, ChannelCategories.name
+                )
+            ).scalars()
             return [row.to_dict() for row in rows]
 
     def default_category_id(self, channel_type: str | None) -> str | None:
         """The category a new channel of this type goes into when none is named, if the instance has one."""
         kind = "voice" if channel_type == "voice" else "text"
         with self.database_session() as session:
-            return session.execute(select(ChannelCategories.category_id).where(ChannelCategories.default_for == kind).limit(1)).scalar()
+            return session.execute(
+                select(ChannelCategories.category_id)
+                .where(ChannelCategories.default_for == kind)
+                .limit(1)
+            ).scalar()
 
     def category_exists(self, category_id: str) -> bool:
         with self.database_session() as session:
@@ -43,8 +54,14 @@ class DatabaseChannelOrgMixin:
     def create_category(self, name: str) -> dict:
         """Add a category at the end. Raises :class:`CategoryNameTaken` if the name is in use."""
         with self.database_session() as session:
-            last = session.execute(select(func.max(ChannelCategories.position))).scalar()
-            row = ChannelCategories(category_id=str(uuid4()), name=name, position=(last + 1) if last is not None else 0)
+            last = session.execute(
+                select(func.max(ChannelCategories.position))
+            ).scalar()
+            row = ChannelCategories(
+                category_id=str(uuid4()),
+                name=name,
+                position=(last + 1) if last is not None else 0,
+            )
             session.add(row)
             try:
                 session.commit()
@@ -74,7 +91,11 @@ class DatabaseChannelOrgMixin:
             row = session.get(ChannelCategories, category_id)
             if row is None:
                 return False
-            session.execute(update(Channels).where(Channels.category_id == category_id).values(category_id=None))
+            session.execute(
+                update(Channels)
+                .where(Channels.category_id == category_id)
+                .values(category_id=None)
+            )
             session.delete(row)
             session.commit()
         return True
@@ -82,10 +103,20 @@ class DatabaseChannelOrgMixin:
     def reorder_categories(self, category_ids: list[str]) -> list[dict]:
         """Put the named categories first, in the given order; any not named keep their relative order after them."""
         with self.database_session() as session:
-            rows = list(session.execute(select(ChannelCategories).order_by(ChannelCategories.position, ChannelCategories.name)).scalars())
+            rows = list(
+                session.execute(
+                    select(ChannelCategories).order_by(
+                        ChannelCategories.position, ChannelCategories.name
+                    )
+                ).scalars()
+            )
             by_id = {row.category_id: row for row in rows}
             named = [by_id[i] for i in dict.fromkeys(category_ids) if i in by_id]
-            rest = [row for row in rows if row.category_id not in {r.category_id for r in named}]
+            rest = [
+                row
+                for row in rows
+                if row.category_id not in {r.category_id for r in named}
+            ]
             for index, row in enumerate([*named, *rest]):
                 row.position = index
             session.commit()
@@ -98,10 +129,24 @@ class DatabaseChannelOrgMixin:
         with self.database_session() as session:
             if session.get(PinnedMessages, (channel_id, message_id)) is not None:
                 return "already"
-            count = session.execute(select(func.count()).select_from(PinnedMessages).where(PinnedMessages.channel_id == channel_id)).scalar() or 0
+            count = (
+                session.execute(
+                    select(func.count())
+                    .select_from(PinnedMessages)
+                    .where(PinnedMessages.channel_id == channel_id)
+                ).scalar()
+                or 0
+            )
             if count >= MAX_PINS_PER_CHANNEL:
                 return "full"
-            session.add(PinnedMessages(channel_id=channel_id, message_id=message_id, pinned_by=pinned_by, pinned_at=datetime.now(timezone.utc)))
+            session.add(
+                PinnedMessages(
+                    channel_id=channel_id,
+                    message_id=message_id,
+                    pinned_by=pinned_by,
+                    pinned_at=datetime.now(UTC),
+                )
+            )
             session.commit()
         return "pinned"
 
@@ -122,19 +167,39 @@ class DatabaseChannelOrgMixin:
                 .join(PinnedMessages, PinnedMessages.message_id == Messages.message_id)
                 .join(Users, Messages.sender_id == Users.user_id, isouter=True)
                 # A DM conversation's id stands in for the channel id: its messages carry it as `conversation_id`.
-                .filter(PinnedMessages.channel_id == channel_id, or_(Messages.channel_id == channel_id, Messages.conversation_id == channel_id))
+                .filter(
+                    PinnedMessages.channel_id == channel_id,
+                    or_(
+                        Messages.channel_id == channel_id,
+                        Messages.conversation_id == channel_id,
+                    ),
+                )
                 .order_by(PinnedMessages.pinned_at.desc())
                 .all()
             )
             session.expunge_all()
         out = []
         for message, user, pin in rows:
-            pinned_at = pin.pinned_at if pin.pinned_at.tzinfo else pin.pinned_at.replace(tzinfo=timezone.utc)
-            out.append((message, user, {"pinned_by": pin.pinned_by, "pinned_at": pinned_at.isoformat()}))
+            pinned_at = (
+                pin.pinned_at
+                if pin.pinned_at.tzinfo
+                else pin.pinned_at.replace(tzinfo=UTC)
+            )
+            out.append(
+                (
+                    message,
+                    user,
+                    {"pinned_by": pin.pinned_by, "pinned_at": pinned_at.isoformat()},
+                )
+            )
         return out
 
     def drop_pins_for_message(self, message_id: str) -> None:
         """A deleted message cannot stay pinned."""
         with self.database_session() as session:
-            session.execute(PinnedMessages.__table__.delete().where(PinnedMessages.message_id == message_id))
+            session.execute(
+                PinnedMessages.__table__.delete().where(
+                    PinnedMessages.message_id == message_id
+                )
+            )
             session.commit()

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -39,15 +39,17 @@ class FileObjects(Base):
 
     file_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     ref_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    file_path: Mapped[str] = mapped_column(String, nullable=False, unique=True, index=True)
+    file_path: Mapped[str] = mapped_column(
+        String, nullable=False, unique=True, index=True
+    )
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     mime_type: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
     last_referenced: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True
     )
     verification_status: Mapped[str] = mapped_column(String(50), default="unverified")
     integrity_signature: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -106,7 +108,7 @@ class FileReferences(Base):
     reference_type: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     reference_entity_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
 
     def __repr__(self) -> str:

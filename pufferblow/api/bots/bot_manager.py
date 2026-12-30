@@ -13,12 +13,14 @@ import hmac
 import secrets
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pufferblow.api.database.tables.bots import Bots
 
 #: The only capabilities a bot can ever be granted. Administrative privileges are deliberately absent.
-ALLOWED_BOT_SCOPES: frozenset[str] = frozenset({"send_messages", "view_private_channels"})
+ALLOWED_BOT_SCOPES: frozenset[str] = frozenset(
+    {"send_messages", "view_private_channels"}
+)
 
 TOKEN_MARKER = "pbb"
 PREFIX_LENGTH = 10
@@ -48,7 +50,9 @@ class BotManager:
     def __init__(self, database_handler) -> None:
         self._db = database_handler
 
-    def create_bot(self, owner_user_id: str, name: str, scopes: list[str] | None = None) -> CreatedBot:
+    def create_bot(
+        self, owner_user_id: str, name: str, scopes: list[str] | None = None
+    ) -> CreatedBot:
         name = (name or "").strip()
         if not name or len(name) > 64:
             raise ValueError("A bot needs a name of 1 to 64 characters.")
@@ -70,12 +74,14 @@ class BotManager:
             scopes=granted,
             token_prefix=prefix,
             token_hash=_hash(secret),
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         self._db.insert_bot(bot)
 
         return CreatedBot(
-            identity=BotIdentity(bot.bot_id, bot.owner_user_id, bot.name, tuple(granted)),
+            identity=BotIdentity(
+                bot.bot_id, bot.owner_user_id, bot.name, tuple(granted)
+            ),
             token=f"{TOKEN_MARKER}_{prefix}.{secret}",
         )
 
@@ -100,7 +106,9 @@ class BotManager:
         if not row.enabled or row.revoked_at is not None:
             return None
 
-        return BotIdentity(row.bot_id, row.owner_user_id, row.name, tuple(row.scopes or ()))
+        return BotIdentity(
+            row.bot_id, row.owner_user_id, row.name, tuple(row.scopes or ())
+        )
 
     def revoke(self, bot_id: str) -> bool:
         return self._db.revoke_bot(bot_id)

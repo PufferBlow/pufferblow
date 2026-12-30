@@ -16,7 +16,9 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.types import TypeDecorator
 
 
-class SA_UUID(TypeDecorator):  # noqa: N801 - drop-in for the name the tables already import
+class SA_UUID(
+    TypeDecorator
+):  # noqa: N801 - drop-in for the name the tables already import
     impl = PG_UUID
     cache_ok = True
 

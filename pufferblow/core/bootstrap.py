@@ -5,38 +5,38 @@ import sys
 from loguru import logger
 
 from pufferblow.api.activitypub import ActivityPubManager
-from pufferblow.api.ping import PingManager
 from pufferblow.api.auth.auth_token_manager import AuthTokenManager
 from pufferblow.api.auth.decentralized_auth_manager import DecentralizedAuthManager
 from pufferblow.api.background_tasks import BackgroundTasksManager
+from pufferblow.api.bots.bot_manager import BotManager
 from pufferblow.api.channels.channels_manager import ChannelsManager
+from pufferblow.api.commands.dispatcher import CommandDispatcher
+from pufferblow.api.commands.handlers import build_registry
+from pufferblow.api.commands.ratelimit import MemcacheRateLimiter
 from pufferblow.api.config.config_handler import ConfigHandler
 from pufferblow.api.database.database import Database
 from pufferblow.api.database.database_handler import DatabaseHandler
 from pufferblow.api.database.migrations import run_migrations
 from pufferblow.api.encrypt.encrypt import Encrypt
-from pufferblow.api.friends import FriendsManager
-from pufferblow.api.bots.bot_manager import BotManager
-from pufferblow.api.commands.dispatcher import CommandDispatcher
-from pufferblow.api.commands.handlers import build_registry
-from pufferblow.api.services.attachments import store_attachments
-from pufferblow.api.uploads.staging import UploadStaging
-from pufferblow.api.commands.ratelimit import MemcacheRateLimiter
 from pufferblow.api.events.publisher import InProcessPublisher
+from pufferblow.api.friends import FriendsManager
 from pufferblow.api.messages.messages_manager import MessagesManager
+from pufferblow.api.models.config_model import Config
+from pufferblow.api.notifications import NotificationsManager
+from pufferblow.api.ping import PingManager
 from pufferblow.api.principals.authorizer import Authorizer
 from pufferblow.api.principals.resolver import (
     AnyPrincipalResolver,
     BotPrincipalResolver,
     UserPrincipalResolver,
 )
-from pufferblow.api.services.messages import MessageService
-from pufferblow.api.services.policy import message_policy
-from pufferblow.api.models.config_model import Config
-from pufferblow.api.notifications import NotificationsManager
 from pufferblow.api.security.security_checks_handler import SecurityChecksHandler
 from pufferblow.api.server.server_manager import ServerManager
+from pufferblow.api.services.attachments import store_attachments
+from pufferblow.api.services.messages import MessageService
+from pufferblow.api.services.policy import message_policy
 from pufferblow.api.stickers.stickers_manager import StickersManager
+from pufferblow.api.uploads.staging import UploadStaging
 from pufferblow.api.user.user_manager import UserManager
 from pufferblow.api.voice import DmCallManager, VoiceSessionManager
 from pufferblow.api.websocket.websocket_manager import WebSocketsManager
@@ -102,13 +102,18 @@ class APIInitializer:
         if not self.is_loaded:
             return False
 
-        return all(getattr(self, component, None) is not None for component in components)
+        return all(
+            getattr(self, component, None) is not None for component in components
+        )
 
     def reset(self) -> None:
         """Dispose current runtime state so the initializer can be reloaded safely."""
         if self.database is not None:
             try:
-                if hasattr(self.database, "database_engine") and self.database.database_engine:
+                if (
+                    hasattr(self.database, "database_engine")
+                    and self.database.database_engine
+                ):
                     self.database.database_engine.dispose()
             except Exception:
                 pass
@@ -139,7 +144,10 @@ class APIInitializer:
             current_database_uri = str(self.database_handler.database_engine.url)
 
         if self.is_loaded:
-            if resolved_database_uri is None or resolved_database_uri == current_database_uri:
+            if (
+                resolved_database_uri is None
+                or resolved_database_uri == current_database_uri
+            ):
                 return
             self.reset()
 
@@ -275,7 +283,9 @@ class APIInitializer:
         """Build the transport-independent application layer used by /ws commands and HTTP routes."""
         self.websockets_manager.channels_manager = self.channels_manager
 
-        self.authorizer = Authorizer(user_manager=self.user_manager, channels_manager=self.channels_manager)
+        self.authorizer = Authorizer(
+            user_manager=self.user_manager, channels_manager=self.channels_manager
+        )
         self.user_principal_resolver = UserPrincipalResolver(
             user_manager=self.user_manager, auth_token_manager=self.auth_token_manager
         )
@@ -283,22 +293,30 @@ class APIInitializer:
         self.bot_principal_resolver = BotPrincipalResolver(
             bot_manager=self.bot_manager, user_manager=self.user_manager
         )
-        self.principal_resolver = AnyPrincipalResolver(self.user_principal_resolver, self.bot_principal_resolver)
+        self.principal_resolver = AnyPrincipalResolver(
+            self.user_principal_resolver, self.bot_principal_resolver
+        )
 
         if self.database_handler.database_engine.dialect.name == "postgresql":
             # Several workers, one database: events and cache changes travel between them through it.
             from pufferblow.api.events.pg_bus import PostgresPublisher
 
-            self.event_publisher = PostgresPublisher(self.websockets_manager, self.database_handler)
+            self.event_publisher = PostgresPublisher(
+                self.websockets_manager, self.database_handler
+            )
         else:
-            self.event_publisher = InProcessPublisher(self.websockets_manager, seq_store=self.database_handler)
+            self.event_publisher = InProcessPublisher(
+                self.websockets_manager, seq_store=self.database_handler
+            )
         self.message_service = MessageService(
             messages_manager=self.messages_manager,
             channels_manager=self.channels_manager,
             database_handler=self.database_handler,
             user_manager=self.user_manager,
             authorizer=self.authorizer,
-            policy=message_policy(self.database_handler, self.storage_manager, self.config),
+            policy=message_policy(
+                self.database_handler, self.storage_manager, self.config
+            ),
             stickers_manager=self.stickers_manager,
             notifications_manager=self.notifications_manager,
         )
@@ -309,19 +327,27 @@ class APIInitializer:
         # already applies to HTTP. SQLite (test harness) keeps the in-process
         # default so existing tests stay deterministic without a memcached
         # daemon.
-        is_sqlite = str(self.database_handler.database_engine.url).startswith("sqlite://")
+        is_sqlite = str(self.database_handler.database_engine.url).startswith(
+            "sqlite://"
+        )
         principal_limiter = None if is_sqlite else MemcacheRateLimiter(self.config)
 
-        policy = message_policy(self.database_handler, self.storage_manager, self.config)
+        policy = message_policy(
+            self.database_handler, self.storage_manager, self.config
+        )
 
         async def store_message_attachments(principal, channel_id, files):
             _, max_total_mb = policy()
-            return await store_attachments(principal, channel_id, files, max_total_mb=max_total_mb)
+            return await store_attachments(
+                principal, channel_id, files, max_total_mb=max_total_mb
+            )
 
         # Files sent over the socket wait here until the message that carries them is created. Without
         # storage on the instance there is nothing to send them to, so the commands are not offered.
         self.upload_staging = (
-            UploadStaging(lambda: policy()[1] * 1024 * 1024) if self.storage_manager is not None else None
+            UploadStaging(lambda: policy()[1] * 1024 * 1024)
+            if self.storage_manager is not None
+            else None
         )
 
         self.command_dispatcher = CommandDispatcher(

@@ -30,7 +30,11 @@ def _speaks_unicode(stream: TextIO) -> bool:
 
 
 # (style, width, columns the terminal needs). The large marks sit beside the summary, the smallest alone.
-_UNICODE_MARKS = (("half", 26, FULL_SPLASH_COLUMNS), ("half", 16, 44), ("braille", 8, 8))
+_UNICODE_MARKS = (
+    ("half", 26, FULL_SPLASH_COLUMNS),
+    ("half", 16, 44),
+    ("braille", 8, 8),
+)
 _ASCII_MARKS = (("ascii", 24, 52),)
 
 
@@ -56,15 +60,26 @@ def render_splash(
     color: bool = False,
 ) -> str:
     """The mark on the left, the name and `summary` (label, value rows) on the right."""
-    columns = columns if columns is not None else shutil.get_terminal_size((80, 24)).columns
+    columns = (
+        columns if columns is not None else shutil.get_terminal_size((80, 24)).columns
+    )
     mark = pick_mark(columns, unicode=unicode)
 
     label_width = max((len(label) for label, _ in summary), default=0) + 2
     head = _styled(name, "1", color) + (f"  {version}" if version else "")
-    text = [head, ""] + [f"{_styled(label.ljust(label_width), '2', color)}{value}" for label, value in summary]
+    text = [head, ""] + [
+        f"{_styled(label.ljust(label_width), '2', color)}{value}"
+        for label, value in summary
+    ]
 
     if mark is None:
-        return "\n".join([head] + [f"{label.ljust(label_width)}{value}" for label, value in summary]) + "\n"
+        return (
+            "\n".join(
+                [head]
+                + [f"{label.ljust(label_width)}{value}" for label, value in summary]
+            )
+            + "\n"
+        )
 
     width = max(len(row) for row in mark)
     top = max(0, (len(mark) - len(text)) // 2)
@@ -76,7 +91,9 @@ def render_splash(
     return "\n".join(rows) + "\n"
 
 
-def print_splash(summary: list[tuple[str, str]], *, version: str = "", stream: TextIO | None = None) -> None:
+def print_splash(
+    summary: list[tuple[str, str]], *, version: str = "", stream: TextIO | None = None
+) -> None:
     """Writes the launch screen for the terminal behind `stream` (stdout by default)."""
     stream = stream or sys.stdout
     is_tty = hasattr(stream, "isatty") and stream.isatty()

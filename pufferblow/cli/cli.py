@@ -32,8 +32,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Sequence
-
+from collections.abc import Sequence
 
 _LOG_LEVEL_HELP = "Log level [0=INFO, 1=DEBUG, 2=ERROR, 3=CRITICAL]."
 
@@ -160,10 +159,28 @@ def _build_parser() -> argparse.ArgumentParser:
         "seed",
         help="Fill the instance with sample users, channels and messages (for trying clients).",
     )
-    seed_p.add_argument("--password", default=None, help="Password for every sample account (default: a well-known demo password).")
-    seed_p.add_argument("--filler", type=int, default=100, help="Extra messages in #random, to try loading older history (default 100).")
-    seed_p.add_argument("--owner", default=None, help="Make this sample user (for example ada) the server owner. Use on a fresh instance only.")
-    seed_p.add_argument("--yes", dest="assume_yes", action="store_true", help="Do not ask for confirmation.")
+    seed_p.add_argument(
+        "--password",
+        default=None,
+        help="Password for every sample account (default: a well-known demo password).",
+    )
+    seed_p.add_argument(
+        "--filler",
+        type=int,
+        default=100,
+        help="Extra messages in #random, to try loading older history (default 100).",
+    )
+    seed_p.add_argument(
+        "--owner",
+        default=None,
+        help="Make this sample user (for example ada) the server owner. Use on a fresh instance only.",
+    )
+    seed_p.add_argument(
+        "--yes",
+        dest="assume_yes",
+        action="store_true",
+        help="Do not ask for confirmation.",
+    )
 
     # ── backup (group) ───────────────────────────────────────────
     backup_p = subparsers.add_parser(
@@ -183,10 +200,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "storage",
         help="Manage server storage backends.",
     )
-    storage_sub = storage_p.add_subparsers(dest="storage_command", metavar="<subcommand>")
+    storage_sub = storage_p.add_subparsers(
+        dest="storage_command", metavar="<subcommand>"
+    )
     storage_sub.required = True
     storage_sub.add_parser("setup", help="Interactive storage backend setup wizard.")
-    storage_sub.add_parser("test", help="Test the currently configured storage backend.")
+    storage_sub.add_parser(
+        "test", help="Test the currently configured storage backend."
+    )
 
     storage_migrate_p = storage_sub.add_parser(
         "migrate",

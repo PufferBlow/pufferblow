@@ -29,8 +29,12 @@ def main() -> int:
 
     name = os.environ.get("SIM_SERVER_NAME", "Simulation")
     if not api_initializer.server_manager.check_server_exists():
-        api_initializer.server_manager.create_server(server_name=name, server_welcome_message=f"Welcome to {name}.")
-        print(f"server created: {name} ({api_initializer.database_handler.get_server_id()})")
+        api_initializer.server_manager.create_server(
+            server_name=name, server_welcome_message=f"Welcome to {name}."
+        )
+        print(
+            f"server created: {name} ({api_initializer.database_handler.get_server_id()})"
+        )
 
     users = api_initializer.user_manager
     database = api_initializer.database_handler
@@ -44,12 +48,24 @@ def main() -> int:
     existing = set(database.get_channels_names())
     for channel in TEXT_CHANNELS:
         if channel not in existing:
-            api_initializer.channels_manager.create_channel(user_id=owner_id, channel_name=channel, is_private=False, channel_type="text")
+            api_initializer.channels_manager.create_channel(
+                user_id=owner_id,
+                channel_name=channel,
+                is_private=False,
+                channel_type="text",
+            )
     if "staff" not in existing:
-        api_initializer.channels_manager.create_channel(user_id=owner_id, channel_name="staff", is_private=True, channel_type="text")
+        api_initializer.channels_manager.create_channel(
+            user_id=owner_id, channel_name="staff", is_private=True, channel_type="text"
+        )
     for channel in VOICE_CHANNELS:
         if channel not in existing:
-            api_initializer.channels_manager.create_channel(user_id=owner_id, channel_name=channel, is_private=False, channel_type="voice")
+            api_initializer.channels_manager.create_channel(
+                user_id=owner_id,
+                channel_name=channel,
+                is_private=False,
+                channel_type="voice",
+            )
 
     database.set_join_mode(os.environ.get("SIM_JOIN_MODE", "open"))
     print(f"ready: join mode {database.get_join_mode()}")

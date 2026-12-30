@@ -51,7 +51,9 @@ class PgListener:
     so through ``on_connect``, because notifications sent while it was away are gone.
     """
 
-    def __init__(self, conninfo: str, channels: list[str], handler, on_connect=None) -> None:
+    def __init__(
+        self, conninfo: str, channels: list[str], handler, on_connect=None
+    ) -> None:
         self._conninfo = conninfo
         self._channels = channels
         self._handler = handler
@@ -60,7 +62,9 @@ class PgListener:
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
-        self._thread = threading.Thread(target=self._run, name="pufferblow-pg-listener", daemon=True)
+        self._thread = threading.Thread(
+            target=self._run, name="pufferblow-pg-listener", daemon=True
+        )
         self._thread.start()
 
     def stop(self) -> None:
@@ -77,22 +81,33 @@ class PgListener:
                 with psycopg.connect(self._conninfo, autocommit=True) as connection:
                     for channel in self._channels:
                         connection.execute(f"LISTEN {channel}")
-                    logger.info("Listening for realtime notifications | channels={channels}", channels=",".join(self._channels))
+                    logger.info(
+                        "Listening for realtime notifications | channels={channels}",
+                        channels=",".join(self._channels),
+                    )
                     delay = 0.5
                     if self._on_connect is not None:
                         self._on_connect()
                     while not self._stop.is_set():
                         for notification in connection.notifies(timeout=1.0):
                             try:
-                                self._handler(notification.channel, notification.payload)
+                                self._handler(
+                                    notification.channel, notification.payload
+                                )
                             except Exception:
-                                logger.exception(f"A realtime notification could not be handled | channel={notification.channel}")
+                                logger.exception(
+                                    f"A realtime notification could not be handled | channel={notification.channel}"
+                                )
                             if self._stop.is_set():
                                 break
             except Exception as exc:
                 if self._stop.is_set():
                     return
-                logger.warning("The realtime listener lost its connection: {err}. Retrying in {delay:.1f}s", err=str(exc)[:160], delay=delay)
+                logger.warning(
+                    "The realtime listener lost its connection: {err}. Retrying in {delay:.1f}s",
+                    err=str(exc)[:160],
+                    delay=delay,
+                )
                 time.sleep(delay)
                 delay = min(delay * 2, 10.0)
 
@@ -142,9 +157,13 @@ class PostgresPublisher(InProcessPublisher):
 
     async def ensure_loaded(self, channel_id: str) -> None:
         try:
-            mark = await asyncio.to_thread(self._db.get_channel_event_high_water, channel_id)
+            mark = await asyncio.to_thread(
+                self._db.get_channel_event_high_water, channel_id
+            )
         except Exception:
-            logger.exception(f"Could not read the event sequence | channel={channel_id}")
+            logger.exception(
+                f"Could not read the event sequence | channel={channel_id}"
+            )
             return
         self._seq[channel_id] = max(self._seq[channel_id], mark)
 
@@ -159,27 +178,47 @@ class PostgresPublisher(InProcessPublisher):
             return
 
         if not event.sequenced:
-            frame = build_event(event.name, event.data, channel_id=event.channel_id, epoch=self.epoch)
+            frame = build_event(
+                event.name, event.data, channel_id=event.channel_id, epoch=self.epoch
+            )
             await self._connections.deliver_channel_event(event.channel_id, frame)
             await self._broadcast("c", event.channel_id, frame)
             return
 
         seq = await asyncio.to_thread(self._db.next_channel_event_seq, event.channel_id)
         self._seq[event.channel_id] = max(self._seq[event.channel_id], seq)
-        frame = build_event(event.name, event.data, channel_id=event.channel_id, seq=seq, epoch=self.epoch)
+        frame = build_event(
+            event.name,
+            event.data,
+            channel_id=event.channel_id,
+            seq=seq,
+            epoch=self.epoch,
+        )
         await self._connections.deliver_channel_event(event.channel_id, frame)
         await self._broadcast("c", event.channel_id, frame)
 
     async def _broadcast(self, kind: str, target: str, frame: dict) -> None:
         """Tell the other workers. A failure here is the same as a worker that missed it: clients resynchronise."""
         try:
-            payload = json.dumps({"o": self.origin, "k": kind, "t": target, "f": frame}, separators=(",", ":"), default=str)
+            payload = json.dumps(
+                {"o": self.origin, "k": kind, "t": target, "f": frame},
+                separators=(",", ":"),
+                default=str,
+            )
             if len(payload.encode("utf-8")) > MAX_INLINE_BYTES:
-                spool_id = await asyncio.to_thread(self._db.spool_realtime_frame, json.loads(json.dumps(frame, default=str)))
-                payload = json.dumps({"o": self.origin, "k": kind, "t": target, "x": spool_id}, separators=(",", ":"))
+                spool_id = await asyncio.to_thread(
+                    self._db.spool_realtime_frame,
+                    json.loads(json.dumps(frame, default=str)),
+                )
+                payload = json.dumps(
+                    {"o": self.origin, "k": kind, "t": target, "x": spool_id},
+                    separators=(",", ":"),
+                )
             await asyncio.to_thread(self._db.notify_realtime, BUS_CHANNEL, payload)
         except Exception:
-            logger.exception(f"Could not send a realtime event to the other workers | target={target}")
+            logger.exception(
+                f"Could not send a realtime event to the other workers | target={target}"
+            )
 
     # ── what arrives from the other workers ────────────────────────────────────
 
@@ -197,7 +236,9 @@ class PostgresPublisher(InProcessPublisher):
             frame = self._db.read_spooled_realtime_frame(body["x"])
         if frame is None or self._loop is None or self._loop.is_closed():
             return
-        asyncio.run_coroutine_threadsafe(self._deliver_remote(body.get("k"), str(body.get("t")), frame), self._loop)
+        asyncio.run_coroutine_threadsafe(
+            self._deliver_remote(body.get("k"), str(body.get("t")), frame), self._loop
+        )
 
     async def _deliver_remote(self, kind: str | None, target: str, frame: dict) -> None:
         if kind == "u":
@@ -220,9 +261,15 @@ class PostgresPublisher(InProcessPublisher):
             return
         ident = str(body.get("id") or "")
         user = self._db.get_user(user_id=ident) if ident else None
-        status = (getattr(user, "membership_status", None) or "active") if user is not None else "gone"
+        status = (
+            (getattr(user, "membership_status", None) or "active")
+            if user is not None
+            else "gone"
+        )
         if status != "active":
-            asyncio.run_coroutine_threadsafe(self._connections.disconnect_user(ident), self._loop)
+            asyncio.run_coroutine_threadsafe(
+                self._connections.disconnect_user(ident), self._loop
+            )
 
     def _forget_local_caches(self) -> None:
         """Notifications sent while the listener was away are gone, so what this worker kept in memory may be stale."""

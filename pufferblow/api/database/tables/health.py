@@ -8,7 +8,7 @@ so the page can say what happened and for how long.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -31,7 +31,15 @@ class InstanceIncident(Base):
     incident_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     #: ``investigating`` while it lasts, ``resolved`` after.
-    state: Mapped[str] = mapped_column(String(16), nullable=False, default="investigating", index=True)
+    state: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="investigating", index=True
+    )
     body: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
-    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

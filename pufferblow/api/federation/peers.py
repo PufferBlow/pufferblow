@@ -17,8 +17,9 @@ and ``discover`` are recorded and offered to the parts that will use them; nothi
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 STATUSES = ("federating", "pending", "limited", "blocked")
@@ -34,7 +35,9 @@ STATUS_DEFAULTS: dict[str, dict[str, bool]] = {
     "blocked": {"media": False, "voice": False, "discover": False},
 }
 
-_HOST = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:\d{1,5})?$")
+_HOST = re.compile(
+    r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:\d{1,5})?$"
+)
 
 
 class PeerError(ValueError):
@@ -105,7 +108,9 @@ def validate_policy(changes: Any) -> dict[str, bool]:
     clean: dict[str, bool] = {}
     for key, value in changes.items():
         if key not in POLICY_KEYS:
-            raise PeerError(f"{key} is not a policy switch; use any of {list(POLICY_KEYS)}.", key)
+            raise PeerError(
+                f"{key} is not a policy switch; use any of {list(POLICY_KEYS)}.", key
+            )
         if not isinstance(value, bool):
             raise PeerError(f"{key} must be true or false.", key)
         clean[key] = value
@@ -163,7 +168,9 @@ class PeerPolicy:
                 self.database.upsert_peer(host, "federating")
                 self._new_peer(host)
                 return ALLOW
-            self.database.upsert_peer(host, "pending")  # an admin will see it and decide
+            self.database.upsert_peer(
+                host, "pending"
+            )  # an admin will see it and decide
             self._new_peer(host)
             return Decision(False, "pending")
         if peer["status"] == "blocked":
@@ -171,7 +178,9 @@ class PeerPolicy:
         self._backfill(host, peer)
         if peer["status"] == "pending":
             if mode == "open":
-                self.database.set_peer_status(host, "federating")  # open means open: no approval to wait for
+                self.database.set_peer_status(
+                    host, "federating"
+                )  # open means open: no approval to wait for
             else:
                 return Decision(False, "pending")
         self.database.touch_peer_activity(host)
@@ -211,7 +220,9 @@ class PeerPolicy:
         if self._on_new_peer is not None:
             try:
                 self._on_new_peer(host)
-            except Exception:  # learning about a host must never decide whether its activity is accepted
+            except (
+                Exception
+            ):  # learning about a host must never decide whether its activity is accepted
                 pass
 
     def policy_for(self, host: str) -> dict[str, bool]:
@@ -221,6 +232,8 @@ class PeerPolicy:
         peer = self.database.get_peer(host)
         return dict(peer["policy"]) if peer else dict(STATUS_DEFAULTS["federating"])
 
-    def record_delivery(self, host: str, ok: bool, latency_ms: int | None = None) -> None:
+    def record_delivery(
+        self, host: str, ok: bool, latency_ms: int | None = None
+    ) -> None:
         if self.available and host and not self._is_local(host):
             self.database.record_peer_delivery(host, ok, latency_ms)

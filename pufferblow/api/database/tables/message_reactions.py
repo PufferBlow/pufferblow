@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import DateTime, ForeignKey, PrimaryKeyConstraint, String
-from pufferblow.api.database.tables.uuid_type import SA_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.api.database.tables.declarative_base import Base
+from pufferblow.api.database.tables.uuid_type import SA_UUID
 
 
 class MessageReactions(Base):
@@ -52,12 +52,14 @@ class MessageReactions(Base):
     emoji: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
         nullable=False,
     )
 
     __table_args__ = (
-        PrimaryKeyConstraint("message_id", "user_id", "emoji", name="pk_message_reactions"),
+        PrimaryKeyConstraint(
+            "message_id", "user_id", "emoji", name="pk_message_reactions"
+        ),
     )
 
     def to_dict(self) -> dict:
@@ -99,10 +101,12 @@ class BotMessageReactions(Base):
     emoji: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
         nullable=False,
     )
 
     __table_args__ = (
-        PrimaryKeyConstraint("message_id", "bot_id", "emoji", name="pk_bot_message_reactions"),
+        PrimaryKeyConstraint(
+            "message_id", "bot_id", "emoji", name="pk_bot_message_reactions"
+        ),
     )

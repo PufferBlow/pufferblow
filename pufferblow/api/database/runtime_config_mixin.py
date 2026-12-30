@@ -101,7 +101,10 @@ class DatabaseRuntimeConfigMixin:
             "RTC_ROOM_END_GRACE_SECONDS": (cfg.RTC_ROOM_END_GRACE_SECONDS, False),
             "RTC_INTERNAL_EVENT_WORKERS": (cfg.RTC_INTERNAL_EVENT_WORKERS, False),
             "RTC_INTERNAL_EVENT_QUEUE_SIZE": (cfg.RTC_INTERNAL_EVENT_QUEUE_SIZE, False),
-            "RTC_INTERNAL_HTTP_TIMEOUT_SECONDS": (cfg.RTC_INTERNAL_HTTP_TIMEOUT_SECONDS, False),
+            "RTC_INTERNAL_HTTP_TIMEOUT_SECONDS": (
+                cfg.RTC_INTERNAL_HTTP_TIMEOUT_SECONDS,
+                False,
+            ),
             "RTC_WS_WRITE_TIMEOUT_SECONDS": (cfg.RTC_WS_WRITE_TIMEOUT_SECONDS, False),
             "RTC_WS_PING_INTERVAL_SECONDS": (cfg.RTC_WS_PING_INTERVAL_SECONDS, False),
             "RTC_WS_PONG_WAIT_SECONDS": (cfg.RTC_WS_PONG_WAIT_SECONDS, False),
@@ -243,12 +246,14 @@ class DatabaseRuntimeConfigMixin:
 
         secret_keys = secret_keys or set()
         known_defaults = self._runtime_defaults()
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
 
         with self.database_session() as session:
             existing_rows = (
                 session.query(InstanceRuntimeConfig)
-                .filter(InstanceRuntimeConfig.config_key.in_(list(settings_updates.keys())))
+                .filter(
+                    InstanceRuntimeConfig.config_key.in_(list(settings_updates.keys()))
+                )
                 .all()
             )
             existing_by_key = {row.config_key: row for row in existing_rows}
@@ -262,14 +267,11 @@ class DatabaseRuntimeConfigMixin:
                     existing.updated_at = now
                     continue
 
-                is_secret = (
-                    key in secret_keys
-                    or key in {
-                        default_key
-                        for default_key, (_, default_secret) in known_defaults.items()
-                        if default_secret
-                    }
-                )
+                is_secret = key in secret_keys or key in {
+                    default_key
+                    for default_key, (_, default_secret) in known_defaults.items()
+                    if default_secret
+                }
 
                 session.add(
                     InstanceRuntimeConfig(
@@ -285,4 +287,3 @@ class DatabaseRuntimeConfigMixin:
             "Runtime config updated keys={keys}",
             keys=sorted(settings_updates.keys()),
         )
-

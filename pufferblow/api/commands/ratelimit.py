@@ -39,7 +39,10 @@ class RateLimiter:
                 self._evict_idle(now)
             bucket = self._buckets[key] = _Bucket(self.capacity, now)
 
-        bucket.tokens = min(self.capacity, bucket.tokens + (now - bucket.updated) * self.refill_per_second)
+        bucket.tokens = min(
+            self.capacity,
+            bucket.tokens + (now - bucket.updated) * self.refill_per_second,
+        )
         bucket.updated = now
 
         if bucket.tokens >= cost:
@@ -52,7 +55,9 @@ class RateLimiter:
 
     def _evict_idle(self, now: float) -> None:
         full_after = self.capacity / self.refill_per_second
-        for key in [k for k, b in self._buckets.items() if now - b.updated > full_after]:
+        for key in [
+            k for k, b in self._buckets.items() if now - b.updated > full_after
+        ]:
             del self._buckets[key]
 
 
@@ -91,7 +96,9 @@ class MemcacheRateLimiter:
         self.refill_per_second = refill_per_second
         self._config = config
         self._clock = clock
-        self._window_seconds = max(1, int(capacity / refill_per_second)) if refill_per_second > 0 else 1
+        self._window_seconds = (
+            max(1, int(capacity / refill_per_second)) if refill_per_second > 0 else 1
+        )
 
     def check(self, key: str, cost: float = 1) -> float | None:
         from pufferblow.api.cache.memcache import command_rate_limit_key, get_cache
@@ -100,7 +107,10 @@ class MemcacheRateLimiter:
         now = self._clock()
         bucket = int(now // window)
         count = get_cache(self._config).incr(
-            command_rate_limit_key(key, bucket), delta=int(cost), initial=0, ttl=window * 2
+            command_rate_limit_key(key, bucket),
+            delta=int(cost),
+            initial=0,
+            ttl=window * 2,
         )
         if count is None:
             return None  # memcache unreachable — fail open
