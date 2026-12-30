@@ -6,9 +6,16 @@ channels, and a role-based privilege system.
 
 This site is organized by **who you are**:
 
-- **[User](user/index.md)**: You want to join a community or run a small server for friends.
-- **[Operator](operator/index.md)**: You're running a production instance.
-- **[Developer](developer/index.md)**: You're building against the API or hacking on the server.
+:::{container} pb-instances
+
+- **[User](user/index.md)**\
+  You want to join a community or run a small server for friends.
+- **[Operator](operator/index.md)**\
+  You're running a production instance.
+- **[Developer](developer/index.md)**\
+  You're building against the API or hacking on the server.
+
+:::
 
 ## Where things live
 

@@ -1,0 +1,69 @@
+/*
+ * The Pufferblow docs theme, on top of Furo. Colours, radii and type follow the
+ * design language in PufferBlow/spines: near-black or cream surfaces, the fish,
+ * and six "identity" colours. A fediverse is many instances side by side, so
+ * each section keeps its own colour, in the sidebar and on the home page.
+ */
+
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url("fonts/barlow-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url("fonts/barlow-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 700; font-display: swap; src: url("fonts/barlow-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url("fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+
+/* identity colours: darkened for cream, the originals for ink */
+body { --pb-violet: #5a46c4; --pb-sky: #1f6f99; --pb-rose: #a8417a; --pb-coral: #b0492c; --pb-sage: #3f7429; --pb-brass: #8a5a0c; }
+@media not print {
+  body[data-theme="dark"] { --pb-violet: #a99cf2; --pb-sky: #7fc0e3; --pb-rose: #e59ac0; --pb-coral: #ec8a6f; --pb-sage: #9fcf8a; --pb-brass: #e3ae4f; }
+  @media (prefers-color-scheme: dark) {
+    body:not([data-theme="light"]) { --pb-violet: #a99cf2; --pb-sky: #7fc0e3; --pb-rose: #e59ac0; --pb-coral: #ec8a6f; --pb-sage: #9fcf8a; --pb-brass: #e3ae4f; }
+  }
+}
+
+/* ─── Shape and type ─────────────────────────────────────────────────────── */
+
+h1, h2 { font-family: "Barlow Condensed", "Barlow", system-ui, sans-serif; font-weight: 700; letter-spacing: 0.01em; }
+h1 { font-size: 2.6rem; }
+h1::after { content: ""; display: block; width: 4.5rem; height: 4px; margin-top: 0.4rem; border-radius: 999px;
+  background: linear-gradient(90deg, var(--pb-violet), var(--pb-sky), var(--pb-sage), var(--pb-brass), var(--pb-coral), var(--pb-rose)); }
+
+div[class*="highlight-"] pre, .admonition, table.docutils { border-radius: 10px; }
+table.docutils { overflow: hidden; }
+.admonition { border-left-width: 3px; }
+
+/* ─── Sidebar: one colour per section ────────────────────────────────────── */
+
+.sidebar-brand { align-items: center; }
+.sidebar-logo-container { display: flex; justify-content: center; }
+.sidebar-logo { max-width: 76px; }
+.sidebar-brand-text { font-family: "Barlow Condensed", "Barlow", sans-serif; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; width: 100%; margin-inline: 0; padding-left: 0.08em; text-align: center; }
+.sidebar-tree .reference { border-radius: 8px; }
+.sidebar-tree li.toctree-l1 > .reference { font-weight: 600; }
+.sidebar-tree li.toctree-l1 > .reference::before { content: ""; display: inline-block; width: 0.55rem; height: 0.55rem; margin-right: 0.55rem; border-radius: 999px; background: var(--pb-dot, var(--pb-violet)); }
+.sidebar-tree li.toctree-l1:nth-child(1) { --pb-dot: var(--pb-sky); }
+.sidebar-tree li.toctree-l1:nth-child(2) { --pb-dot: var(--pb-sage); }
+.sidebar-tree li.toctree-l1:nth-child(3) { --pb-dot: var(--pb-violet); }
+.sidebar-tree li.toctree-l1:nth-child(4) { --pb-dot: var(--pb-brass); }
+.sidebar-tree .current-page > .reference { background: var(--color-background-hover); }
+
+/* ─── Home page: three instances, as profile cards ───────────────────────── */
+
+.pb-instances ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.9rem; padding: 0; list-style: none; }
+.pb-instances li { position: relative; margin: 0; padding: 1rem 1.1rem 1.1rem; border: 1px solid var(--color-background-border); border-top: 3px solid var(--pb-card); border-radius: 14px; background: var(--color-background-secondary); transition: transform 200ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+.pb-instances li:hover { transform: translateY(-3px); }
+.pb-instances li::before { display: block; font-family: "JetBrains Mono", monospace; font-size: 0.75rem; color: var(--pb-card); }
+.pb-instances li:nth-child(1) { --pb-card: var(--pb-sky); }
+.pb-instances li:nth-child(2) { --pb-card: var(--pb-sage); }
+.pb-instances li:nth-child(3) { --pb-card: var(--pb-violet); }
+.pb-instances li:nth-child(1)::before { content: "@user"; }
+.pb-instances li:nth-child(2)::before { content: "@operator"; }
+.pb-instances li:nth-child(3)::before { content: "@developer"; }
+.pb-instances li p { margin: 0.25rem 0 0; }
+.pb-instances li strong a { font-size: 1.15rem; text-decoration: none; }
+.pb-instances li br { line-height: 1.8; }
+/* the whole card follows its link */
+.pb-instances li strong a::after { content: ""; position: absolute; inset: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pb-instances li, .pb-instances li:hover { transition: none; transform: none; }
+}
