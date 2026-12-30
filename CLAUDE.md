@@ -64,18 +64,22 @@ if you've installed `pre-commit`.
 
 ```bash
 poetry run pytest                                       # full suite
-poetry run pytest pufferblow/tests/test_01_signup.py     # one file
+poetry run pytest pufferblow/tests/auth/test_signup.py   # one file
+poetry run pytest pufferblow/tests/messages              # one area
 poetry run pytest -k "federation"                        # match by name
 pytest ./pufferblow/tests/ -x                             # scripts/run_tests.sh — stop on first failure
 ```
 
 Tests run against a throwaway per-test SQLite DB (see `pufferblow/tests/conftest.py`'s
 `client` fixture) — they don't need Postgres. `asyncio_mode = "auto"` is set
-in `pyproject.toml`. Test files are numbered (`test_01_signup.py`,
-`test_02_signin.py`, ...) reflecting rough dependency/execution order (signup
-before signin before profile edits, etc.) rather than being independent;
-check `pufferblow/tests/conftest.py` for shared fixtures before adding new
-ones.
+in `pyproject.toml`. Tests are grouped by area under `pufferblow/tests/`
+(`auth/`, `users/`, `roles_and_access/`, `channels/`, `messages/`, `dms/`,
+`realtime/`, `voice/`, `federation/`, `storage/`, `security/`, `instance/`,
+`core/`, `cli/`; see `pufferblow/tests/README.md`). Each test gets its own
+database, so files are independent of each other and of run order. Check
+`pufferblow/tests/conftest.py` for shared fixtures before adding new ones.
+`pufferblow/tests/federation_test/` is a separate two-instance harness, not
+part of the pytest suite.
 
 ### Type checking
 

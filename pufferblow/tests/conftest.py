@@ -12,6 +12,18 @@ from pufferblow.core.bootstrap import api_initializer
 # Middlewares
 
 
+@pytest.fixture(autouse=True)
+def _fresh_middleware_stack():
+    """Rebuild the ASGI middleware stack for every test.
+
+    The in-process rate limiter keeps its per-IP counters on the middleware instance, and Starlette caches
+    that instance on the app. Without this, requests made by earlier tests count against later ones, so the
+    suite only passed in one particular file order. Clearing the cached stack gives each test a clean limiter.
+    """
+    api.middleware_stack = None
+    yield
+
+
 @pytest.fixture(scope="session")
 def test_database():
     """Create a temporary database for tests that gets cleaned up after all tests."""

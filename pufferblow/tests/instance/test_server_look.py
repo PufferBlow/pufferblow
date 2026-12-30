@@ -124,7 +124,7 @@ def test_the_migration_adds_the_column_to_an_older_server_table():
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
-    path = Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0007_server_look.py"
+    path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0007_server_look.py"
     spec = importlib.util.spec_from_file_location("rev0007", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

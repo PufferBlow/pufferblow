@@ -129,7 +129,7 @@ reach for when changing anything in `pufferblow/api/activitypub/`: it
 exercises HTTP Signatures, WebFinger, NodeInfo, Follow/Accept/Undo/Reject,
 and DM Create/Update/Delete against a genuinely separate process and RSA
 keypair, not a mock — the gap unit tests can't close (see
-`test_26_activitypub_reliability.py`'s and `test_28_activitypub_signatures_and_collections.py`'s
+`tests/federation/test_activitypub_reliability.py`'s and `tests/federation/test_activitypub_signatures_and_collections.py`'s
 own docstrings on why they stop short of that).
 
 ```bash

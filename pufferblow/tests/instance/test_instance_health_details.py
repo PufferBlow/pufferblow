@@ -159,14 +159,21 @@ def test_the_database_counts_checks_per_day_and_tracks_one_incident(client: Test
     assert handler.list_uptime_days("2026-10-19") == [{"day": "2026-10-19", "checks": 2, "ok": 1}, {"day": "2026-10-20", "checks": 1, "ok": 1}]
     assert handler.list_uptime_days("2026-10-20") == [{"day": "2026-10-20", "checks": 1, "ok": 1}]
 
+    # The instance's own background check can open an incident (e.g. "Trouble with voice") at startup,
+    # because the test harness runs without every component. Start from a clean slate.
+    while (existing := handler.current_health_incident()) is not None:
+        handler.resolve_health_incident(existing["incident_id"])
+    existing_ids = {incident["incident_id"] for incident in handler.list_health_incidents()}
+
     assert handler.current_health_incident() is None
     incident_id = handler.open_health_incident("Trouble with database", "details")
     assert handler.current_health_incident()["title"] == "Trouble with database"
     handler.resolve_health_incident(incident_id)
     handler.resolve_health_incident(incident_id)  # harmless the second time
     assert handler.current_health_incident() is None
-    [listed] = handler.list_health_incidents()
+    [listed] = [i for i in handler.list_health_incidents() if i["incident_id"] == incident_id]
     assert listed["state"] == "resolved" and listed["ended_at"] is not None
+    assert incident_id not in existing_ids
 
 
 # ── through the application ───────────────────────────────────────

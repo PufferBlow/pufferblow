@@ -7,6 +7,7 @@ delivery without depending on WebSocket timing. A few use the real ``/ws`` endpo
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from pathlib import Path
@@ -42,7 +43,7 @@ from pufferblow.api.protocol.errors import INTERNAL_MESSAGE
 from pufferblow.api.utils.extract_user_id import extract_user_id
 from pufferblow.core.bootstrap import api_initializer
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = PROJECT_ROOT / "docs" / "protocol" / "v1" / "fixtures"
 
 
@@ -1035,6 +1036,10 @@ async def test_identical_messages_never_collide_on_their_id(client: TestClient):
     ids = set()
     for index in range(25):
         reply = await _run(ctx, _command("message.create", {"channel_id": channel, "content": "x"}, f"cmd_{index}"))
+        if reply["type"] == "error" and reply["error"]["code"] == "RATE_LIMITED":
+            # 25 commands is more than one connection's burst allowance: wait as told, then send it again.
+            await asyncio.sleep(reply["error"]["retry_after"] + 0.05)
+            reply = await _run(ctx, _command("message.create", {"channel_id": channel, "content": "x"}, f"cmd_{index}"))
         assert reply["type"] == "ack", reply
         ids.add(reply["data"]["result"]["message"]["id"])
     assert len(ids) == 25

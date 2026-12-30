@@ -97,13 +97,14 @@ maintainer approval to merge.
 
 ```bash
 poetry run pytest                    # full suite
-poetry run pytest pufferblow/tests/test_auth.py     # one file
+poetry run pytest pufferblow/tests/auth/test_signin.py   # one file
+poetry run pytest pufferblow/tests/messages               # one area
 poetry run pytest -k "federation"   # match by name
 ```
 
-New code should land with tests. If you've changed a manager
-(`pufferblow/api/managers/*.py`) the request-level tests under
-`pufferblow/tests/api/` are usually the right home.
+New code should land with tests. If you've changed a manager,
+put request-level tests in the matching area folder under
+`pufferblow/tests/` (see `pufferblow/tests/README.md`).
 
 ## Reporting bugs
 

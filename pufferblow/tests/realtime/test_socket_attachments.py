@@ -17,7 +17,7 @@ from PIL import Image
 from pufferblow.api.errors import ApiError
 from pufferblow.api.uploads.staging import CHUNK_BYTES, MAX_OPEN_PER_PRINCIPAL, UploadStaging
 from pufferblow.core.bootstrap import api_initializer
-from pufferblow.tests.test_30_command_protocol import _attach, _command, _context, _new_channel, _run, _signup
+from pufferblow.tests.realtime.test_command_protocol import _attach, _command, _context, _new_channel, _run, _signup
 
 MB = 1024 * 1024
 
@@ -211,8 +211,8 @@ async def test_a_file_the_storage_refuses_fails_the_send_and_can_be_retried(clie
     token = _signup(client)
     channel = _new_channel(token)
     ctx = _context(token, channel)
-    # an extension the instance does not allow
-    upload_id = await _send_file(ctx, "run.exe", "application/octet-stream", b"MZ" + b"\x00" * 64)
+    # storage refuses a file whose bytes are not the image its name and type claim
+    upload_id = await _send_file(ctx, "pic.png", "image/png", b"this is not a png " * 4)
 
     reply = await _run(ctx, _command("message.create", {"channel_id": channel, "content": "bad file", "upload_ids": [upload_id]}))
 

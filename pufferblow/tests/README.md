@@ -1,0 +1,30 @@
+# Tests
+
+Run everything with `poetry run pytest`, one area with
+`poetry run pytest pufferblow/tests/messages`, or one file by path. Tests use
+a throwaway SQLite database per test (the `client` fixture in `conftest.py`),
+so they need neither Postgres nor memcached, and they do not depend on each
+other or on run order.
+
+| Folder | Covers |
+|---|---|
+| `auth/` | Sign-up, sign-in, tokens, header auth, password handling |
+| `users/` | Profiles, customization, pictures/emoji, default art |
+| `roles_and_access/` | Roles, privileges, moderation, join/invite flow, kicks, channel access |
+| `channels/` | Channel listing, organization (categories), defaults |
+| `messages/` | Sending, replies, reactions, mentions, search, read history, forwarding, attachments |
+| `dms/` | Direct messages, DM search/pins, calls, identity keys |
+| `realtime/` | Command/event protocol, typing, socket limits, event sequence, realtime bus |
+| `voice/` | Voice media quality, multi-instance routing |
+| `federation/` | ActivityPub delivery, HTTP Signatures, federation peers |
+| `storage/` | Uploads and storage path handling |
+| `security/` | SQL-injection detection, log redaction, CORS, private-network access |
+| `instance/` | Health, analytics, server look, bots, seed data |
+| `core/` | Database/session rules, caching, request plumbing |
+| `cli/` | CLI commands and logging |
+
+`federation_test/` is not part of the pytest suite: it is the two-instance
+harness described in `docs/operator/federation.md`.
+
+Put a new test in the folder for the area it exercises. Test file names must
+be unique across folders (there are no `__init__.py` files).

@@ -349,7 +349,7 @@ def test_the_migration_adds_the_columns_to_an_older_channels_table():
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
-    path = Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0006_channel_organization.py"
+    path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0006_channel_organization.py"
     spec = importlib.util.spec_from_file_location("rev0006", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
