@@ -10,8 +10,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pufferblow.core.bootstrap import api_initializer
-from pufferblow.tests.dms.dm_call_helpers import age_call, forget_cooldowns
-from pufferblow.voice.dm_call_manager import DmCallManager
+from pufferblow.tests.dms.dm_call_helpers import (
+    age_call,
+    age_cooldown,
+    forget_cooldowns,
+)
+from pufferblow.voice.dm_call_manager import CallBusy, DmCallManager
 
 CALLS = "/api/v1/dm-calls"
 
@@ -302,6 +306,7 @@ def _manager(ring_timeout_seconds: int = 45) -> DmCallManager:
     return DmCallManager(
         friends_manager=friends,
         voice_session_manager=types.SimpleNamespace(),
+        database_handler=api_initializer.database_handler,
         ring_timeout_seconds=ring_timeout_seconds,
     )
 
@@ -357,3 +362,14 @@ def test_a_ringing_call_that_times_out_is_missed():
     assert [c["call_id"] for c in manager.sweep_expired()] == [call["call_id"]]
     [finished] = manager.drain_finished()
     assert (finished["outcome"], finished["duration_seconds"]) == ("missed", 0)
+
+
+def test_ringing_someone_again_after_a_minute_starts_a_new_cooldown():
+    manager = _manager()
+    first = manager.invite(caller_id="a", callee_id="b")
+    manager.end(call_id=first["call_id"], user_id="a")
+    age_cooldown(manager, "a", "b", datetime.timedelta(minutes=2))
+    second = manager.invite(caller_id="a", callee_id="b")
+    manager.end(call_id=second["call_id"], user_id="a")
+    with pytest.raises(CallBusy):
+        manager.invite(caller_id="a", callee_id="b")
