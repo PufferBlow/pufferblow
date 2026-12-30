@@ -35,6 +35,7 @@ import httpx
 from loguru import logger
 
 from pufferblow.api.database.tables.pings import DEFAULT_PING_TTL_SECONDS, Pings
+from pufferblow.api.federation.nodeinfo import public_request
 
 if TYPE_CHECKING:
     from pufferblow.api.activitypub.activitypub_manager import ActivityPubManager
@@ -445,13 +446,17 @@ class PingManager:
         error_msg: str | None = None
 
         try:
-            async with httpx.AsyncClient(
+            # A person typed this address: public hosts only, no redirects, the answer is not read.
+            response, _ = await public_request(
+                "GET",
+                health_url,
                 timeout=self.INSTANCE_PING_HTTP_TIMEOUT,
-                follow_redirects=True,
-            ) as client:
-                response = await client.get(health_url)
-                http_status = response.status_code
-        except httpx.TimeoutException:
+                read=False,
+            )
+            http_status = response.status_code
+        except httpx.HTTPStatusError as exc:
+            http_status = exc.response.status_code
+        except (TimeoutError, httpx.TimeoutException):
             error_msg = "timeout"
         except Exception as exc:
             error_msg = str(exc)
