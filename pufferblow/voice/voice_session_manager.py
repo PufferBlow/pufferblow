@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 from sqlalchemy import and_, desc, func, select, update
 
 from pufferblow.core.config.config_model import instance_id_of
+from pufferblow.core.errors import ApiError, ErrorCode
 from pufferblow.database.database_handler import DatabaseHandler
 from pufferblow.database.tables.media_sfu_instances import MediaSFUInstance
 from pufferblow.database.tables.voice_sessions import (
@@ -471,10 +472,14 @@ class VoiceSessionManager:
         *,
         user_id: str,
         channel_id: str,
-        quality_profile: str = "balanced",
+        quality_profile: str | None = None,
         region_hint: str | None = None,
     ) -> dict[str, Any]:
-        """Create or join active voice session for a channel and issue one-time join token."""
+        """Create or join active voice session for a channel and issue one-time join token.
+
+        The channel's own sound quality, when it has one, wins over the caller's. Raises ``ApiError``
+        (``channels.call_full``) when the channel's people limit is reached.
+        """
         channel = self.database_handler.get_channel_data(channel_id=channel_id)
         if channel is None:
             raise ValueError("Channel not found")
@@ -485,9 +490,11 @@ class VoiceSessionManager:
         return self._create_or_join_session_core(
             user_id=user_id,
             scope_id=channel_id,
-            quality_profile=quality_profile,
+            quality_profile=channel.audio_quality or quality_profile,
             region_hint=region_hint,
             backend="sfu",
+            user_limit=int(channel.user_limit or 0),
+            fixed_quality=bool(channel.audio_quality),
         )
 
     def create_or_join_dm_fallback_session(
@@ -514,14 +521,40 @@ class VoiceSessionManager:
             backend="sfu_dm_fallback",
         )
 
+    @staticmethod
+    def _require_room(db_session, session_id: str, user_limit: int) -> None:
+        """Refuse a newcomer when the call is full. Someone already in it may always reconnect."""
+        # Newcomers take the session row in turn, so two of them cannot share the last place.
+        db_session.execute(
+            select(VoiceSession.session_id)
+            .where(VoiceSession.session_id == session_id)
+            .with_for_update()
+        )
+        inside = db_session.execute(
+            select(func.count(VoiceSessionParticipant.id)).where(
+                and_(
+                    VoiceSessionParticipant.session_id == session_id,
+                    VoiceSessionParticipant.is_connected.is_(True),
+                )
+            )
+        ).scalar()
+        if int(inside or 0) >= user_limit:
+            raise ApiError(
+                ErrorCode.CHANNELS_CALL_FULL,
+                user_message=f"This call is full. It holds {user_limit} {'person' if user_limit == 1 else 'people'}.",
+                details={"user_limit": user_limit},
+            )
+
     def _create_or_join_session_core(
         self,
         *,
         user_id: str,
         scope_id: str,
-        quality_profile: str,
+        quality_profile: str | None,
         region_hint: str | None,
         backend: str,
+        user_limit: int = 0,
+        fixed_quality: bool = False,
     ) -> dict[str, Any]:
         """Shared session create-or-join body for both channel voice and DM fallback.
 
@@ -617,6 +650,13 @@ class VoiceSessionManager:
                 )
             )
             participant = db_session.execute(participant_stmt).scalar_one_or_none()
+
+            if fixed_quality:
+                # The setting may have changed since the call began; it applies to whoever joins from now on.
+                session_row.quality_profile = profile
+
+            if user_limit > 0 and not (participant and participant.is_connected):
+                self._require_room(db_session, session_row.session_id, user_limit)
 
             now = datetime.datetime.now(datetime.UTC)
             if participant is None:

@@ -1,4 +1,4 @@
-"""Persistence for channel categories and pins (see ``tables/channel_organization.py``)."""
+"""Persistence for channel categories, pins and slow mode (see ``tables/channel_organization.py``)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from pufferblow.database.tables.channel_organization import (
     ChannelCategories,
+    ChannelSlowMode,
     PinnedMessages,
 )
 from pufferblow.database.tables.channels import Channels
@@ -203,3 +204,43 @@ class DatabaseChannelOrgMixin:
                 )
             )
             session.commit()
+
+    # ── slow mode ──────────────────────────────────────────────
+
+    def claim_slow_mode_turn(
+        self, channel_id: str, sender_id: str, wait_seconds: int, now: float
+    ) -> float:
+        """Take this sender's turn to speak. Returns 0 if they may, otherwise the seconds left to wait.
+
+        The check and the claim are one conditional UPDATE, so two messages sent at once cannot both pass.
+        """
+        mine = (
+            ChannelSlowMode.channel_id == channel_id,
+            ChannelSlowMode.sender_id == sender_id,
+        )
+        with self.database_session() as session:
+            claimed = session.execute(
+                update(ChannelSlowMode)
+                .where(*mine, ChannelSlowMode.last_sent_at <= now - wait_seconds)
+                .values(last_sent_at=now)
+            ).rowcount
+            session.commit()
+            if claimed:
+                return 0.0
+            last = session.execute(
+                select(ChannelSlowMode.last_sent_at).where(*mine)
+            ).scalar()
+            if last is None:
+                session.add(
+                    ChannelSlowMode(
+                        channel_id=channel_id, sender_id=sender_id, last_sent_at=now
+                    )
+                )
+                try:
+                    session.commit()
+                    return 0.0
+                except IntegrityError:
+                    # Their other message got here first.
+                    session.rollback()
+                    last = now
+            return max(last + wait_seconds - now, 0.001)

@@ -198,7 +198,12 @@ def test_channels_are_followed_from_first_to_last(client: TestClient):
     url = f"/api/v1/channels/{channel}"
     client.put(
         f"{url}/update",
-        json={"auth_token": token, "channel_name": "lobby", "topic": "Say hello"},
+        json={
+            "auth_token": token,
+            "channel_name": "lobby",
+            "topic": "Say hello",
+            "slow_mode_seconds": 30,
+        },
     )
     # Sent back as it is: nothing to write down.
     client.put(f"{url}/update", json={"auth_token": token, "channel_name": "lobby"})
@@ -214,6 +219,7 @@ def test_channels_are_followed_from_first_to_last(client: TestClient):
     assert entries[1]["changes"] == [
         {"field": "channel_name", "before": "general", "after": "lobby"},
         {"field": "topic", "before": None, "after": "Say hello"},
+        {"field": "slow_mode_seconds", "before": 0, "after": 30},
     ]
 
 

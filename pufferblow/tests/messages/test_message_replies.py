@@ -53,7 +53,10 @@ def _service(rows: dict) -> tuple[MessageService, FakeMessages]:
     messages = FakeMessages()
     service = MessageService(
         messages_manager=messages,
-        channels_manager=SimpleNamespace(get_channel_type=lambda channel_id: "text"),
+        channels_manager=SimpleNamespace(
+            get_channel_type=lambda channel_id: "text",
+            get_channel=lambda channel_id: None,
+        ),
         database_handler=FakeDb(rows),
         user_manager=SimpleNamespace(user_profile=lambda user_id: {"username": "ada"}),
         authorizer=SimpleNamespace(require_send=lambda principal, channel_id: None),
