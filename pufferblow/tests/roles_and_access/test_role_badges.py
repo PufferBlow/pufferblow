@@ -78,19 +78,12 @@ def test_anything_unknown_or_out_of_range_is_refused_by_name(raw, field):
     assert raised.value.field == field
 
 
-def test_the_staff_shape_is_only_for_roles_that_can_moderate():
-    with pytest.raises(RoleBadgeError) as raised:
-        check_badge(
-            {"tier": "staff", "tone": "sky", "glyph": "shield"}, ["send_messages"]
-        )
-    assert raised.value.field == "tier"
-    for privilege in ("ban_users", "mute_users", "moderate_content"):
-        assert (
-            check_badge(
-                {"tier": "staff", "tone": "sky", "glyph": "shield"}, [privilege]
-            )["tier"]
-            == "staff"
-        )
+def test_the_shape_follows_what_the_role_can_do_whatever_was_sent():
+    for sent in ("staff", "community"):
+        badge = {"tier": sent, "tone": "sky", "glyph": "shield"}
+        assert check_badge(badge, ["send_messages"])["tier"] == "community"
+        for privilege in ("ban_users", "mute_users", "moderate_content"):
+            assert check_badge(badge, [privilege])["tier"] == "staff"
 
 
 def test_an_image_badge_points_at_an_uploaded_picture():
@@ -107,15 +100,18 @@ def test_an_image_badge_points_at_an_uploaded_picture():
 
 def test_the_built_in_roles_are_shown_with_theirs_and_nobody_else_is():
     assert (
-        effective_badge("owner", None)
+        effective_badge("owner", None, [])
         == BUILT_IN_BADGES["owner"]
         == {"tier": "staff", "tone": "brass", "glyph": "crown"}
     )
-    assert effective_badge("moderator", None)["glyph"] == "shield"
-    assert effective_badge("user", None) is None
-    assert effective_badge("coach", None) is None
+    assert effective_badge("moderator", None, ["ban_users"])["tier"] == "staff"
+    assert effective_badge("moderator", None, [])["tier"] == "community"
+    assert effective_badge("user", None, []) is None
+    assert effective_badge("coach", None, []) is None
     assert effective_badge(
-        "coach", {"tier": "community", "tone": "violet", "glyph": "target", "junk": 1}
+        "coach",
+        {"tier": "community", "tone": "violet", "glyph": "target", "junk": 1},
+        [],
     ) == {"tier": "community", "tone": "violet", "glyph": "target"}
 
 
@@ -211,27 +207,15 @@ def test_a_role_without_a_badge_has_none(client: TestClient):
     assert _create(client, token, "Plain").json()["role"]["badge"] is None
 
 
-def test_the_staff_shape_needs_a_moderation_privilege(client: TestClient):
+def test_a_role_that_can_moderate_gets_the_staff_shape(client: TestClient):
     token = _session(owner=True)
-    refused = _create(
-        client,
-        token,
-        "Fake mod",
-        ["send_messages"],
-        {"tier": "staff", "tone": "sky", "glyph": "shield"},
-    )
-    assert refused.status_code == 400
-    assert refused.json()["details"]["field"] == "badge.tier"
+    badge = {"tier": "staff", "tone": "sky", "glyph": "shield"}
+    fake = _create(client, token, "Fake mod", ["send_messages"], badge)
+    assert fake.status_code == 201, fake.text
+    assert fake.json()["role"]["badge"]["tier"] == "community"
 
-    allowed = _create(
-        client,
-        token,
-        "Real mod",
-        ["mute_users"],
-        {"tier": "staff", "tone": "sky", "glyph": "shield"},
-    )
-    assert allowed.status_code == 201, allowed.text
-    assert allowed.json()["role"]["badge"]["tier"] == "staff"
+    real = _create(client, token, "Real mod", ["mute_users"], badge)
+    assert real.json()["role"]["badge"]["tier"] == "staff"
 
 
 def test_a_bad_badge_is_refused_by_name_and_nothing_is_created(client: TestClient):
@@ -259,17 +243,10 @@ def test_updating_changes_keeps_or_removes_the_badge(client: TestClient):
     assert put(remove_badge=True).json()["role"]["badge"] is None
 
 
-def test_losing_the_moderation_privilege_is_refused_while_the_staff_badge_stays(
-    client: TestClient,
-):
+def test_losing_the_moderation_privilege_changes_the_shape(client: TestClient):
     token = _session(owner=True)
-    _create(
-        client,
-        token,
-        "Warden",
-        ["ban_users"],
-        {"tier": "staff", "tone": "coral", "glyph": "key"},
-    )
+    _create(client, token, "Warden", ["ban_users"], {"tone": "coral", "glyph": "key"})
+    assert _roles(client, token)["warden"]["badge"]["tier"] == "staff"
     reply = client.put(
         "/api/v1/system/roles/warden",
         json={
@@ -278,19 +255,12 @@ def test_losing_the_moderation_privilege_is_refused_while_the_staff_badge_stays(
             "privileges_ids": ["send_messages"],
         },
     )
-    assert reply.status_code == 400
-    assert reply.json()["details"]["field"] == "badge.tier"
-    # ...but it can lose both at once
-    done = client.put(
-        "/api/v1/system/roles/warden",
-        json={
-            "auth_token": token,
-            "role_name": "Warden",
-            "privileges_ids": ["send_messages"],
-            "remove_badge": True,
-        },
-    )
-    assert done.status_code == 200, done.text
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["role"]["badge"] == {
+        "tier": "community",
+        "tone": "coral",
+        "glyph": "key",
+    }
 
 
 def test_only_the_owner_gives_a_role_a_badge(client: TestClient):
