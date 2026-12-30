@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -396,3 +397,24 @@ def test_a_worker_notices_what_another_one_deleted(client, owner, store):
     names = set(named(browse(client, owner.token)))
     assert "kept.png" in names and "gone.png" not in names
     assert registered(kept)
+
+
+def test_the_audit_log_says_what_was_deleted_and_changed(client, owner, store):
+    store("old.png")
+    body = {"auth_token": owner.token}
+    assert client.post(f"{API}/library/clear-unused", json=body).status_code == 200
+    store("sent.png")
+    ids = [named(browse(client, owner.token))["sent.png"]["id"]]
+    client.post(f"{API}/library/delete", json={**body, "ids": ids})
+    client.put(f"{API}/limit", json={**body, "limit_gb": 40})
+
+    from pufferblow.database.tables.activity_audit import ActivityAudit
+
+    with api_initializer.database_handler.database_session() as session:
+        rows = {
+            row.activity_type: json.loads(row.metadata_json)
+            for row in session.query(ActivityAudit).all()
+        }
+    assert rows["storage_cleaned"]["count"] == 1
+    assert rows["file_deleted"]["count"] == 1
+    assert rows["storage_limit_changed"]["changes"][0]["after"] == 40

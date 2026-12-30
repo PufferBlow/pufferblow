@@ -9,6 +9,8 @@ caller does that after the work has been committed.
 
 from __future__ import annotations
 
+import math
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -28,6 +30,7 @@ from pufferblow.realtime.protocol.events import (
     DomainEvent,
     message_view,
 )
+from pufferblow.services.audit.recorder import record
 from pufferblow.services.notifications.notifications_manager import mentions_everyone
 from pufferblow.services.principals.authorizer import Authorizer
 from pufferblow.services.principals.principal import Principal
@@ -35,6 +38,8 @@ from pufferblow.services.principals.principal import Principal
 #: Who may use ``@everyone``: the privilege the owner, administrators and moderators share (and
 #: regular members lack), so it needs no new role data on instances that already exist.
 EVERYONE_PRIVILEGE = "moderate_content"
+#: Who slow mode does not hold back.
+SLOW_MODE_EXEMPT_PRIVILEGE = "moderate_content"
 
 #: ``(max_message_length, max_total_attachment_mb)``
 MessagePolicy = Callable[[], tuple[int, int]]
@@ -104,6 +109,24 @@ class MessageService:
             )
         return row
 
+    def _require_slow_mode_turn(self, principal: Principal, channel_id: str) -> None:
+        """Hold back a sender who spoke too recently in a channel with slow mode. Moderators are exempt."""
+        channel = self._channels.get_channel(channel_id=channel_id)
+        wait = int(getattr(channel, "slow_mode_seconds", 0) or 0)
+        if wait <= 0 or principal.has(SLOW_MODE_EXEMPT_PRIVILEGE):
+            return
+        left = self._db.claim_slow_mode_turn(
+            channel_id, str(principal.id), wait, time.time()
+        )
+        if left > 0:
+            seconds = math.ceil(left)
+            raise ApiError(
+                ErrorCode.CHANNELS_SLOW_MODE,
+                user_message=f"Slow mode is on. You can send again in {seconds} {'second' if seconds == 1 else 'seconds'}.",
+                details={"slow_mode_seconds": wait},
+                retry_after_seconds=seconds,
+            )
+
     # ── create ─────────────────────────────────────────────────
 
     def create(
@@ -140,6 +163,9 @@ class MessageService:
             self._load_message(channel_id, reply_to_message_id)
 
         attachment_objects = list(attachments) + self._resolve_stickers(sticker_ids)
+
+        # Last of the checks, so a message refused for another reason does not use up the turn.
+        self._require_slow_mode_turn(principal, channel_id)
 
         # ``sender_id`` on the row is always the owning user (bots have no row of
         # their own for that FK to target); ``sender_bot_id`` records which bot, if
@@ -373,6 +399,8 @@ class MessageService:
             getattr(row, "sender_bot_id", None),
         )
         self._messages.delete_message(message_id=message_id, channel_id=channel_id)
+        if str(row.sender_id) != str(principal.accountable_user_id):
+            self._record_deletion(principal, channel_id, str(row.sender_id))
 
         data = {"id": message_id, "channel_id": channel_id, "deleted_by": principal.id}
         return ServiceResult(
@@ -385,6 +413,23 @@ class MessageService:
             events=[
                 DomainEvent(name=MESSAGE_DELETED, data=data, channel_id=channel_id)
             ],
+        )
+
+    def _record_deletion(
+        self, principal: Principal, channel_id: str, author_id: str
+    ) -> None:
+        """Someone else's message was deleted. Whose and where is written down; what it said is not."""
+        channel = self._db.get_channel_data(channel_id=channel_id)
+        name = getattr(channel, "channel_name", None)
+        record(
+            self._db,
+            "message_deleted",
+            principal.accountable_user_id,
+            f"Message deleted in #{name}" if name else "Message deleted",
+            private=bool(getattr(channel, "is_private", True)),
+            target_user_id=author_id,
+            channel_id=channel_id,
+            channel_name=name,
         )
 
     # ── reactions ──────────────────────────────────────────────

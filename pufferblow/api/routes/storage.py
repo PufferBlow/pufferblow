@@ -24,6 +24,7 @@ from pufferblow.database.tables.channels import Channels
 from pufferblow.database.tables.file_objects import FileObjects, FileReferences
 from pufferblow.database.tables.messages import Messages
 from pufferblow.database.tables.users import Users
+from pufferblow.services.audit.recorder import record
 from pufferblow.storage.path_utils import (
     DERIVED_DIRECTORIES,
     ORPHAN_GRACE_SECONDS,
@@ -628,7 +629,9 @@ def get_storage_file_info_route(request: StorageFileInfoRequest) -> dict:
 @router.post("/api/v1/storage/delete-file", status_code=200)
 async def delete_storage_file_route(request: StorageDeleteFileRequest) -> dict:
     """Delete a storage file. Server Owner only."""
-    await run_in_threadpool(require_privilege, request.auth_token, "delete_files")
+    user_id = await run_in_threadpool(
+        require_privilege, request.auth_token, "delete_files"
+    )
 
     if await _is_file_protected(request.file_url):
         raise exceptions.HTTPException(
@@ -659,6 +662,13 @@ async def delete_storage_file_route(request: StorageDeleteFileRequest) -> dict:
         raise exceptions.HTTPException(status_code=404, detail="File not found on disk")
 
     _remove_file_metadata(file_obj.file_hash)
+    record(
+        api_initializer.database_handler,
+        "file_deleted",
+        user_id,
+        f"File {Path(file_obj.file_path).name} deleted",
+        file=file_obj.file_path,
+    )
 
     return {
         "status_code": 200,
@@ -677,7 +687,9 @@ async def cleanup_orphaned_storage_files_route(
     preview is removed together with the file it was made from. Nothing is deleted when the
     database cannot be read.
     """
-    await run_in_threadpool(require_privilege, request.auth_token, "manage_storage")
+    user_id = await run_in_threadpool(
+        require_privilege, request.auth_token, "manage_storage"
+    )
 
     storage_root = _get_storage_root()
     if not storage_root.exists():
@@ -734,6 +746,14 @@ async def cleanup_orphaned_storage_files_route(
                     await api_initializer.storage_manager.delete_file(lqip_path)
                 _remove_file_metadata(file_hash)
 
+    if deleted_count:
+        record(
+            api_initializer.database_handler,
+            "storage_cleaned",
+            user_id,
+            f"{deleted_count} unused files deleted",
+            count=deleted_count,
+        )
     return {
         "status_code": 200,
         "message": "Orphaned files cleanup completed successfully",

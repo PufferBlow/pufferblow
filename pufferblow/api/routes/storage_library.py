@@ -13,9 +13,9 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from pufferblow.api.dependencies import require_privilege
-from pufferblow.api.routes.system_routes.shared import log_activity
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.services.audit.recorder import changes_between, record
 from pufferblow.storage.library import MAX_PER_PAGE, StorageLibrary
 
 router = APIRouter(prefix="/api/v1/storage")
@@ -116,12 +116,13 @@ async def delete_stored_files_route(request: DeleteFilesRequest) -> dict:
     count = len(result["deleted"])
     if count:
         await run_in_threadpool(
-            log_activity,
-            activity_type="storage_files_deleted",
-            user_id=user_id,
-            title=f"Deleted {count} stored {'file' if count == 1 else 'files'}",
-            description="Files were deleted from the storage screen",
-            metadata={"files": count, "freed_bytes": result["freed_bytes"]},
+            record,
+            api_initializer.database_handler,
+            "file_deleted",
+            user_id,
+            f"Deleted {count} stored {'file' if count == 1 else 'files'}",
+            count=count,
+            freed_bytes=result["freed_bytes"],
         )
     return {"status_code": 200, **result}
 
@@ -136,16 +137,13 @@ async def clear_unused_files_route(request: ClearUnusedRequest) -> dict:
     count = result["deleted_count"]
     if count:
         await run_in_threadpool(
-            log_activity,
-            activity_type="storage_cleaned_up",
-            user_id=user_id,
-            title=f"Cleared out {count} unused {'file' if count == 1 else 'files'}",
-            description="Files nothing used any more were deleted",
-            metadata={
-                "files": count,
-                "freed_bytes": result["freed_bytes"],
-                "include_loose": request.include_loose,
-            },
+            record,
+            api_initializer.database_handler,
+            "storage_cleaned",
+            user_id,
+            f"Cleared out {count} unused {'file' if count == 1 else 'files'}",
+            count=count,
+            freed_bytes=result["freed_bytes"],
         )
     return {"status_code": 200, **result}
 
@@ -173,12 +171,16 @@ def change_storage_limit_route(request: StorageLimitRequest) -> dict:
     )
     api_initializer.config.STORAGE_ALLOCATED_GB = request.limit_gb
     backend.set_limit(request.limit_gb)
-    log_activity(
-        activity_type="storage_limit_changed",
-        user_id=user_id,
-        title=f"Storage limit set to {request.limit_gb} GB",
-        description="How much the server may store was changed",
-        metadata={"limit_gb": request.limit_gb, "previous_gb": round(before, 2)},
+    record(
+        api_initializer.database_handler,
+        "storage_limit_changed",
+        user_id,
+        f"Storage limit set to {request.limit_gb} GB",
+        changes=changes_between(
+            {"storage_limit_gb": round(before, 2)},
+            {"storage_limit_gb": request.limit_gb},
+            ["storage_limit_gb"],
+        ),
     )
     return {
         "status_code": 200,

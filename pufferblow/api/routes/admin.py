@@ -24,6 +24,7 @@ from pufferblow.api.schemas import (
     UnblockIPRequest,
 )
 from pufferblow.database.tables.blocked_ips import BlockedIPS
+from pufferblow.services.audit.recorder import changes_between, record
 
 # Import api_initializer - will be set by main api.py
 api_initializer = None
@@ -81,7 +82,7 @@ def block_ip_route(request: BlockIPRequest) -> dict:
         403 FORBIDDEN: User is not server owner
         404 NOT FOUND: Invalid auth_token
     """
-    require_privilege(request.auth_token, "manage_blocked_ips")
+    user_id = require_privilege(request.auth_token, "manage_blocked_ips")
 
     try:
         # Check if IP is already blocked
@@ -98,6 +99,14 @@ def block_ip_route(request: BlockIPRequest) -> dict:
         # Save to database
         api_initializer.database_handler.save_blocked_ip_to_blocked_ips(
             blocked_ip=blocked_ip
+        )
+        record(
+            api_initializer.database_handler,
+            "ip_blocked",
+            user_id,
+            f"{request.ip} blocked",
+            ip=request.ip,
+            reason=request.reason,
         )
 
         return {
@@ -128,7 +137,7 @@ def unblock_ip_route(request: UnblockIPRequest) -> dict:
         403 FORBIDDEN: User is not server owner
         404 NOT FOUND: Invalid auth_token
     """
-    require_privilege(request.auth_token, "manage_blocked_ips")
+    user_id = require_privilege(request.auth_token, "manage_blocked_ips")
 
     try:
         # Check if IP is blocked
@@ -143,6 +152,13 @@ def unblock_ip_route(request: UnblockIPRequest) -> dict:
             raise exceptions.HTTPException(
                 status_code=400, detail="Failed to unblock IP address"
             )
+        record(
+            api_initializer.database_handler,
+            "ip_unblocked",
+            user_id,
+            f"{request.ip} unblocked",
+            ip=request.ip,
+        )
 
         return {"status_code": 200, "message": f"IP {request.ip} has been unblocked"}
 
@@ -254,7 +270,7 @@ async def run_background_task_route(request: RunTaskRequest) -> dict:
         403 FORBIDDEN: User is not server owner
         404 NOT FOUND: Invalid auth_token
     """
-    await run_in_threadpool(
+    user_id = await run_in_threadpool(
         require_privilege, request.auth_token, "manage_background_tasks"
     )
 
@@ -268,6 +284,13 @@ async def run_background_task_route(request: RunTaskRequest) -> dict:
             request.task_id
         )
         if success:
+            record(
+                api_initializer.database_handler,
+                "background_task_run",
+                user_id,
+                f"Task {request.task_id} run by hand",
+                task=request.task_id,
+            )
             # The health page may be answered by another worker, which should already know this ran.
             from pufferblow.api.routes.system_routes.server_runtime import (
                 share_worker_health,
@@ -295,7 +318,7 @@ async def run_background_task_route(request: RunTaskRequest) -> dict:
 @router.post("/api/v1/background-tasks/toggle", status_code=200)
 def toggle_background_task_route(request: ToggleTaskRequest) -> dict:
     """Enable or disable a background task."""
-    require_privilege(request.auth_token, "manage_background_tasks")
+    user_id = require_privilege(request.auth_token, "manage_background_tasks")
 
     try:
         if not hasattr(api_initializer, "background_tasks_manager"):
@@ -313,6 +336,14 @@ def toggle_background_task_route(request: ToggleTaskRequest) -> dict:
             btm.enable_task(request.task_id)
         else:
             btm.disable_task(request.task_id)
+        record(
+            api_initializer.database_handler,
+            "background_task_toggled",
+            user_id,
+            f"Task {request.task_id} turned {'on' if request.enabled else 'off'}",
+            task=request.task_id,
+            enabled=request.enabled,
+        )
 
         return {
             "status_code": 200,
@@ -331,7 +362,7 @@ def toggle_background_task_route(request: ToggleTaskRequest) -> dict:
 @router.post("/api/v1/background-tasks/backup-config", status_code=200)
 def update_backup_config_route(request: BackupConfigRequest) -> dict:
     """Update database backup configuration and re-register the backup task."""
-    require_privilege(request.auth_token, "manage_background_tasks")
+    user_id = require_privilege(request.auth_token, "manage_background_tasks")
 
     try:
         config_updates = {
@@ -344,6 +375,9 @@ def update_backup_config_route(request: BackupConfigRequest) -> dict:
             config_updates["BACKUP_PATH"] = request.path
         if request.mirror_dsn is not None:
             config_updates["BACKUP_MIRROR_DSN"] = request.mirror_dsn
+        before = {
+            key: getattr(api_initializer.config, key, None) for key in config_updates
+        }
 
         # Persist to runtime config (database)
         api_initializer.database_handler.update_runtime_config(
@@ -376,6 +410,23 @@ def update_backup_config_route(request: BackupConfigRequest) -> dict:
                 btm.tasks["database_backup"][
                     "next_run"
                 ] = _dt.datetime.now() + _dt.timedelta(hours=request.schedule_hours)
+
+        # The mirror's address holds a password, so only that it changed is written down.
+        changes = changes_between(
+            before,
+            config_updates,
+            [key for key in config_updates if key != "BACKUP_MIRROR_DSN"],
+        )
+        if before.get("BACKUP_MIRROR_DSN") != config_updates.get("BACKUP_MIRROR_DSN"):
+            changes.append({"field": "BACKUP_MIRROR_DSN"})
+        if changes:
+            record(
+                api_initializer.database_handler,
+                "backup_config_updated",
+                user_id,
+                "Backup settings updated",
+                changes=changes,
+            )
 
         return {
             "status_code": 200,

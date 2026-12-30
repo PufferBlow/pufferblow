@@ -884,6 +884,14 @@ async def test_permission_matrix(client: TestClient):
     assert deleted["data"]["result"]["deleted"] is True
     assert _message_count(channel) == 0
 
+    # The audit log says who deleted whose message, and not what it said.
+    entries = api_initializer.database_handler.list_activity_audit_entries(
+        activity_types=["message_deleted"]
+    )
+    assert [entry.user_id for entry in entries] == [str(other.principal.id)]
+    assert str(author.principal.id) in entries[0].metadata_json
+    assert "mine" not in entries[0].metadata_json
+
 
 async def test_edit_and_delete_publish_events_and_delete_is_idempotent(
     client: TestClient,

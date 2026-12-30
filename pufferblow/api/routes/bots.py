@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from pufferblow.api.dependencies import require_server_owner
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.services.audit.recorder import record
 from pufferblow.services.bots.bot_manager import ALLOWED_BOT_SCOPES
 
 router = APIRouter(prefix="/api/v1/bots")
@@ -60,6 +61,15 @@ def create_bot(request: CreateBotRequest) -> dict:
             user_message=str(exc),
             details={"allowed_scopes": sorted(ALLOWED_BOT_SCOPES)},
         ) from exc
+    record(
+        api_initializer.database_handler,
+        "bot_created",
+        owner_id,
+        f"Bot {created.identity.name} created",
+        bot_id=created.identity.bot_id,
+        bot_name=created.identity.name,
+        scopes=list(created.identity.scopes),
+    )
     return {
         "status_code": 201,
         "message": "Bot created. Copy the token now; it is not shown again.",
@@ -86,13 +96,23 @@ def list_bots(auth_token: str) -> dict:
 @router.delete("/{bot_id}", status_code=200)
 def revoke_bot(bot_id: str, auth_token: str) -> dict:
     """Revoke a bot. Its token stops verifying immediately; open sockets are closed at the next ping."""
-    require_server_owner(auth_token)
-    if api_initializer.database_handler.get_bot(bot_id) is None:
+    owner_id = require_server_owner(auth_token)
+    bot = api_initializer.database_handler.get_bot(bot_id)
+    if bot is None:
         raise ApiError(
             ErrorCode.RESOURCE_NOT_FOUND,
             details={"resource": "bot", "bot_id": bot_id[:64]},
         )
     revoked = api_initializer.bot_manager.revoke(bot_id)
+    if revoked:
+        record(
+            api_initializer.database_handler,
+            "bot_revoked",
+            owner_id,
+            f"Bot {bot.name} revoked",
+            bot_id=bot_id,
+            bot_name=bot.name,
+        )
     return {
         "status_code": 200,
         "message": "Bot revoked." if revoked else "Bot was already revoked.",

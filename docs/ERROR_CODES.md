@@ -131,6 +131,8 @@ highlight specific inputs.
 | `channels.not_found` | 404 | That channel doesn't exist or you don't have access to it. | Channel id missing OR private + not a member. Deliberately conflates the two so private channels don't leak. |
 | `channels.access_denied` | 403 | You can't do that in this channel. | Channel member but lacking per-channel privilege. |
 | `channels.voice_only_no_text` | 400 | Messages can't be sent to a voice-only channel. | Wrong channel type for the action. |
+| `channels.slow_mode` | 429 | Slow mode is on in this channel. Wait a moment before you send again. | Sent sooner than the channel's `slow_mode_seconds` after the last one. `retry_after_seconds` says how long is left. |
+| `channels.call_full` | 409 | This call is full. | The voice channel already holds `user_limit` people. |
 
 ### Messages
 
