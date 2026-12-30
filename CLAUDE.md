@@ -75,7 +75,7 @@ Tests run against a throwaway per-test SQLite DB (see `pufferblow/tests/conftest
 in `pyproject.toml`. Tests are grouped by area under `pufferblow/tests/`
 (`auth/`, `users/`, `roles_and_access/`, `channels/`, `messages/`, `dms/`,
 `realtime/`, `voice/`, `federation/`, `storage/`, `security/`, `instance/`,
-`core/`, `cli/`; see `pufferblow/tests/README.md`). Each test gets its own
+`friends/`, `admin/`, `pings/`, `stickers/`, `core/`, `cli/`; see `pufferblow/tests/README.md`). Each test gets its own
 database, so files are independent of each other and of run order. Check
 `pufferblow/tests/conftest.py` for shared fixtures before adding new ones.
 `pufferblow/tests/federation_test/` is a separate two-instance harness, not
