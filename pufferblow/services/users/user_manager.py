@@ -2,7 +2,6 @@ import base64
 import datetime
 import hashlib
 import hmac
-import json
 import random
 import string
 import uuid
@@ -82,6 +81,29 @@ def _resolve_storage_lqip_url(
     # one (won't happen with the current write path, but defensive).
     base = storage_url.split("?", 1)[0]
     return f"{base}?variant=lqip"
+
+
+def _utc(value: datetime.datetime | None) -> datetime.datetime | None:
+    """Times are stored in UTC, some of them without saying so."""
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=datetime.UTC)
+
+
+def moderation_state(restriction) -> dict:
+    """A ``MemberRestrictions`` row (or none) as the API gives it. A timeout that has run out is not one."""
+    banned_at = _utc(restriction.banned_at) if restriction else None
+    until = _utc(restriction.timeout_until) if restriction else None
+    if until is not None and until <= datetime.datetime.now(datetime.UTC):
+        until = None
+    return {
+        "is_banned": banned_at is not None,
+        "ban_reason": restriction.ban_reason if banned_at else None,
+        "banned_at": banned_at.isoformat() if banned_at else None,
+        "timeout_until": until.isoformat() if until else None,
+        "timeout_reason": restriction.timeout_reason if until else None,
+        "is_timed_out": until is not None,
+    }
 
 
 class UserManager:
@@ -389,22 +411,22 @@ class UserManager:
         """
         users = []
 
-        users_id = self.database_handler.get_users_id()
+        everyone = self.database_handler.get_listed_users()
 
         # One list is one request: people with the same roles resolve to the same thing, so each set of roles is looked up
         # once for the whole list instead of once per person (that was ~5 cache reads for each of hundreds of members).
-        shared: dict = {}
-        for user_id in users_id:
+        # The accounts, bans and timeouts are read once too.
+        shared: dict = {
+            "users": everyone,
+            "restrictions": self.database_handler.get_all_restrictions(),
+        }
+        for user_id in everyone:
             # The token is the viewer's: it is the account owner's token for their own entry and for nobody else's.
             is_account_owner = str(user_id) == str(viewer_user_id)
 
             user_data = self.user_profile(
                 user_id=user_id, is_account_owner=is_account_owner, shared=shared
             )
-            # Erased accounts, and people waiting or declined (they are on the join requests screen), are not members.
-            if user_data.get("membership_status") in ("deleted", "pending", "denied"):
-                continue
-
             users.append(user_data)
 
         logger.info(
@@ -414,6 +436,48 @@ class UserManager:
         )
 
         return users
+
+    def list_members(self, **page) -> dict:
+        """One page of the member list for the people who look after it (see ``DatabaseMembersMixin.members_page``)."""
+        found = self.database_handler.members_page(**page)
+        resolved: dict[tuple, list[dict]] = {}
+        names = self.database_handler.usernames_of(
+            {r.banned_by for _, r in found["rows"] if r and r.banned_by}
+            | {r.timeout_by for _, r in found["rows"] if r and r.timeout_by}
+        )
+        members = []
+        for user, restriction in found.pop("rows"):
+            role_ids = tuple(user.roles_ids or []) or (DEFAULT_ROLE_ID,)
+            if role_ids not in resolved:
+                resolved[role_ids] = self._resolve_roles(role_ids)
+            state = moderation_state(restriction)
+            by = restriction and (
+                restriction.banned_by if state["is_banned"] else restriction.timeout_by
+            )
+            members.append(
+                {
+                    "user_id": str(user.user_id),
+                    "username": user.username,
+                    "avatar_url": user.avatar_url or None,
+                    "accent_color": user.accent_color,
+                    "status": user.status,
+                    "origin_server": user.origin_server,
+                    "membership_status": user.membership_status or "active",
+                    "created_at": _utc(user.created_at),
+                    "last_seen": _utc(user.last_seen),
+                    "roles_ids": list(user.roles_ids or []),
+                    "resolved_roles": resolved[role_ids],
+                    "moderation_state": {
+                        **state,
+                        "by": (
+                            names.get(by)
+                            if state["is_banned"] or state["is_timed_out"]
+                            else None
+                        ),
+                    },
+                }
+            )
+        return {"members": members, **found}
 
     def user_profile(
         self,
@@ -453,7 +517,10 @@ class UserManager:
         Returns:
             dict: The user's profile metadata in a dict format.
         """
-        user = self.database_handler.get_user(user_id=user_id)
+        if shared is not None and "users" in shared:
+            user = shared["users"].get(user_id)
+        else:
+            user = self.database_handler.get_user(user_id=user_id)
         if user is None:
             # An id nobody has (or that is not an id at all): a 404, not a crash.
             raise ApiError(
@@ -559,9 +626,14 @@ class UserManager:
             # Copies: callers may change what they are given, and it is shared between people.
             user_data["resolved_roles"] = [dict(r) for r in roles]
             user_data["resolved_privileges"] = list(privileges)
-        user_data["moderation_state"] = self.get_user_moderation_state(
-            user_id=str(user_data["user_id"])
-        )
+        if shared is not None and "restrictions" in shared:
+            user_data["moderation_state"] = moderation_state(
+                shared["restrictions"].get(str(user_data["user_id"]))
+            )
+        else:
+            user_data["moderation_state"] = self.get_user_moderation_state(
+                user_id=str(user_data["user_id"])
+            )
 
         if shared is None:
             logger.info(
@@ -769,131 +841,34 @@ class UserManager:
         return privilege_id in self.get_user_privileges(user_id=user_id)
 
     def get_user_moderation_state(self, user_id: str) -> dict:
-        """Resolve ban and timeout state for a user from audit history.
+        """Whether someone is banned or timed out right now, and why.
 
-        Result is cached per user_id (60s TTL) — this used to scan 500
-        audit rows on every authenticated request through
-        `dependencies.get_current_user` and was the #2 Postgres hot
-        spot after `get_users_id`. The cache is invalidated explicitly
-        from the moderation routes via
-        `invalidate_user_moderation_state(user_id)` so a ban / unban /
-        timeout / clear takes effect on the next request, not after
-        the TTL.
+        Cached per user_id (60s TTL): every authenticated request asks through `dependencies.get_current_user`. The
+        moderation routes call `invalidate_user_moderation_state(user_id)`, so a ban / unban / timeout / clear takes
+        effect on the next request, not after the TTL.
         """
         # SQLite (test harness) skips the cache — same rationale as
         # database_handler.get_user.
         database_uri = str(self.database_handler.database_engine.url)
-        if not database_uri.startswith("sqlite://"):
-            from pufferblow.core.cache.memcache import get_cache, moderation_state_key
+        if database_uri.startswith("sqlite://"):
+            return moderation_state(self.database_handler.get_restriction(user_id))
 
-            cache = get_cache(self.database_handler.config)
-            cached = cache.get(moderation_state_key(str(user_id)))
-            if cached is not None:
-                return cached
-
-        now = datetime.datetime.now(datetime.UTC)
-        relevant_entries = self.database_handler.list_activity_audit_entries(
-            activity_types=[
-                "user_banned",
-                "user_unbanned",
-                "user_timed_out",
-                "user_timeout_cleared",
-            ],
-            limit=500,
+        from pufferblow.core.cache.memcache import (
+            get_cache,
+            jittered_ttl,
+            moderation_state_key,
         )
 
-        is_banned = False
-        ban_reason: str | None = None
-        banned_at: str | None = None
-        timeout_until: str | None = None
-        timeout_reason: str | None = None
-
-        for entry in relevant_entries:
-            try:
-                metadata = json.loads(entry.metadata_json or "{}")
-            except json.JSONDecodeError:
-                metadata = {}
-
-            if str(metadata.get("target_user_id")) != str(user_id):
-                continue
-
-            if entry.activity_type == "user_unbanned":
-                is_banned = False
-                ban_reason = None
-                banned_at = None
-                break
-
-            if entry.activity_type == "user_banned":
-                is_banned = True
-                ban_reason = metadata.get("reason")
-                banned_at = (
-                    entry.created_at.isoformat()
-                    if getattr(entry, "created_at", None) is not None
-                    else None
-                )
-                break
-
-        for entry in relevant_entries:
-            try:
-                metadata = json.loads(entry.metadata_json or "{}")
-            except json.JSONDecodeError:
-                metadata = {}
-
-            if str(metadata.get("target_user_id")) != str(user_id):
-                continue
-
-            if entry.activity_type == "user_timeout_cleared":
-                timeout_until = None
-                timeout_reason = None
-                break
-
-            if entry.activity_type != "user_timed_out":
-                continue
-
-            expires_at_raw = metadata.get("expires_at")
-            if not expires_at_raw:
-                continue
-
-            try:
-                expires_at = datetime.datetime.fromisoformat(
-                    str(expires_at_raw).replace("Z", "+00:00")
-                )
-            except ValueError:
-                continue
-
-            if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=datetime.UTC)
-
-            if expires_at > now:
-                timeout_until = expires_at.isoformat()
-                timeout_reason = metadata.get("reason")
-            break
-
-        result = {
-            "is_banned": is_banned,
-            "ban_reason": ban_reason,
-            "banned_at": banned_at,
-            "timeout_until": timeout_until,
-            "timeout_reason": timeout_reason,
-            "is_timed_out": bool(timeout_until),
-        }
-
-        if not database_uri.startswith("sqlite://"):
-            from pufferblow.core.cache.memcache import (
-                get_cache,
-                jittered_ttl,
-                moderation_state_key,
-            )
-
-            # Short TTL bounds staleness if a moderation write happens
-            # in another worker without invalidating us. Jitter avoids
-            # synchronized refills across workers.
-            get_cache(self.database_handler.config).set(
-                moderation_state_key(str(user_id)),
-                result,
-                ttl=jittered_ttl(60),
-            )
-
+        cache = get_cache(self.database_handler.config)
+        key = moderation_state_key(str(user_id))
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        result = moderation_state(self.database_handler.get_restriction(user_id))
+        # Short TTL bounds staleness if a moderation write happens
+        # in another worker without invalidating us. Jitter avoids
+        # synchronized refills across workers.
+        cache.set(key, result, ttl=jittered_ttl(60))
         return result
 
     def invalidate_user_moderation_state(self, user_id: str) -> None:

@@ -155,6 +155,9 @@ def ban_user_route(target_user_id: str, request: UserBanRequest) -> dict:
 
     target_user = api_initializer.user_manager.user_profile(user_id=target_user_id)
 
+    api_initializer.database_handler.set_ban(
+        target_user_id, by=actor_user_id, reason=request.reason
+    )
     _create_audit_entry(
         actor_user_id=actor_user_id,
         activity_type="user_banned",
@@ -189,6 +192,7 @@ def unban_user_route(target_user_id: str, auth_token: str) -> dict:
 
     target_user = api_initializer.user_manager.user_profile(user_id=target_user_id)
 
+    api_initializer.database_handler.clear_ban(target_user_id)
     _create_audit_entry(
         actor_user_id=actor_user_id,
         activity_type="user_unbanned",
@@ -218,6 +222,9 @@ def timeout_user_route(target_user_id: str, request: UserTimeoutRequest) -> dict
     target_user = api_initializer.user_manager.user_profile(user_id=target_user_id)
     expires_at = datetime.now(UTC) + timedelta(minutes=request.duration_minutes)
 
+    api_initializer.database_handler.set_timeout(
+        target_user_id, until=expires_at, by=actor_user_id, reason=request.reason
+    )
     _create_audit_entry(
         actor_user_id=actor_user_id,
         activity_type="user_timed_out",
@@ -364,6 +371,7 @@ def clear_user_timeout_route(target_user_id: str, auth_token: str) -> dict:
 
     target_user = api_initializer.user_manager.user_profile(user_id=target_user_id)
 
+    api_initializer.database_handler.clear_timeout(target_user_id)
     _create_audit_entry(
         actor_user_id=actor_user_id,
         activity_type="user_timeout_cleared",
