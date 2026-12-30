@@ -5,6 +5,8 @@ This module contains common dependencies used across multiple routes,
 such as authentication checks and permission validators.
 """
 
+from collections.abc import Iterable
+
 from loguru import logger
 
 from pufferblow.core.bootstrap import api_initializer
@@ -144,6 +146,20 @@ def require_privilege(auth_token: str, privilege_id: str) -> str:
         user_id=user_id,
         privilege_id=privilege_id,
     )
+    return user_id
+
+
+def require_any_privilege(auth_token: str, privilege_ids: Iterable[str]) -> str:
+    """Require that the current user has at least one of these privileges, and return their id."""
+    user_id = get_current_user(auth_token)
+    wanted = list(privilege_ids)
+    if not any(
+        api_initializer.user_manager.has_privilege(user_id=user_id, privilege_id=p)
+        for p in wanted
+    ):
+        raise ApiError(
+            ErrorCode.AUTH_PRIVILEGE_DENIED, details={"any_privilege": wanted}
+        )
     return user_id
 
 

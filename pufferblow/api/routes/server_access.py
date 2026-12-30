@@ -7,22 +7,58 @@ with the other server settings (``PUT /api/v1/system/server-info``, ``join_mode`
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Query
 from fastapi.concurrency import run_in_threadpool
 
-from pufferblow.api.dependencies import require_privilege
+from pufferblow.api.dependencies import require_any_privilege, require_privilege
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.errors import ApiError, ErrorCode
 from pufferblow.services.audit.recorder import record
 from pufferblow.services.instance.join_announce import announce_decision
+from pufferblow.services.roles.constants import DEFAULT_ROLE_ID
 
 router = APIRouter(prefix="/api/v1/server")
 
 MAX_NOTE = 120
 #: Holding any of these makes someone staff for the purpose of who may remove whom.
 STAFF_PRIVILEGES = ("kick_users", "ban_users", "manage_join_requests")
+#: Any of these is a reason to need the member list. What the list then lets someone do is up to each route.
+MEMBER_LIST_PRIVILEGES = (
+    "kick_users",
+    "ban_users",
+    "mute_users",
+    "manage_server_privileges",
+)
 STATUSES = ("pending", "approved", "denied")
+
+
+# ── the member list ───────────────────────────────────────────
+
+
+@router.get("/members", status_code=200)
+def list_members_route(
+    auth_token: str,
+    q: str = Query(default="", max_length=64),
+    role: str | None = Query(default=None, max_length=64),
+    state: Literal["active", "timed_out", "banned", "removed"] = "active",
+    sort: Literal["name", "newest", "oldest", "seen"] = "name",
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=50, ge=1, le=100),
+):
+    """One page of members. ``counts`` says how many match ``q`` and ``role`` in every state, not only the one asked for."""
+    require_any_privilege(auth_token, MEMBER_LIST_PRIVILEGES)
+    # Everyone has the default role, whether or not it is written on them.
+    found = api_initializer.user_manager.list_members(
+        query=q,
+        role_id=None if role == DEFAULT_ROLE_ID else role,
+        state=state,
+        sort=sort,
+        page=page,
+        per_page=per_page,
+    )
+    return {"status_code": 200, "per_page": per_page, **found}
 
 
 # ── removing someone ──────────────────────────────────────────

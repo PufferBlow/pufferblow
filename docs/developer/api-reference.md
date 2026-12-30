@@ -736,6 +736,36 @@ you already have on another server** (below). Nobody makes a second account to j
 4. `POST /api/v1/federation/leave` `{ auth_token }` gives the membership up (tokens stop working; your home account is
    untouched). A private server asks for a code again if you return.
 
+### The member list
+
+`GET /api/v1/server/members` is the list for the people who look after a server, one page at a time. It needs any one of
+`kick_users`, `ban_users`, `mute_users` or `manage_server_privileges`.
+
+| Query | What it does |
+| --- | --- |
+| `q` | Part of a username (any case), or a whole user id |
+| `role` | Only people who hold this role id |
+| `state` | `active` (default: members, timed out or not), `timed_out`, `banned` or `removed` |
+| `sort` | `name` (default), `newest`, `oldest` (when they joined) or `seen` (here now, then last seen) |
+| `page`, `per_page` | From 1. 50 a page unless asked, 100 at most. A page past the end gives the last one |
+
+```javascript
+{
+  "members": [{
+    "user_id": "...", "username": "...", "avatar_url": "...", "status": "online",
+    "membership_status": "active", "created_at": "...", "last_seen": "...",
+    "roles_ids": ["moderator"], "resolved_roles": [...],
+    "moderation_state": { "is_banned": false, "ban_reason": null, "banned_at": null,
+                          "is_timed_out": true, "timeout_until": "...", "timeout_reason": "...", "by": "ada" }
+  }],
+  "counts": { "active": 4210, "timed_out": 3, "banned": 41, "removed": 12 },  // matching q and role, in every state
+  "page": 1, "pages": 85, "per_page": 50
+}
+```
+
+Accounts known here only through federation are not members and are listed only if they are banned. Erased accounts and
+people waiting to be let in are never listed.
+
 ### Invitation codes and requests to join
 
 Need `manage_invites` / `manage_join_requests` (the owner, admins and moderators have them by default).
