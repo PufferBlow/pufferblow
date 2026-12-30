@@ -593,14 +593,24 @@ changed in place — delete and recreate to switch text ↔ voice.
   "is_private": true,            // optional
   "topic": "Patch talk",         // optional, at most 256 characters; "" clears it
   "category_id": "<id>",         // optional; null or "" takes it out of its category
-  "position": 2                  // optional; its order within the category
+  "position": 2,                 // optional; its order within the category
+  "slow_mode_seconds": 30,       // optional, text and mixed; 0-21600, 0 turns it off
+  "user_limit": 8,               // optional, voice and mixed; 0-99, 0 for no limit
+  "audio_quality": "high"        // optional, voice and mixed; low | balanced | high, "" for the instance's
 }
 ```
 
+The last three depend on the channel's type; one the type does not have is a 400.
+
+- **Slow mode**: a member waits this long between messages. Sending sooner fails with `channels.slow_mode`
+  (429, `RATE_LIMITED` over the socket) and says how many seconds are left. Holders of `moderate_content` are exempt.
+- **People limit**: a join beyond it fails with `channels.call_full` (409). Someone already in the call can always reconnect.
+- **Sound quality**: wins over the `quality_profile` a client asks for, for whoever joins from then on.
+
 Requires `edit_channels`. Only the fields present change (a missing `category_id`
 leaves the category alone; an explicit `null` removes it). An unknown category is
-a 404. The `channel.updated` event carries the new `topic`, `category_id` and
-`position`.
+a 404. The `channel.updated` event carries the new `topic`, `category_id`,
+`position` and the three rules.
 
 ### Categories
 
@@ -1773,9 +1783,11 @@ Provision a voice session in a voice/mixed channel.
 ```javascript
 {
   "auth_token": "<token>",
-  "quality_profile": "balanced"            // "low" | "balanced" | "high"
+  "quality_profile": "balanced"            // optional: "low" | "balanced" | "high"; the instance's default if left out
 }
 ```
+
+409 `channels.call_full` when the channel's `user_limit` is reached. A channel with its own `audio_quality` uses that.
 
 Returns the SFU join credentials + WebRTC config:
 

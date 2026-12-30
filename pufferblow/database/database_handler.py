@@ -3398,12 +3398,15 @@ class DatabaseHandler(
         topic: str | None = None,
         category_id: str | None = None,
         position: int | None = None,
+        slow_mode_seconds: int | None = None,
+        user_limit: int | None = None,
+        audio_quality: str | None = None,
     ) -> Channels | None:
         """
         Update mutable metadata on a channel.
 
-        ``None`` leaves a field alone; for ``topic`` and ``category_id`` an empty string clears it.
-        Deliberately scoped to the name, privacy, topic, category and position;
+        ``None`` leaves a field alone; for ``topic``, ``category_id`` and ``audio_quality`` an empty
+        string clears it. Which of the type's rules apply is checked upstream (``channel_rules``);
         ``channel_type`` is NOT writable through this path because
         flipping text<->voice would orphan messages or participant
         records depending on direction. Switching medium is treated
@@ -3428,6 +3431,12 @@ class DatabaseHandler(
                 channel.category_id = category_id or None
             if position is not None:
                 channel.position = int(position)
+            if slow_mode_seconds is not None:
+                channel.slow_mode_seconds = int(slow_mode_seconds)
+            if user_limit is not None:
+                channel.user_limit = int(user_limit)
+            if audio_quality is not None:
+                channel.audio_quality = audio_quality or None
             session.add(channel)
             session.commit()
             session.refresh(channel)

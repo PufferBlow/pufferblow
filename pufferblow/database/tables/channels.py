@@ -39,6 +39,16 @@ class Channels(Base):
         Integer, nullable=False, default=0, server_default="0"
     )
     topic: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    # Rules that depend on the type (see services/channels/channel_rules.py). Text: seconds a member waits
+    # between messages, 0 for no wait.
+    slow_mode_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    # Voice: how many people fit in the call (0 for no limit), and its sound quality (null for the instance's).
+    user_limit: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    audio_quality: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -69,6 +79,9 @@ class Channels(Base):
             "category_id": self.category_id,
             "position": self.position,
             "topic": self.topic,
+            "slow_mode_seconds": self.slow_mode_seconds or 0,
+            "user_limit": self.user_limit or 0,
+            "audio_quality": self.audio_quality,
             "created_at": self.created_at,
         }
 

@@ -138,6 +138,8 @@ class ErrorCode:
     CHANNELS_NOT_FOUND = "channels.not_found"
     CHANNELS_ACCESS_DENIED = "channels.access_denied"
     CHANNELS_VOICE_ONLY_NO_TEXT = "channels.voice_only_no_text"
+    CHANNELS_SLOW_MODE = "channels.slow_mode"
+    CHANNELS_CALL_FULL = "channels.call_full"
 
     # ── Messages ────────────────────────────────────────────────
     MESSAGES_NOT_FOUND = "messages.not_found"
@@ -469,6 +471,21 @@ ERROR_REGISTRY: dict[str, ErrorSpec] = {
         "Messages can't be sent to a voice-only channel.",
         description="The channel's type is 'voice'; switch to a text or mixed "
         "channel for text messages.",
+    ),
+    ErrorCode.CHANNELS_SLOW_MODE: ErrorSpec(
+        ErrorCode.CHANNELS_SLOW_MODE,
+        429,
+        "Slow mode is on in this channel. Wait a moment before you send again.",
+        retryable=True,
+        description="The sender's last message is more recent than the channel's "
+        "``slow_mode_seconds``. ``retry_after_seconds`` says how long is left. "
+        "Holders of ``moderate_content`` are exempt.",
+    ),
+    ErrorCode.CHANNELS_CALL_FULL: ErrorSpec(
+        ErrorCode.CHANNELS_CALL_FULL,
+        409,
+        "This call is full.",
+        description="The voice channel already holds ``user_limit`` people.",
     ),
     # ── Messages ────────────────────────────────────────────────
     ErrorCode.MESSAGES_NOT_FOUND: ErrorSpec(

@@ -9,6 +9,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from pufferblow.services.channels.channel_rules import (
+    MAX_SLOW_MODE_SECONDS,
+    MAX_USER_LIMIT,
+)
+
 # ============================================================================
 # User Authentication Schemas
 # ============================================================================
@@ -203,6 +208,12 @@ class UpdateChannelRequest(BaseModel):
     category_id: str | None = None
     #: Its order among the channels of its category, smallest first.
     position: int | None = Field(default=None, ge=0, le=100000)
+    #: Text and mixed channels: seconds a member waits between messages; 0 turns it off.
+    slow_mode_seconds: int | None = Field(default=None, ge=0, le=MAX_SLOW_MODE_SECONDS)
+    #: Voice and mixed channels: how many people fit in the call; 0 for no limit.
+    user_limit: int | None = Field(default=None, ge=0, le=MAX_USER_LIMIT)
+    #: Voice and mixed channels: the call's sound quality; "" goes back to the instance's.
+    audio_quality: str | None = Field(default=None, pattern="^(low|balanced|high)?$")
 
 
 class CategoryRequest(BaseModel):
@@ -251,7 +262,8 @@ class VoiceSessionCreateRequest(BaseModel):
     """Create or join a voice session request."""
 
     auth_token: str = Field(min_length=1)
-    quality_profile: str = Field(default="balanced", pattern="^(low|balanced|high)$")
+    #: Left out, the instance's default applies. A channel with its own quality uses that either way.
+    quality_profile: str | None = Field(default=None, pattern="^(low|balanced|high)$")
 
 
 class VoiceSessionLeaveRequest(BaseModel):
