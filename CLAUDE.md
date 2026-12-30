@@ -203,7 +203,7 @@ pufferblow/
 ## Other docs worth knowing about
 
 - `docs/roadmap.md` — what is implemented, what has gaps, and what is planned before v0.1.0
-  (E2EE, simulcast, group DMs and persistent federation retries are not implemented).
+  (E2EE, simulcast, group DMs and channel federation are not implemented).
 - `docs/operator/operations.md` — full CLI/operator reference.
 - `docs/operator/docker.md` — Compose stack (server, Postgres, memcached,
   optional media-sfu).

@@ -137,15 +137,51 @@ restore paths, see [Backup & Restore](backup.md).
 | `~/.pufferblow/config.toml`  | The runtime config the server reads on every boot.       |
 | `.env` (Compose deploy)      | Compose-level env: DB URI, SFU bootstrap secret, TURN.   |
 
-Anything operationally interesting (DB URI, JWT secret, RTC join secret,
-TURN credentials) lives in `config.toml`. The container mounts the
-`pufferblow_data` volume at `/root/.pufferblow` so the file persists.
+`config.toml` holds what the server needs before it can reach the database. Most other settings, the JWT secret
+among them, are kept in the database. The container mounts the `pufferblow_data` volume at `/root/.pufferblow`, so
+the file persists.
 
-> **Insecure defaults are fatal.** The startup check refuses to run if
-> `JWT_SECRET`, `RTC_JOIN_SECRET`, `RTC_INTERNAL_SECRET`, or
-> `RTC_BOOTSTRAP_SECRET` are still the `change-this-*` placeholders.
-> Regenerate them with `openssl rand -hex 32` and write them into
-> `config.toml` before booting in production.
+```toml
+[server]
+api_host = "0.0.0.0"
+api_port = 7575
+workers  = 4
+
+[database]
+host     = "localhost"
+port     = 5432
+username = "pufferblow"
+password = "change-me"
+database = "pufferblow"
+
+[security]
+cors_origins           = ["http://localhost:5173"]
+cors_allow_credentials = true
+
+[media-sfu]
+bootstrap_secret     = "change-this"
+bootstrap_config_url = "http://localhost:7575/api/internal/v1/voice/bootstrap-config"
+bind_addr            = "0.0.0.0:8787"
+```
+
+Restart the server after a change.
+
+> **Replace the default secrets.** The server starts even while `JWT_SECRET` or an `RTC_*_SECRET` is still a
+> `change-this-*` placeholder, so run `pufferblow doctor`, which fails if one is. Generate new ones with
+> `openssl rand -hex 32`.
+
+---
+
+## Security model
+
+- **Passwords** are stored as salted scrypt digests.
+- **Messages** are AES-encrypted in the database. The server holds the keys, so this protects a leaked database
+  table and is **not** end-to-end encryption.
+- **Auth tokens** are JWTs: access tokens last 15 minutes and refresh tokens 30 days by default.
+- **Rate limiting** is applied per IP address before a request reaches its handler.
+- **CORS** allows only the origins listed in `config.toml`.
+- **Calls between the server and media-sfu** are signed with HMAC-SHA256.
+- **TLS** is not terminated by the server. Put a reverse proxy in front of it.
 
 ---
 

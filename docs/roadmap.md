@@ -62,7 +62,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
   `[activitypub] require_http_signatures = false`.
 - Peer policy: a federation mode (`open`, `allowlist`, `closed`) and per-peer status (`federating`, `pending`,
   `limited`, `blocked`) through `/api/v1/federation/peers`.
-- Outbound delivery retries up to 3 times in-process with backoff. Inbox replays are de-duplicated.
+- Deliveries are queued in the database and retried for about three days. Inbox replays are de-duplicated.
 
 ### Storage and security
 
@@ -94,8 +94,8 @@ implemented, whatever an older document, screenshot or README said. The desktop 
   moderator cannot reset it for someone either.
 - **Federation switches.** Of the per-peer switches only `media` is enforced. `voice` and `discover` are
   recorded but nothing acts on them.
-- **Federation delivery.** An activity that fails all 3 attempts is dropped; there is no persistent retry queue.
-  Real-time chat across instances is slower than local chat.
+- **Federation delivery.** A delivery that still fails after about three days is marked `failed` and not sent
+  again. Chat across instances is slower than local chat.
 - **Federation keys.** No key rotation for actors, and follows are accepted automatically with no approval screen.
 - **Voice adaptation.** The SFU forwards the publisher's single stream. There is no TWCC and no simulcast or SVC,
   so one slow receiver can pull everyone's video bitrate down. Opus does not negotiate REMB, so this is video only.
@@ -121,11 +121,10 @@ This is the proposed scope for the first minor release. Edit it as priorities ch
 3. **Move the client to `/api/v1/voice`.** The old per-channel `join-audio` routes and the `/api/v2/voice` path are
    gone.
 4. **Enforce the federation `voice` and `discover` switches**, or remove them from the API until they do something.
-5. **Persistent federation retries**, so a peer that is briefly down does not lose activities.
-6. **Close the test gaps** listed above, and test the SFU with real RTP.
-7. **Keep CI green.** Lint (ruff, black, isort) and the test suite must pass on every pull request.
-8. **SDK parity for voice, reactions and moderation**, with the SDK's own CI.
-9. **Release notes and a changelog** for 0.1.0, listing breaking changes since `0.0.1-beta`.
+5. **Close the test gaps** listed above, and test the SFU with real RTP.
+6. **Keep CI green.** Lint (ruff, black, isort) and the test suite must pass on every pull request.
+7. **SDK parity for voice, reactions and moderation**, with the SDK's own CI.
+8. **Release notes and a changelog** for 0.1.0, listing breaking changes since `0.0.1-beta`.
 
 ## After v0.1.0
 
