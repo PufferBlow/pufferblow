@@ -82,7 +82,12 @@ class DecentralizedAuthManager:
             raise HTTPException(status_code=404, detail="Challenge not found")
         if challenge.consumed:
             raise HTTPException(status_code=409, detail="Challenge already consumed")
-        if challenge.expires_at <= self._utcnow():
+        expires_at = challenge.expires_at
+        if (
+            expires_at.tzinfo is None
+        ):  # SQLite returns datetimes without their zone; they were stored as UTC
+            expires_at = expires_at.replace(tzinfo=datetime.UTC)
+        if expires_at <= self._utcnow():
             raise HTTPException(status_code=401, detail="Challenge expired")
 
         if not self._verify_challenge_signature(

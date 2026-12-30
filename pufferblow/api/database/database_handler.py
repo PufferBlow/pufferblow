@@ -299,13 +299,11 @@ class DatabaseHandler(
             # For SQLite tests, exclude PostgreSQL-specific tables and tables with unsupported features.
             postgresql_only_tables = {
                 ServerSettings.__tablename__,
+                # Chart data table uses advanced date functions that SQLite doesn't handle well
+                "chart_data",
                 # Tables with UUID columns that SQLite doesn't handle properly for tests
                 "server_stickers",
                 "server_gifs",
-                # Chart data table uses advanced date functions that SQLite doesn't handle well
-                "chart_data",
-                "decentralized_auth_challenges",
-                "decentralized_node_sessions",
                 "activitypub_actors",
                 "activitypub_follows",
                 "activitypub_inbox_activities",
