@@ -157,11 +157,8 @@ def get_actor_outbox(user_id: str, request: Request, page: int = 1, limit: int =
     """
     ActivityPub outbox for a local actor.
 
-    The bare collection URL (no ``page`` query param) returns the top-level
-    ``OrderedCollection`` wrapper — ``totalItems`` plus a ``first`` link —
-    which a real AP crawler expects before it'll follow into a page at all.
-    Passing ``?page=N`` returns that page directly (unchanged shape from
-    before), which is also what ``first``/``next`` point at.
+    Anyone can read it, and Pufferblow publishes no public activities: everything it sends is addressed to particular
+    people. So the collection is always empty. The record of what was sent stays in the database.
     """
     if page < 1:
         raise HTTPException(status_code=400, detail="page must be >= 1")
@@ -176,40 +173,13 @@ def get_actor_outbox(user_id: str, request: Request, page: int = 1, limit: int =
     except Exception:
         raise HTTPException(status_code=404, detail="Local actor not found")
 
-    if "page" not in request.query_params:
-        total = api_initializer.database_handler.count_activitypub_outbox_activities(
-            actor_uri=actor.actor_uri
-        )
-        return {
-            "@context": "https://www.w3.org/ns/activitystreams",
-            "id": actor.outbox_uri,
-            "type": "OrderedCollection",
-            "totalItems": total,
-            "first": f"{actor.outbox_uri}?page=1&limit={limit}",
-            "last": f"{actor.outbox_uri}?page={max(1, -(-total // limit))}&limit={limit}",
-        }
-
-    offset = (page - 1) * limit
-    rows = api_initializer.database_handler.get_activitypub_outbox_activities(
-        actor_uri=actor.actor_uri, limit=limit, offset=offset
+    return _ordered_collection_or_page(
+        collection_uri=actor.outbox_uri,
+        items=[],
+        request=request,
+        page=page,
+        limit=limit,
     )
-    ordered_items = []
-    for row in rows:
-        try:
-            ordered_items.append(json.loads(row.payload_json))
-        except Exception:
-            continue
-
-    page_doc = {
-        "@context": "https://www.w3.org/ns/activitystreams",
-        "id": f"{actor.outbox_uri}?page={page}&limit={limit}",
-        "type": "OrderedCollectionPage",
-        "partOf": actor.outbox_uri,
-        "orderedItems": ordered_items,
-    }
-    if len(ordered_items) == limit:
-        page_doc["next"] = f"{actor.outbox_uri}?page={page + 1}&limit={limit}"
-    return page_doc
 
 
 def _ordered_collection_or_page(

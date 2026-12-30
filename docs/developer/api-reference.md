@@ -1943,8 +1943,8 @@ The server's own actor (`Application`), whose key signs the server's fetches. No
 
 ### `GET /ap/users/{user_id}/outbox`
 
-Local user's federated outbox (their public ActivityPub
-activities). No auth.
+The user's ActivityPub outbox. No auth. It is always empty: nothing Pufferblow sends is
+public.
 
 ### `POST /ap/users/{user_id}/inbox`
 
