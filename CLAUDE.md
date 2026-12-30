@@ -148,15 +148,15 @@ state, internal callback handling). The actual WebRTC media forwarding lives
 in the separate Go `media-sfu` repo. Public voice routes are versioned
 differently from the rest of the API (`/api/v2/voice/*` vs `/api/v1/*`
 elsewhere) because voice was redesigned after v1 shipped — don't "fix" that
-inconsistency without checking `docs/operator/federation.md`/`V1_0_CAVEATS.md` first.
+inconsistency without checking `docs/operator/federation.md`/`docs/operator/release-notes-v1.0.md` first.
 
 ### Encryption model — server-at-rest, not E2EE
 
 Messages are AES-encrypted before being written to the DB and file storage
-uses AES-256-GCM envelope encryption (magic prefix `PBSE1`), but the server
+uses optional (`sse_enabled`, off by default) AES-256-GCM envelope encryption (magic prefix `PBSE1`), but the server
 holds the keys in both cases. This is *not* end-to-end encryption — don't
 describe it as such in docs or comments. E2EE is roadmap-only; see
-`V1_0_CAVEATS.md`.
+`docs/operator/release-notes-v1.0.md`.
 
 ### Dependency-trimming history (relevant when adding deps)
 
@@ -193,15 +193,14 @@ pufferblow/
 
 ## Other docs worth knowing about
 
-- `V1_0_CAVEATS.md` — what's real in v1.0 (search, voice, federation) vs
-  explicitly deferred (E2EE, simulcast, FTS).
+- `docs/operator/release-notes-v1.0.md` — what's real in v1.0 (search, voice, federation) vs
+  explicitly deferred (E2EE, simulcast, group DMs, persistent federation retries).
 - `docs/operator/operations.md` — full CLI/operator reference.
 - `docs/operator/docker.md` — Compose stack (server, Postgres, memcached,
   optional media-sfu).
 - `docs/operator/backup.md` — what to back up and how to restore.
 - `docs/operator/federation.md` — what federates, TURN setup, debugging
   stuck deliveries.
-- `ADMIN.md`/`BACKUP.md`/`FEDERATION.md`/`DOCKER_PRODUCTION.md` at the repo
-  root are now just redirect stubs (same pattern as `WIKI.md`) kept for
-  backwards-compatible external links — don't edit their bodies, edit the
-  `docs/operator/` canonical versions instead.
+- Operator docs live only under `docs/operator/`; the old root-level
+  `ADMIN.md`/`BACKUP.md`/`FEDERATION.md`/`DOCKER_PRODUCTION.md`/`V1_0_CAVEATS.md`
+  files no longer exist, so don't link to them.

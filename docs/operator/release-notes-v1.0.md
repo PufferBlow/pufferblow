@@ -15,25 +15,34 @@ plan on it; don't tell users they have it.
 ### Messaging & community
 
 - ✅ Email/password accounts.
-- ✅ Servers, channels (text + voice + threads), invite links.
-- ✅ Roles with 26 granular privileges (per-server + per-channel
-  overrides).
-- ✅ 1:1 direct messages (group DMs are partial — see below).
+- ✅ A server with channels (text, voice, or mixed), channel
+  categories, pins, invite links and join requests. Message replies are
+  threaded to their parent message; there is no separate "thread
+  channel" type.
+- ✅ Roles with 31 granular privileges, granted server-wide. Built-in
+  roles are `owner`, `moderator` and `user` (the old `admin` role was
+  retired and its holders became moderators). Private channels use an
+  explicit member list rather than per-channel privilege overrides.
+- ✅ 1:1 direct messages. Group DMs are not supported — see below.
 - ✅ Message edit, delete, reply, reactions (emoji), markdown, file
   uploads (images, video, generic files; S3-compatible or local
   storage backends).
-- ✅ Server-side channel search (substring, scan-capped, returns
-  newest matches first). Indexed by Postgres FTS is **not** what's
-  shipping here — see Search below.
+- ✅ Server-side search in channels and DMs, with filters (sender,
+  mentions, has-link/file/image, date range). On Postgres it is ranked
+  full-text search over an indexed token column; see Search below for
+  what that does and doesn't cover.
 - ✅ First-class notification rows for mentions, persisted server-
   side, with mark-as-read and badge counts.
 
 ### Voice / video
 
 - ✅ Voice channels via a separate Pion-based Go SFU
-  (`media-sfu`). Tested to 1000 peers per instance.
+  (`media-sfu`). The default caps are 1000 peers per instance and 100
+  per room. These are limits, not measured capacity: the bundled stress
+  and soak tests exercise signaling only, not sustained media.
 - ✅ Opus audio, VP8/VP9 video at a configurable default profile
-  (720p target). Bitrate is configured, not adaptive — see below.
+  (720p target). The publisher's bitrate is configured, with only
+  limited feedback from receivers — see below.
 - ✅ Screen share — picks a screen via the browser's native chooser
   (single screen, no per-window selection). Includes system audio if
   the user opts in at the picker. Track-to-user binding goes through
@@ -41,13 +50,28 @@ plan on it; don't tell users they have it.
   shared screens render as video tiles above the participant grid.
 - ✅ PLI / FIR forwarding so receivers can ask the publisher for a
   fresh keyframe after packet loss.
+- ✅ REMB aggregation: the SFU takes the lowest bandwidth estimate
+  reported by a track's receivers and forwards it to the publisher.
+- ✅ 1:1 DM calls are peer-to-peer first, with an SFU fallback. The
+  clients sign the call's key material with a device identity key and
+  show a safety number. This does not make messages end-to-end
+  encrypted; see below.
 
 ### Federation
 
 - 🟡 ActivityPub for cross-instance DMs and follow / accept flows.
-  Works for typical loads; outbound delivery now retries with
-  exponential backoff on 5xx/network errors and inbox replays are
-  de-duplicated.
+  Works for typical loads. Outbound delivery makes up to 3 attempts
+  with exponential backoff (1s, 2s) on 5xx/network errors, in-process;
+  there is no persistent retry queue, so an activity that fails all 3
+  attempts is not retried later. Inbox replays are de-duplicated.
+- ✅ HTTP Signatures: outbound activities are signed, and inbound
+  activities must carry a valid signature (set
+  `[activitypub] require_http_signatures = false` to turn that off).
+- ✅ Instance policy: a federation mode (`open`, `allowlist`,
+  `closed`) and per-peer status (`federating`, `pending`, `limited`,
+  `blocked`), managed through `/api/v1/federation/peers`. Of the
+  per-peer switches only `media` is enforced today; `voice` and
+  `discover` are recorded but not acted on.
 - ⚠️ Real-time chat across instances has noticeable extra latency
   vs. local. This is a property of ActivityPub-over-HTTP, not a bug
   on our end.
@@ -59,12 +83,12 @@ plan on it; don't tell users they have it.
 
 - ✅ One-command Docker Compose stack
   (`docker-compose.prod.server.yml`) covering API + SFU + coturn +
-  Postgres. See [Docker](docker.md) for the
+  Postgres + memcached. See [Docker](docker.md) for the
   flow and `.env.server.example` for the variables you must set.
 - ✅ Healthchecked startup order: media-sfu waits on the API's
   `/readyz` so the bootstrap handshake doesn't race.
-- ✅ CLI admin tool (`pufferblow setup`, `pufferblow serve`,
-  `--backup`).
+- ✅ CLI admin tool (`setup`, `serve`, `migrate`, `doctor`,
+  `backup`, `storage`; see [Operations](operations.md)).
 - ⚠️ Bring-your-own TURN. STUN-only works for users on home/office
   NAT; users behind carrier-grade NAT or strict corporate firewalls
   will fail to join voice without TURN. The bundled coturn service
@@ -90,7 +114,9 @@ plan on it; don't tell users they have it.
   parameters with progressive IP blocking.
 - ✅ Sliding-window rate limiting with auth / upload / message
   endpoint tiers.
-- ✅ Storage backend with SSE-encrypted-at-rest on S3 paths.
+- ✅ Optional server-side encryption of stored files (AES-256-GCM),
+  for the local and S3 backends alike. It is off unless `sse_enabled`
+  is set, and the server holds the key.
 - ✅ Transport: TLS-only (see "What v1.0 deliberately doesn't do"
   below for what "TLS-only" excludes).
 
@@ -113,7 +139,8 @@ by joining the messages and keys tables. We don't ship this as
 their messages.
 
 Real E2EE for DMs (Signal Double Ratchet + key verification +
-multi-device sync + encrypted backup) is the headline v1.1 feature.
+multi-device sync + encrypted backup) is the headline v1.1 feature; see
+[the design proposal](../E2EE_DESIGN.md), which is not implemented.
 The architecture changes required mean we cannot ship a halfway
 version in v1.0.
 
@@ -124,44 +151,48 @@ v1.0 channel messages are TLS-in-transit + at-rest cipher only.
 **If you tell users their messages are E2EE today, you are
 misleading them.**
 
-### Search is substring, not FTS
+### Search: Postgres full-text, with caveats
 
-The earlier plan said "Postgres FTS for v1." That assumed plaintext
-messages on disk. Because messages are encrypted at rest, the
-server-side search path decrypts up to a configurable scan window
-(default 1000 newest messages) and substring-matches in process.
+On Postgres, each message is indexed at write time into a
+`search_tokens` column (a `tsvector` of the message text plus
+attachment file names) and searched with a ranked
+`plainto_tsquery('simple', ...)` query. That index holds the message
+words **in plaintext inside the database**, so it is a deliberate
+exception to "messages are encrypted at rest": anyone with database
+access can read the search index. Only the matching rows are decrypted.
 
-Practical implications:
+- ✅ Cost scales with the number of matches, not channel size.
+- ✅ Results are ranked, and files are findable by file name.
+- ❌ It is a `simple` text configuration: no stemming, and no
+  substring or prefix matching (searching `pass` won't find `password`).
+- ❌ Messages written before the index existed need
+  `migrate --backfill-search` to become searchable.
+- ❌ On SQLite (the test harness only) search falls back to
+  decrypt-and-substring over a scan window (default 1000 newest
+  messages, max 5000), and the response sets `truncated_scan: true`
+  when that window is exceeded. Production Postgres never takes this
+  path.
 
-- ✅ Fast and useful for normal channels.
-- ❌ A channel with 100k+ messages won't find old matches outside
-  the scan window. The response sets `truncated_scan: true` when
-  this happens.
-- ❌ No relevance ranking. Matches come back newest-first.
+### Group DMs are not supported
 
-Real FTS lands when either (a) we change the at-rest encryption
-model, or (b) we add a separate encrypted-but-searchable index
-(homomorphic / blind-token searchable encryption is a v1.1+
-research item, not a v1.1 commitment).
+Direct messages are strictly 1:1; the DM routes only admit the two
+participants. A multi-user DM surface does not exist yet.
 
-### Group DMs are partial
+### Voice: limited bitrate adaptation
 
-1:1 DMs work end-to-end. Multi-user DMs (a Discord-style "group
-DM" surface) is missing some UI plumbing and isn't a release
-blocker.
+The SFU forwards the publisher's single stream to every receiver; it
+does not re-encode or pick between layers. What it does do:
 
-### Voice: no bitrate adaptation
+- PLI / FIR keyframe requests are forwarded to the publisher, so
+  receivers recover after packet loss.
+- REMB estimates from a track's receivers are aggregated (minimum
+  wins) and sent to the publisher, so one slow receiver can throttle
+  the publisher's encoder for everyone.
+- Opus audio does not negotiate REMB, so this applies to video only.
 
-The SFU forwards the publisher's stream to all receivers at the
-publisher's configured bitrate. Receivers on slower connections get
-the same stream as everyone else.
-
-Concretely: REMB / TWCC pass-through to throttle a publisher down
-when one receiver is on a slow link is not in v1.0. PLI / FIR for
-keyframe recovery IS forwarded, so receivers recover after packet
-loss — they just can't ask the publisher to send less data.
-
-Full per-receiver simulcast / SVC is a v1.1+ architecture item.
+Not in v1.0: TWCC, and per-receiver simulcast / SVC, which would let a
+slow receiver get a lower layer without affecting the others. That is
+a v1.1+ architecture item.
 
 ### Other v1.1+ items
 
@@ -176,9 +207,9 @@ them, in v1.0:
 - Animated avatars, server themes, custom badges, animated banners,
   sound packs.
 - Public instance discovery directory.
-- HTTP Signatures on outbound ActivityPub (we send unsigned today;
-  some strict remote servers will reject these). The signing
-  infrastructure is a v1.1 hardening item.
+- Per-actor RSA key rotation for federation, and an admin UI for
+  approving follows (follows are auto-accepted).
+- Persistent, resumable ActivityPub delivery retries.
 
 ---
 
@@ -205,11 +236,12 @@ notes before upgrading.
 ## How to verify what your instance has
 
 ```bash
-# What version is the API claiming?
-curl -s http://localhost:7575/healthz | python -m json.tool
-
-# Is the SFU reachable from the API's perspective?
+# Overall status, database, and media-sfu health as the API sees them.
+# /healthz and /readyz return the same payload.
 curl -s http://localhost:7575/readyz | python -m json.tool
+
+# Config/schema health from the CLI:
+pufferblow doctor
 
 # Are ICE servers configured?
 docker compose logs pufferblow-media-sfu | grep "ICE server configured"

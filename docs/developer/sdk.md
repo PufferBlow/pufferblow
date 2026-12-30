@@ -2,8 +2,10 @@
 
 `pypufferblow` is the official Python SDK and bot framework for
 Pufferblow. It wraps the same REST + WebSocket API that the
-[reference client](client.md) uses, so anything the official
-client can do, a Python program using this SDK can do too.
+[reference client](client.md) uses. It trails the server in places:
+reactions over REST, message search, moderation, role management and
+local DMs are not wrapped yet (see the
+[SDK roadmap](https://github.com/PufferBlow/pypufferblow/blob/main/SDK_ROADMAP.md)).
 
 Source: [`PufferBlow/pypufferblow`](https://github.com/PufferBlow/pypufferblow).
 
@@ -108,9 +110,10 @@ bot.run()
 ```
 
 `bot.run()` handles sign-in, the WebSocket reconnect loop, and
-command dispatch. Decorated functions get a `ctx` with reply,
-edit, react, and channel-info shortcuts so commands don't have
-to thread the raw client through.
+command dispatch. Decorated functions get a `ctx` with reply and
+channel-info shortcuts so commands don't have to thread the raw
+client through. (Reacting is available on the realtime client, not
+on `ctx`.)
 
 ## Federation
 
@@ -132,7 +135,9 @@ codepath.
 
 - **Voice / WebRTC.** Voice is a browser-grade WebRTC flow
   that depends on `getUserMedia`, audio context, etc. A
-  headless Python bot can't currently join a voice channel.
+  headless Python bot can't currently join a voice channel. The SDK
+  can ring, answer and relay signals for 1:1 DM calls (`client.calls`),
+  but not carry media.
 - **OAuth.** Pufferblow auth is username + password →
   JWT today. If your bot needs SSO, that has to land
   server-side first.

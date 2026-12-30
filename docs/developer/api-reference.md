@@ -850,7 +850,7 @@ Server-side message search within a channel.
 
 ```
 GET /api/v1/channels/{channel_id}/search
-  ?auth_token=<token>&query=hello
+  ?auth_token=<token>&q=hello
 ```
 
 Returns:
@@ -865,9 +865,13 @@ Returns:
 }
 ```
 
-Scans up to ~200 matches. When `truncated_scan` is `true`, the
-channel was too large to scan exhaustively — clients should fall
-back to local filtering for completeness.
+On Postgres this is a ranked full-text search (`simple` configuration,
+whole words, no substring or prefix matching) that returns up to
+`limit` matches (default 20, max 50) and always reports
+`truncated_scan: false`. Only the SQLite test harness falls back to a
+decrypt-and-substring scan of the newest `scan_limit` messages (default
+1000, max 5000), where `truncated_scan: true` means older messages were
+not searched.
 
 #### Search filters
 
@@ -929,8 +933,8 @@ PUT    /api/v1/dms/conversations/{conversation_id}/messages/{message_id}/pin?aut
 DELETE /api/v1/dms/conversations/{conversation_id}/messages/{message_id}/pin?auth_token=<token>
 ```
 
-- **Search** is a substring search over the conversation's recent messages, newest first, with the same limits as
-  channel search (`q` 2 to 256 characters when given, `limit` 1 to 50) and the filters above. The response is
+- **Search** works the same way as channel search (ranked full-text on Postgres), with the same limits
+  (`q` 2 to 256 characters when given, `limit` 1 to 50) and the filters above. The response is
   `{ messages, query, scanned, truncated_scan }`.
 - **Pins**: either person may pin or unpin (there are no moderators in a private conversation). Both calls are
   idempotent; a conversation holds up to 50 (`409` past that), and a message from another conversation is `404`.

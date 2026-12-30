@@ -230,13 +230,13 @@ def channel_search_messages(
     author_type: str | None = None,
 ):
     """
-    Substring search across a channel's recent messages.
+    Search a channel's messages.
 
-    Messages are encrypted at rest, so the server decrypts up to ``scan_limit``
-    most-recent messages and returns up to ``limit`` matches, newest first.
-    For channels larger than ``scan_limit``, the response sets
-    ``truncated_scan: true`` and only the recent window is searched. True
-    full-text search across all history is a v1.1 item (see PUFFERBLOW_MVP.md).
+    On Postgres this is a ranked full-text search over the indexed
+    ``search_tokens`` column (whole words, ``simple`` configuration) and
+    ``truncated_scan`` is always false. On SQLite (tests only) the server
+    decrypts up to ``scan_limit`` most-recent messages and substring-matches
+    them; there ``truncated_scan: true`` means older messages were not searched.
 
     Args:
         auth_token: User's authentication token.
