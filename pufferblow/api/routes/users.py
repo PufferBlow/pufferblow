@@ -556,8 +556,8 @@ def update_profile_appearance_route(
             gets different default art. Useful for
             the 'I don't like my default' case.
         profile_settings: a (partial) object of profile customisation
-            choices: frame, tone, tone2, card_theme, banner_pattern,
-            name_font, motion and sections. Only the keys sent change; see
+            choices: frame, colours, card theme and effect, banner
+            pattern, name style, links, sections and so on. Only the keys sent change; see
             ``pufferblow.services.appearance.profile_settings`` for the allowed values.
     """
     user_id = get_current_user(auth_token)

@@ -508,6 +508,17 @@ class DatabaseHandler(
                 "retire-admin migration skipped due to error: {err}", err=str(exc)
             )
 
+        # Privileges nothing checks leave the catalog (once).
+        try:
+            from pufferblow.database.schema import live_privileges
+
+            with self.database_engine.begin() as conn:
+                live_privileges.apply(conn)
+        except Exception as exc:
+            logger.warning(
+                "privilege clean-up skipped due to error: {err}", err=str(exc)
+            )
+
         # Disappearing-DMs migration: adds messages.expires_at and
         # ensures the dm_conversation_settings table is in place
         # (the SQLAlchemy create_all run above handles fresh
@@ -3188,14 +3199,28 @@ class DatabaseHandler(
             return role
 
     def delete_role(self, role_id: str) -> bool:
-        """Delete a custom role."""
+        """Delete a custom role and take it off everyone who holds it.
+
+        Someone left with no role gets the default one. Both happen in one transaction.
+        """
+        holders: list[str] = []
         with self.database_session() as session:
-            stmt = delete(Roles).where(Roles.role_id == role_id)
-            result = session.execute(stmt)
-            session.commit()
+            result = session.execute(delete(Roles).where(Roles.role_id == role_id))
             deleted = bool(result.rowcount)
+            if deleted:
+                for (user,) in session.execute(select(Users)).all():
+                    held = list(user.roles_ids or [])
+                    if role_id in held:
+                        user.roles_ids = [r for r in held if r != role_id] or [
+                            DEFAULT_ROLE_ID
+                        ]
+                        holders.append(str(user.user_id))
+            session.commit()
         if deleted:
             self._invalidate_role_cache(role_id)
+            for user_id in holders:
+                self._invalidate_user_cache(user_id)
+                self._invalidate_user_privileges_cache(user_id)
         return deleted
 
     def count_users_for_role(self, role_id: str) -> int:
@@ -5391,24 +5416,6 @@ class DatabaseHandler(
         """
         # Default privileges data
         default_privileges = [
-            # User Management
-            {
-                "id": "create_users",
-                "name": "Create Users",
-                "category": "user_management",
-            },
-            {
-                "id": "delete_users",
-                "name": "Delete Users",
-                "category": "user_management",
-            },
-            {"id": "edit_users", "name": "Edit Users", "category": "user_management"},
-            {"id": "view_users", "name": "View Users", "category": "user_management"},
-            {
-                "id": "reset_user_tokens",
-                "name": "Reset User Tokens",
-                "category": "user_management",
-            },
             # Channel Management
             {
                 "id": "create_channels",
@@ -5446,16 +5453,6 @@ class DatabaseHandler(
                 "name": "Delete Messages",
                 "category": "message_management",
             },
-            {
-                "id": "edit_messages",
-                "name": "Edit Messages",
-                "category": "message_management",
-            },
-            {
-                "id": "view_messages",
-                "name": "View Messages",
-                "category": "message_management",
-            },
             # Server Management
             {
                 "id": "manage_server_settings",
@@ -5464,7 +5461,7 @@ class DatabaseHandler(
             },
             {
                 "id": "manage_server_privileges",
-                "name": "Manage Server Privileges",
+                "name": "Manage Roles",
                 "category": "server_management",
             },
             {
@@ -5547,11 +5544,6 @@ class DatabaseHandler(
                 "name": "Server Owner",
                 "privileges": [
                     # All privileges for owner
-                    "create_users",
-                    "delete_users",
-                    "edit_users",
-                    "view_users",
-                    "reset_user_tokens",
                     "create_channels",
                     "delete_channels",
                     "edit_channels",
@@ -5559,8 +5551,6 @@ class DatabaseHandler(
                     "view_private_channels",
                     "send_messages",
                     "delete_messages",
-                    "edit_messages",
-                    "view_messages",
                     "manage_server_settings",
                     "manage_server_privileges",
                     "manage_storage",
@@ -5585,20 +5575,16 @@ class DatabaseHandler(
                 "name": "Moderator",
                 "privileges": [
                     # Moderation and basic management
-                    "view_users",
                     "create_channels",
                     "edit_channels",
                     "manage_channel_users",
                     "send_messages",
                     "delete_messages",
-                    "edit_messages",
-                    "view_messages",
                     "view_private_channels",
                     "ban_users",
                     "mute_users",
                     "moderate_content",
                     "upload_files",
-                    "view_files",
                     "manage_invites",
                     "manage_join_requests",
                     "kick_users",
@@ -5610,10 +5596,7 @@ class DatabaseHandler(
                 "privileges": [
                     # Basic user privileges
                     "send_messages",
-                    "view_messages",
                     "upload_files",
-                    "view_files",
-                    "view_users",
                 ],
             },
         ]

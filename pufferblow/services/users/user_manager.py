@@ -553,7 +553,7 @@ class UserManager:
                 roles = self._resolve_roles(role_ids)
                 shared[role_ids] = (
                     roles,
-                    sorted({p for r in roles for p in (r.get("privileges_ids") or [])}),
+                    sorted(self._privileges_of(roles)),
                 )
             roles, privileges = shared[role_ids]
             # Copies: callers may change what they are given, and it is shared between people.
@@ -706,11 +706,21 @@ class UserManager:
                     "privileges_ids": list(role.privileges_ids or []),
                     "is_system": self.database_handler.is_system_role(role.role_id),
                     "badge": effective_badge(
-                        role.role_id, getattr(role, "badge", None)
+                        role.role_id,
+                        getattr(role, "badge", None),
+                        role.privileges_ids or [],
                     ),
                 }
             )
         return resolved_roles
+
+    def _privileges_of(self, roles: list[dict]) -> set[str]:
+        """What these roles allow together, on top of what the default role allows everyone."""
+        base = self.database_handler.get_role(role_id=DEFAULT_ROLE_ID)
+        privilege_ids = set(base.privileges_ids or []) if base is not None else set()
+        for role in roles:
+            privilege_ids.update(role.get("privileges_ids") or [])
+        return privilege_ids
 
     def get_user_privileges(self, user_id: str) -> set[str]:
         """Return the effective privilege set for a user.
@@ -737,9 +747,7 @@ class UserManager:
                 # set for the caller's contract.
                 return set(cached)
 
-        privilege_ids: set[str] = set()
-        for role in self.get_user_roles(user_id=user_id):
-            privilege_ids.update(role.get("privileges_ids") or [])
+        privilege_ids = self._privileges_of(self.get_user_roles(user_id=user_id))
 
         if not database_uri.startswith("sqlite://"):
             from pufferblow.core.cache.memcache import (

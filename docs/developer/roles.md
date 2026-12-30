@@ -8,7 +8,7 @@ rather than relying on a hardcoded list.
 
 ## Role model
 
-Every instance is seeded with three immutable **system roles**:
+Every instance is seeded with three **system roles**:
 
 - `owner`
 - `moderator`
@@ -18,8 +18,9 @@ There is no built-in `admin` role: it was retired, and existing
 holders were converted to `moderator`. The id `admin` is reserved, so
 a custom role cannot take it.
 
-System roles can't be deleted or edited through the instance
-role-management API. Owners can create additional **custom
+System roles can't be deleted. `moderator` and `user` can be edited;
+`owner` can't, so nobody can lock themselves out. What `user` allows
+applies to every member, whatever other roles they hold. Owners can create additional **custom
 roles** by composing privileges from the catalog below. Custom
 roles remain local to the instance that created them.
 
@@ -29,8 +30,6 @@ Roles are composed from these privilege identifiers:
 
 ### Users
 
-- `create_users` · `delete_users` · `edit_users` · `view_users`
-- `reset_user_tokens`
 - `ban_users` · `mute_users` · `kick_users`
 
 ### Channels
@@ -40,8 +39,7 @@ Roles are composed from these privilege identifiers:
 
 ### Messages
 
-- `send_messages` · `edit_messages` · `delete_messages` ·
-  `view_messages`
+- `send_messages` · `delete_messages`
 - `moderate_content`
 
 ### Files & storage
@@ -58,7 +56,8 @@ Roles are composed from these privilege identifiers:
 - `manage_stickers`
 - `manage_invites` · `manage_join_requests`
 
-That is 31 privileges in total. Privileges are granted server-wide;
+That is 24 privileges in total. Seven older ones that nothing checked were
+removed; an existing database loses them on its next start. Privileges are granted server-wide;
 private channels use a per-channel member list rather than per-channel
 privilege overrides.
 
@@ -88,8 +87,9 @@ Custom roles affect real server behavior, not just UI badges:
 | `manage_channel_users` | Private-channel membership changes |
 | `view_private_channels` | Private-channel visibility and access |
 | `delete_messages` | Moderation deletion |
+| `manage_server_privileges` | Create, edit, delete and assign roles, within what the holder can do |
 | `manage_server_settings` | Server info + runtime-config changes |
-| `view_server_stats` | Activity metrics + overview |
+| `view_server_stats` | Activity metrics, overview and health |
 | `view_audit_logs` | Recent activity log access |
 | `manage_blocked_ips` | List / block / unblock IPs |
 | `upload_files` / `view_files` / `delete_files` / `manage_storage` | Storage operations |
@@ -110,12 +110,18 @@ Role management lives under `/api/v1/system`:
 
 Current rules:
 
-- Any authenticated user can list roles and the privilege
-  catalog (the client needs this to render).
-- Only the **instance owner** can create, edit, delete, or
-  assign roles.
-- The `owner` role cannot be assigned through the editor.
-- System roles remain immutable.
+- Any authenticated user can list roles.
+- The owner, and anyone holding `manage_server_privileges`, can list
+  the privilege catalog and create, edit, delete and assign roles.
+- Someone who is not the owner can only touch a role, or hand out a
+  privilege, when they hold every privilege involved themselves. They
+  can't change the owner's roles.
+- The `owner` role can't be edited, deleted or assigned.
+- Deleting a role takes it off its holders. They keep their other roles.
+- A badge's shape follows the role: spined when it holds `ban_users`,
+  `mute_users` or `moderate_content`, a rounded square otherwise. The
+  `tier` a client sends is ignored.
+- Each role in the list says whether it `can_edit` and `can_delete`.
 
 ## Client behavior
 

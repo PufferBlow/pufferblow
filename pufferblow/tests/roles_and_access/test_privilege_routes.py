@@ -243,8 +243,8 @@ def test_storage_privileges_gate_list_file_info_delete_and_cleanup(
         json={"auth_token": member_token, "subdirectory": "files"},
     )
 
-    assert denied_list.status_code == 200
-    assert denied_file_info.status_code == 200
+    assert denied_list.status_code == 403
+    assert denied_file_info.status_code == 403
     assert denied_delete.status_code == 403
     assert denied_cleanup.status_code == 403
     assert managed_file.exists()  # the refused delete left it alone

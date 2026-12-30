@@ -379,22 +379,28 @@ there is an upload to go back to. See
 #### Profile customisation
 
 `profile_settings` is the one surface a person is allowed to paint. Every
-option is a choice from a short list (never free text or a free colour), so
-any client can render a profile and none can be made unreadable. Send only
-the keys that change; `sections` merges one section at a time. A person who
+look is a choice from a short list (never a free colour), so any client can
+render a profile and none can be made unreadable; the only thing typed is
+`links`. Send only the keys that change; `sections` merges one section at a
+time, and `links` is replaced whole. A person who
 chose nothing has the defaults, and `profile_settings` in a profile is
 always the complete object.
 
 | Key | Values | Default |
 | --- | --- | --- |
 | `expression` | the face the avatar wears: `default`, `happy`, `wink`, `sleepy`, `surprised`, `grumpy`, or `null` (derive it from the handle) | `null` |
-| `frame` | `none`, `ring`, `spines`, `bubbles` (drawn around the avatar) | `none` |
-| `tone` | `brass`, `coral`, `rose`, `violet`, `sky`, `sage`, or `null` (derive it from the handle) | `null` |
-| `tone2` | same as `tone`; the second colour of a `duo` card or banner | `null` |
-| `card_theme` | `mono` (no tint), `tinted` (the colour mixed into the card), `duo` (fading into `tone2`) | `mono` |
-| `banner_pattern` | `ripple`, `burst`, `halftone`, `crowd`, `duo` (a gradient from `tone` to `tone2`), or `null` (derive it from the handle). An uploaded banner is `banner_kind: "image"`. | `null` |
-| `name_font` | `marcellus`, `barlow`, `condensed` | `barlow` |
-| `motion` | `puff`, `still` (whether the avatar moves on hover) | `puff` |
+| `frame` | `none`, `ring`, `duo` (a ring in both colours), `glow`, `spines`, `fins`, `scales`, `bubbles` (drawn around the avatar) | `none` |
+| `tone` | `brass`, `coral`, `rose`, `violet`, `sky`, `sage`, the neutrals `paper`, `silver`, `ash`, or `null` (derive it from the handle) | `null` |
+| `tone2` | same as `tone`; the second colour of anything drawn in two | `null` |
+| `card_theme` | `mono` (no tint), `ink` (near black), `tinted` (the colour mixed into the card), `fade` (the colour fading out down the card), `duo` (fading into `tone2`) | `mono` |
+| `banner_pattern` | `ripple`, `burst`, `halftone`, `crowd`, `duo` (a gradient from `tone` to `tone2`), `bubbles`, `school`, `peek`, `fish`, `rings`, `plain`, or `null` (derive it from the handle). An uploaded banner is `banner_kind: "image"`. | `null` |
+| `banner_focus` | `top`, `center`, `bottom`: the part of an uploaded banner to keep in view when cropping | `center` |
+| `card_effect` | `none`, `bubbles`, `school`, `ripple`: what drifts over the card, behind the text | `none` |
+| `name_font` | `marcellus`, `barlow`, `condensed`, `mono` | `barlow` |
+| `name_effect` | `plain`, `colour` (`tone`), `gradient` (`tone` to `tone2`), `glow` | `plain` |
+| `nameplate` | `none`, `tint` (both colours), `pattern` (the banner pattern): what sits behind the person's row in a member list | `none` |
+| `links` | up to 4 of `{ label, url }`: a label of at most 30 characters (may be empty) and an `http(s)` address of at most 200, without credentials | `[]` |
+| `motion` | `puff`, `still` (whether the avatar and the card effect move) | `puff` |
 | `sections` | `{ play, mains, accounts, badges }`, each `true`/`false` | play, mains, badges on |
 
 Choosing an `expression` or a `tone` also moves the hosted default art: while
@@ -406,7 +412,7 @@ replaced, and clearing the choice (`null`) returns to the art the account was
 given. Clients mix the chosen colour into a dark card at a low, fixed strength, so
 white text stays readable whatever is chosen. The update is all-or-nothing:
 an unknown key or a value outside its list is a 400 (`validation.field_range`)
-whose `details.field` names it (`sections.play`, `tone`, ...), and nothing is
+whose `details.field` names it (`sections.play`, `tone`, `links.0.url`, ...), and nothing is
 saved, including any `accent_color` or kind sent with it.
 
 #### Default avatars and banners
@@ -1309,10 +1315,18 @@ from a short list (nothing else is accepted, and an update is all or nothing):
 | --- | --- |
 | `icon_style` | `initials`, `crop`, `bubble`, `school` |
 | `tone`, `tone2` | `brass`, `coral`, `rose`, `violet`, `sky`, `sage` |
-| `banner_pattern` | `ripple`, `burst`, `halftone`, `crowd`, `duo` |
+| `icon_face` | `default`, `happy`, `wink`, `sleepy`, `surprised`, `grumpy`; drawn in place of `icon_style` |
+| `banner_pattern` | `ripple`, `burst`, `halftone`, `crowd`, `duo`, `bubbles`, `school`, `peek`, `fish`, `rings`, `plain` |
+| `banner_fill` | `solid`, `gradient` (`tone` running into `tone2` under the pattern) |
+| `banner_height` | `compact`, `regular`, `tall` |
+| `banner_focus` | `top`, `center`, `bottom`: the part of an uploaded banner kept in view |
+| `banner_line` | `address`, `members`, `none`: the line under the server's name |
+| `name_font` | `marcellus`, `barlow`, `condensed` |
+| `theme` | `mono`, `tinted`, `duo`: how much of the colour the channel list takes |
 
-`null` puts a setting back to the one derived from the server's id, which is what
-clients draw until the owner chooses. The reply and `GET /system/server-info` carry
+`null` puts a setting back to its default, which is what clients draw until the
+owner chooses; for the icon style, colours and pattern that is the one derived from
+the server's id. The reply and `GET /system/server-info` carry
 the whole `look` object. A bad value is a 400 whose `details.field` names it.
 
 ### `GET /api/v1/system/instance-health`

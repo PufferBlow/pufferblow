@@ -71,25 +71,37 @@ class RoleBadgeError(ValueError):
         self.field = field
 
 
-def effective_badge(role_id: str, stored: Any) -> dict[str, Any] | None:
-    """The badge a role is shown with: the one stored, else the built-in one for its id, else none."""
+def can_moderate(privileges_ids: list[str] | set[str] | tuple[str, ...]) -> bool:
+    return bool(MODERATION_PRIVILEGES & set(privileges_ids))
+
+
+def effective_badge(
+    role_id: str, stored: Any, privileges_ids: list[str]
+) -> dict[str, Any] | None:
+    """The badge a role is shown with: the one stored, else the built-in one for its id, else none.
+
+    The shape is never a choice: it says whether the role can moderate right now.
+    """
     if isinstance(stored, dict) and stored:
-        return {
+        badge = {
             key: stored.get(key)
             for key in ("tier", "tone", "glyph", "image_url")
             if stored.get(key) is not None
         }
-    return dict(BUILT_IN_BADGES[role_id]) if role_id in BUILT_IN_BADGES else None
-
-
-def can_moderate(privileges_ids: list[str] | set[str] | tuple[str, ...]) -> bool:
-    return bool(MODERATION_PRIVILEGES & set(privileges_ids))
+    elif role_id in BUILT_IN_BADGES:
+        badge = dict(BUILT_IN_BADGES[role_id])
+    else:
+        return None
+    badge["tier"] = (
+        "staff" if role_id == "owner" or can_moderate(privileges_ids) else "community"
+    )
+    return badge
 
 
 def check_badge(raw: Any, privileges_ids: list[str]) -> dict[str, Any]:
     """The badge to store, or ``RoleBadgeError`` naming what is wrong.
 
-    The staff tier needs a moderation privilege on the role, so a custom community role cannot be made to
+    The tier follows the role's privileges whatever was sent, so a custom community role cannot be made to
     look like a moderator.
     """
     if not isinstance(raw, dict):
@@ -107,11 +119,7 @@ def check_badge(raw: Any, privileges_ids: list[str]) -> dict[str, Any]:
         )
     if tier not in CHOOSABLE_TIERS:
         raise RoleBadgeError("tier", f"tier must be one of {list(CHOOSABLE_TIERS)}.")
-    if tier == "staff" and not can_moderate(privileges_ids):
-        raise RoleBadgeError(
-            "tier",
-            "The staff shape is for roles that can moderate: give the role a moderation privilege first.",
-        )
+    tier = "staff" if can_moderate(privileges_ids) else "community"
 
     tone = raw.get("tone")
     if tone not in TONES:

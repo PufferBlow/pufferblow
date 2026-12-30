@@ -81,7 +81,7 @@ def test_the_face_colour_and_pattern_can_go_back_to_the_ones_derived_from_the_ha
             "card_theme",
         ),  # only the face, the colours and the pattern may be null
         ({"expression": "furious"}, "expression"),
-        ({"name_font": "mono"}, "name_font"),
+        ({"name_font": "papyrus"}, "name_font"),
         ({"name_font": "comic sans"}, "name_font"),
         ({"motion": "spin"}, "motion"),
         (
@@ -92,12 +92,40 @@ def test_the_face_colour_and_pattern_can_go_back_to_the_ones_derived_from_the_ha
         ({"sections": {"play": "yes"}}, "sections.play"),
         ({"sections": "all"}, "sections"),
         ({"frame": 3}, "frame"),
+        ({"card_effect": "fireworks"}, "card_effect"),
+        ({"name_effect": None}, "name_effect"),
+        ({"tone": "ink"}, "tone"),  # too dark to read as a name
+        ({"links": "https://example.org"}, "links"),
+        ({"links": [{"label": "a", "url": "https://example.org"}] * 5}, "links"),
+        ({"links": ["https://example.org"]}, "links.0"),
+        ({"links": [{"url": "https://example.org", "icon": "x"}]}, "links.0"),
+        ({"links": [{"label": "no address"}]}, "links.0"),
+        ({"links": [{"label": "x" * 31, "url": "https://a.org"}]}, "links.0.label"),
+        ({"links": [{"url": "https://a.org/" + "x" * 200}]}, "links.0.url"),
+        ({"links": [{"url": "javascript:alert(1)"}]}, "links.0.url"),
+        ({"links": [{"url": "data:text/html,hi"}]}, "links.0.url"),
+        ({"links": [{"url": "example.org"}]}, "links.0.url"),
+        ({"links": [{"url": "https://me:pw@example.org"}]}, "links.0.url"),
+        ({"links": [{"url": "https://exa mple.org"}]}, "links.0.url"),
+        ({"links": [{"url": "https://example.org:port"}]}, "links.0.url"),
     ],
 )
 def test_anything_outside_the_lists_is_refused_and_names_the_field(changes, field):
     with pytest.raises(ProfileSettingsError) as caught:
         merge_profile_settings(None, changes)
     assert caught.value.field == field
+
+
+def test_links_are_trimmed_and_replaced_whole():
+    first = merge_profile_settings(
+        None, {"links": [{"label": " Site ", "url": " https://example.org/me "}]}
+    )
+    assert first["links"] == [{"label": "Site", "url": "https://example.org/me"}]
+    second = merge_profile_settings(first, {"links": [{"url": "http://b.example"}]})
+    assert second["links"] == [{"label": "", "url": "http://b.example"}]
+    assert merge_profile_settings(second, {"links": []})["links"] == []
+    assert merge_profile_settings(first, {"frame": "ring"})["links"] == first["links"]
+    assert DEFAULT_PROFILE_SETTINGS["links"] == []  # never the shared default list
 
 
 def test_one_bad_value_refuses_the_whole_update():
@@ -390,6 +418,32 @@ def test_clearing_the_choice_goes_back_to_the_art_the_account_was_given(
         after["avatar_url"] == before["avatar_url"]
         and after["banner_url"] == before["banner_url"]
     )
+
+
+def test_the_richer_choices_are_saved_and_a_neutral_colour_moves_the_default_art(
+    client: TestClient, account
+):
+    chosen = {
+        "frame": "fins",
+        "tone": "paper",
+        "tone2": "ash",
+        "card_theme": "fade",
+        "card_effect": "school",
+        "banner_focus": "top",
+        "name_font": "mono",
+        "name_effect": "gradient",
+        "nameplate": "pattern",
+        "links": [{"label": "Site", "url": "https://example.org"}],
+    }
+    reply = client.put(
+        "/api/v1/users/profile/appearance",
+        json={"auth_token": account.auth_token, "profile_settings": chosen},
+    )
+    assert reply.status_code == 200, reply.text
+
+    profile = _profile(client, account.auth_token)
+    assert chosen.items() <= profile["profile_settings"].items()
+    assert profile["avatar_url"].endswith("-paper.svg")
 
 
 def test_a_chosen_face_does_not_overwrite_an_uploaded_avatar(
