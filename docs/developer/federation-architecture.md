@@ -12,7 +12,9 @@ the decisions at the end are made. Operating a federated instance is covered in
   what it accepts.
 - **The core speaks one language, adapters speak the others.** Feature code never sees ActivityPub. Differences between
   other software live in small *dialect* adapters that change the shape of documents and never the rules.
-- **Standard shapes first.** A peer we know nothing about gets plain ActivityStreams and FEPs.
+- **Standard shapes first.** A peer we know nothing about gets plain ActivityStreams and FEPs. Of the FEPs used here,
+  only 1b12 is final; 7888, bebd and 5219 are drafts and may change. FEP-1b12 was written for forums, so using it for
+  chat goes beyond what it describes.
 - **Off by default.** No channel leaves the server unless its owner turns that on.
 
 ## Today
@@ -59,8 +61,12 @@ exists only for software that has no other way in. A person who is both is one m
 | Channel | `OrderedCollection` with `name`, `attributedTo` the community | `/ap/community/channels/{channel_id}` |
 | Message | `Note`; `audience` = community, `context` = channel ([FEP-7888](https://codeberg.org/fediverse/fep/src/branch/main/fep/7888/fep-7888.md)) | `{author's server}/ap/objects/{message_id}` |
 | Members | `followers` collection of the community | `/ap/community/followers` |
-| Invite | [FEP-bebd](https://codeberg.org/fediverse/fep/src/branch/main/fep/bebd/fep-bebd.md), `invite:{code}@host` over WebFinger | |
-| Roles and permissions | [FEP-5219](https://codeberg.org/fediverse/fep/src/branch/main/fep/5219/fep-5219.md) `affiliations` | `/ap/community/affiliations` |
+| Moderators | `attributedTo` collection of the community (FEP-1b12) | `/ap/community/moderators` |
+| Invite | [FEP-bebd](https://codeberg.org/fediverse/fep/src/branch/main/fep/bebd/fep-bebd.md), an `InviteCode` object, found by `invite:{code}@host` over WebFinger | `/ap/community/invites/{code}` |
+| Roles and permissions | [FEP-5219](https://codeberg.org/fediverse/fep/src/branch/main/fep/5219/fep-5219.md) `affiliations`: owner is `admin`, `moderator`, user is `member`, banned is `outcast` | `/ap/community/affiliations` |
+
+FEP-5219 describes permissions for a whole group (`canView`, `canCreate`), not per channel. Per-channel rules stay on
+the host, which simply refuses what is not allowed.
 
 **Why channels are not actors.** One actor per server means one key, one inbox, one membership list and one follow. It
 is what FEP-1b12 software and Harmony do. Shoot makes each channel a `Group` and the server an `Organization`; see
@@ -97,13 +103,15 @@ class Dialect:
   software name does not lose messages.
 - **Dialects cannot grant anything.** They return a request; the same trust and permission checks then run for all.
 - **Extra properties are additive.** Harmony's channel list on the `Group` document is ignored by everyone else.
-- **Signatures are pluggable** in `trust`: draft-cavage RSA now, RFC 9421 next, Ed25519 when a target needs it.
+- **Signatures are pluggable** in `trust`: draft-cavage RSA now, RFC 9421 next, Ed25519 when a target needs it (also what
+  FEP-8b32 object proofs use, which would let a relayed activity be verified on its own).
 
 ## Flows
 
-**Join.** `Follow` or `Join` sent to the community becomes one *join request*, with the invite code taken from
-`instrument` (FEP-bebd) or `harmony:inviteCode`. The existing join policy answers it: `Accept`, `Reject`, or wait for a
-moderator. `Undo` or `Leave` ends the membership. A plain `Follow` of a private community is refused.
+**Join.** `Follow` or `Join` sent to the community becomes one *join request*. An invite arrives in `instrument` as the
+ID of an `InviteCode` (FEP-bebd) or as `harmony:inviteCode`; Shoot puts `code@host` there, which its adapter would
+translate. The existing join policy answers: `Accept`, `Reject`, or wait for a moderator. `Undo` or `Leave` ends the
+membership. A community that needs approval says so (`manuallyApprovesFollowers`, and FEP-5219 `canView` when private).
 
 **Post from outside.**
 
@@ -115,7 +123,10 @@ community ── Announce ──▶ every other server with a member who can see
 ```
 
 **Post from inside** follows the last line only. **Edit, delete, reaction** follow the same path, with an ownership
-check in place of the posting check. A moderator's deletion is a `Delete` from the community.
+check in place of the posting check. A moderator's deletion is a `Delete` announced by the community.
+
+FEP-1b12 requires the activity inside an `Announce` to be exactly what was received. The host therefore keeps the
+original document (encrypted, as stored activities are now) and relays it untouched; it does not rebuild it.
 
 **What is announced** depends on the dialect:
 
