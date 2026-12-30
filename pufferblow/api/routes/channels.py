@@ -42,6 +42,7 @@ from pufferblow.realtime.protocol.events import (
     CHANNEL_UPDATED,
     DomainEvent,
 )
+from pufferblow.services.channels.channel_rules import settings_not_for
 
 # Create router for channel-related endpoints
 router = APIRouter(prefix="/api/v1/channels")
@@ -283,7 +284,9 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
     Update an existing channel (admin/owner only).
 
     Mutable fields: ``channel_name`` (must not collide with another
-    existing channel), ``is_private``. The channel's ``channel_type``
+    existing channel), ``is_private``, topic, category, position, and
+    the rules its type has (slow mode for text; a people limit and
+    sound quality for voice; 400 for one it does not have). The channel's ``channel_type``
     (text vs voice) is intentionally NOT mutable here — flipping the
     medium would orphan existing messages or participant rows
     depending on the direction. To change a channel's type, delete
@@ -316,6 +319,16 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
                 detail="Channel name already exists, please choose a different name.",
             )
 
+    # A setting the channel's type does not have would be stored and never do anything, so it is refused.
+    misplaced = settings_not_for(
+        existing.channel_type, request.model_dump(exclude_none=True)
+    )
+    if misplaced:
+        raise exceptions.HTTPException(
+            status_code=400,
+            detail=f"A {existing.channel_type} channel has no {', '.join(misplaced)}.",
+        )
+
     # `category_id` can be sent as null to take a channel out of its category, which a missing field cannot say.
     category_id = request.category_id
     if "category_id" in request.model_fields_set:
@@ -334,6 +347,9 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
         topic=None if request.topic is None else request.topic.strip(),
         category_id=category_id,
         position=request.position,
+        slow_mode_seconds=request.slow_mode_seconds,
+        user_limit=request.user_limit,
+        audio_quality=request.audio_quality,
     )
     if updated is None:
         raise exceptions.HTTPException(
@@ -368,6 +384,9 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
                     "topic": updated.topic,
                     "category_id": updated.category_id,
                     "position": updated.position,
+                    "slow_mode_seconds": updated.slow_mode_seconds,
+                    "user_limit": updated.user_limit,
+                    "audio_quality": updated.audio_quality,
                 },
                 channel_id=channel_id,
             )

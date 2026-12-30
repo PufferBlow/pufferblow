@@ -9,6 +9,8 @@ caller does that after the work has been committed.
 
 from __future__ import annotations
 
+import math
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -35,6 +37,8 @@ from pufferblow.services.principals.principal import Principal
 #: Who may use ``@everyone``: the privilege the owner, administrators and moderators share (and
 #: regular members lack), so it needs no new role data on instances that already exist.
 EVERYONE_PRIVILEGE = "moderate_content"
+#: Who slow mode does not hold back.
+SLOW_MODE_EXEMPT_PRIVILEGE = "moderate_content"
 
 #: ``(max_message_length, max_total_attachment_mb)``
 MessagePolicy = Callable[[], tuple[int, int]]
@@ -104,6 +108,24 @@ class MessageService:
             )
         return row
 
+    def _require_slow_mode_turn(self, principal: Principal, channel_id: str) -> None:
+        """Hold back a sender who spoke too recently in a channel with slow mode. Moderators are exempt."""
+        channel = self._channels.get_channel(channel_id=channel_id)
+        wait = int(getattr(channel, "slow_mode_seconds", 0) or 0)
+        if wait <= 0 or principal.has(SLOW_MODE_EXEMPT_PRIVILEGE):
+            return
+        left = self._db.claim_slow_mode_turn(
+            channel_id, str(principal.id), wait, time.time()
+        )
+        if left > 0:
+            seconds = math.ceil(left)
+            raise ApiError(
+                ErrorCode.CHANNELS_SLOW_MODE,
+                user_message=f"Slow mode is on. You can send again in {seconds} {'second' if seconds == 1 else 'seconds'}.",
+                details={"slow_mode_seconds": wait},
+                retry_after_seconds=seconds,
+            )
+
     # ── create ─────────────────────────────────────────────────
 
     def create(
@@ -140,6 +162,9 @@ class MessageService:
             self._load_message(channel_id, reply_to_message_id)
 
         attachment_objects = list(attachments) + self._resolve_stickers(sticker_ids)
+
+        # Last of the checks, so a message refused for another reason does not use up the turn.
+        self._require_slow_mode_turn(principal, channel_id)
 
         # ``sender_id`` on the row is always the owning user (bots have no row of
         # their own for that FK to target); ``sender_bot_id`` records which bot, if

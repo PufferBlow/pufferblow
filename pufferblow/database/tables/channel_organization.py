@@ -1,10 +1,10 @@
-"""How channels are organised: the categories they sit in, and the messages pinned in them."""
+"""What channels carry besides messages: categories, pins, and when each person last spoke (for slow mode)."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Integer, String
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.database.tables.declarative_base import Base
@@ -49,3 +49,21 @@ class PinnedMessages(Base):
         nullable=False,
         default=lambda: datetime.now(UTC),
     )
+
+
+class ChannelSlowMode(Base):
+    """When someone last sent a message in a channel that has slow mode on.
+
+    Kept apart from ``messages`` because a client may choose a message's ``sent_at``, and deleting a message
+    must not end the wait.
+    """
+
+    __tablename__ = "channel_slow_mode"
+
+    channel_id: Mapped[str] = mapped_column(
+        String, ForeignKey("channels.channel_id", ondelete="CASCADE"), primary_key=True
+    )
+    #: The principal's id: a user, or ``bot:<id>``.
+    sender_id: Mapped[str] = mapped_column(String, primary_key=True)
+    #: Seconds since the epoch, by the server's clock.
+    last_sent_at: Mapped[float] = mapped_column(Float, nullable=False)
