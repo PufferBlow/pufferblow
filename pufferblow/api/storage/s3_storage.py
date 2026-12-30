@@ -180,7 +180,10 @@ class S3StorageBackend(StorageBackend):
         try:
             # Get bucket location
             location = self.s3_client.get_bucket_location(Bucket=self.bucket_name)
-            region = location.get("LocationConstraint", "us-east-1")
+            # S3 reports us-east-1 as a null (or missing) constraint, and the legacy name "EU" for eu-west-1.
+            region = location.get("LocationConstraint") or "us-east-1"
+            if region == "EU":
+                region = "eu-west-1"
 
             # Count objects and calculate size (this is expensive for large buckets)
             total_size = 0
