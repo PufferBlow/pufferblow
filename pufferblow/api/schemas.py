@@ -223,35 +223,6 @@ class ChannelOperationsQuery(BaseModel):
 # ============================================================================
 
 
-class VoiceChannelJoinRequest(BaseModel):
-    """VoiceChannelJoinRequest class."""
-    auth_token: str
-
-
-class VoiceChannelJoinResponse(BaseModel):
-    """VoiceChannelJoinResponse class."""
-    status_code: int
-    channel_id: str | None = None
-    user_id: str | None = None
-    participants: int | None = None
-    participant_count: int | None = None
-    webrtc_config: dict | None = None
-    token: str | None = None
-    room_name: str | None = None
-    proxy: bool | None = None
-    error: str | None = None
-
-
-class VoiceChannelStatusResponse(BaseModel):
-    """VoiceChannelStatusResponse class."""
-    status_code: int
-    channel_id: str
-    room_name: str | None = None
-    participants: list = []
-    participant_count: int = 0
-    error: str | None = None
-
-
 class VoiceSessionCreateRequest(BaseModel):
     """Create or join a voice session request."""
 

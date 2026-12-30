@@ -86,3 +86,10 @@ def test_internal_bootstrap_config_exposes_voice_media_quality(client: TestClien
     assert media_quality["video"]["profiles"]["low"]["width"] == 480
     assert media_quality["video"]["profiles"]["low"]["height"] == 270
     assert media_quality["video"]["profiles"]["low"]["fps"] == 12
+
+
+def test_the_old_v1_channel_audio_routes_are_gone(client):
+    """Voice lives under /api/v2/voice; the v1 join-audio/leave-audio/audio-status routes were removed."""
+    for method, path in (("post", "join-audio"), ("post", "leave-audio"), ("get", "audio-status")):
+        reply = getattr(client, method)(f"/api/v1/channels/some-channel/{path}", params={"auth_token": "x"})
+        assert reply.status_code in (404, 405), (path, reply.status_code)

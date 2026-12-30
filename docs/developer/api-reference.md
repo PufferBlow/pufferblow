@@ -659,55 +659,6 @@ Returns 200 on success, 404 if the user or channel doesn't exist,
 Remove a user from a private channel. Same body shape as
 `add_user`.
 
-### `POST /api/v1/channels/{channel_id}/join-audio`
-
-Provision a voice session for the caller in a voice/mixed
-channel. Returns:
-
-```json
-{
-  "status_code": 200,
-  "channel_id": "...",
-  "user_id": "...",
-  "participants": 3,
-  "webrtc_config": { ... },
-  "token": "<sfu-join-token>",
-  "room_name": "..."
-}
-```
-
-The `token` is a short-lived SFU join token. The new
-`/api/v2/voice/channels/{channel_id}/sessions` route is the
-preferred entry point for modern clients (see [Voice](#voice)).
-
-### `POST /api/v1/channels/{channel_id}/leave-audio`
-
-Leave the voice session in the channel. Body:
-
-```json
-{ "auth_token": "<token>" }
-```
-
-### `GET /api/v1/channels/{channel_id}/voice-status`
-
-Snapshot of voice participants in a channel:
-
-```
-GET /api/v1/channels/{channel_id}/voice-status?auth_token=<token>
-```
-
-Response:
-
-```json
-{
-  "status_code": 200,
-  "channel_id": "...",
-  "room_name": "...",
-  "participants": [...],
-  "participant_count": 3
-}
-```
-
 ---
 
 ## Federation peers

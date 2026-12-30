@@ -24,14 +24,11 @@ from pufferblow.api.schemas import (
     CategoryRequest,
     CreateChannelRequest,
     UpdateChannelRequest,
-    VoiceChannelJoinResponse,
-    VoiceChannelStatusResponse,
 )
 from pufferblow.api.dependencies import (
     get_current_user,
     require_privilege,
     check_channel_access,
-    ensure_user_not_timed_out,
 )
 from pufferblow.api.protocol.events import CHANNEL_CREATED, CHANNEL_UPDATED, DomainEvent
 from pufferblow.core.bootstrap import api_initializer
@@ -625,101 +622,3 @@ async def remove_user_from_channel_route(
         "status_code": 200,
         "message": f"User ID: '{to_remove_user_id}' was successfully removed from Channel ID: '{channel_id}'",
     }
-
-
-# Voice Channel Routes
-
-
-@router.post(
-    "/{channel_id}/join-audio",
-    status_code=200,
-    response_model=VoiceChannelJoinResponse,
-)
-def join_voice_channel_route(auth_token: str, channel_id: str):
-    """Join a voice channel."""
-    user_id = get_current_user(auth_token)
-    check_channel_access(user_id, channel_id)
-    ensure_user_not_timed_out(user_id, "join voice channels")
-
-    try:
-        result = api_initializer.voice_session_manager.create_or_join_session(
-            user_id=user_id,
-            channel_id=channel_id,
-            quality_profile="balanced",
-        )
-    except ValueError as exc:
-        raise exceptions.HTTPException(status_code=400, detail=str(exc)) from exc
-
-    return {
-        "status_code": 200,
-        "channel_id": channel_id,
-        "user_id": user_id,
-        "participants": result.get("participant_count", 0),
-        "participant_count": result.get("participant_count", 0),
-        "webrtc_config": {
-            "backend": "sfu_v2",
-            "session_id": result.get("session_id"),
-            "signaling_url": result.get("signaling_url"),
-            "join_token": result.get("join_token"),
-            "ice_servers": [
-                server.get("urls") for server in result.get("ice_servers", [])
-            ],
-            "ice_servers_raw": result.get("ice_servers", []),
-            "expires_at": result.get("expires_at"),
-            "quality_profile": result.get("quality_profile", "balanced"),
-        },
-    }
-
-
-@router.post("/{channel_id}/leave-audio", status_code=200)
-def leave_voice_channel_route(auth_token: str, channel_id: str):
-    """Leave a voice channel."""
-    user_id = get_current_user(auth_token)
-
-    try:
-        result = api_initializer.voice_session_manager.leave_session_by_channel(
-            user_id=user_id,
-            channel_id=channel_id,
-        )
-    except ValueError as exc:
-        raise exceptions.HTTPException(status_code=400, detail=str(exc)) from exc
-
-    return {
-        "status_code": 200,
-        "message": "Successfully left voice channel",
-        "session_id": result.get("session_id"),
-        "participant_count": result.get("participant_count", 0),
-        "session_ended": result.get("session_ended", False),
-    }
-
-
-@router.get(
-    "/{channel_id}/audio-status",
-    status_code=200,
-    response_model=VoiceChannelStatusResponse,
-)
-def get_voice_channel_status_route(auth_token: str, channel_id: str):
-    """Get voice channel status including participants."""
-    user_id = get_current_user(auth_token)
-    check_channel_access(user_id, channel_id)
-
-    result = api_initializer.voice_session_manager.get_active_session_for_channel(
-        channel_id=channel_id
-    )
-    if result is None:
-        return {
-            "status_code": 200,
-            "channel_id": channel_id,
-            "room_name": None,
-            "participants": [],
-            "participant_count": 0,
-        }
-
-    return {
-        "status_code": 200,
-        "channel_id": channel_id,
-        "room_name": result.get("session_id"),
-        "participants": result.get("participants", []),
-        "participant_count": result.get("participant_count", 0),
-    }
-
