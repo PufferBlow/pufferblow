@@ -188,6 +188,8 @@ State lives in `decentralized_auth_challenges` and
 
 ## Federation (ActivityPub)
 
+The design and its direction are in [federation-architecture.md](federation-architecture.md).
+
 ### Identity surface
 
 Each local user can have an ActivityPub actor:
