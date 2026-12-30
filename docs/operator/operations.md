@@ -260,8 +260,10 @@ losing the toml means the stored ciphertext is unrecoverable. Back it up (see
 
 ## Audit log + activity metrics
 
-`activity_audit` rows record privileged operations (role changes, channel
-deletes, moderation actions). `activity_metrics` rows record aggregate
+`activity_audit` rows record privileged operations: roles, channels and
+categories, moderation, invitations, settings, emoji, blocked addresses,
+storage and federation, with the old and new value of what changed. Secrets
+are recorded as changed, never with their value. `activity_metrics` rows record aggregate
 counts (messages, sign-ups, voice minutes) for the admin dashboard.
 
 Both tables live in Postgres and grow over time. There's no automatic
@@ -276,8 +278,8 @@ INSERT INTO activity_audit_archive
 DELETE FROM activity_audit WHERE created_at < NOW() - INTERVAL '90 days';
 ```
 
-In-app view: the Admin Control Panel → "Logs" tab. Pufferblow ships a thin
-viewer; serious forensic work still happens directly in the DB.
+In-app view: control panel → "Audit log", filtered by person, kind of action
+and date. Sign-ins are left out of it unless you pick them.
 
 ---
 

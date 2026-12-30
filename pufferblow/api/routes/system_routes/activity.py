@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from loguru import logger
 
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.audit.reader import hides
 
 from .shared import (
     RecentActivityRequest,
@@ -125,7 +126,9 @@ def get_recent_activity_route(request: RecentActivityRequest):
     try:
         user_manager = require_component("user_manager")
         database_handler = require_component("database_handler")
-        require_privilege(request.auth_token, "view_audit_logs")
+        reader_id = require_privilege(request.auth_token, "view_audit_logs")
+        sees_private = user_manager.has_privilege(reader_id, "view_private_channels")
+        sees_ips = user_manager.has_privilege(reader_id, "manage_blocked_ips")
 
         recent_activities = database_handler.get_recent_activities(limit=request.limit)
         activities = []
@@ -133,6 +136,15 @@ def get_recent_activity_route(request: RecentActivityRequest):
             metadata = (
                 json.loads(activity.metadata_json) if activity.metadata_json else {}
             )
+            hidden = hides(
+                metadata,
+                activity.activity_type,
+                sees_private=sees_private,
+                sees_ips=sees_ips,
+            )
+            if hidden:
+                # Something about a private channel or an address this reader may not see.
+                metadata = {}
             user_info = None
             if activity.user_id:
                 profile = user_manager.user_profile(activity.user_id)
@@ -148,7 +160,9 @@ def get_recent_activity_route(request: RecentActivityRequest):
 
             title = activity.activity_type.replace("_", " ").title()
             description = f"System activity: {activity.activity_type}"
-            if activity.activity_type == "file_upload":
+            if hidden:
+                pass
+            elif activity.activity_type == "file_upload":
                 filename = "a file"
                 if metadata.get("file_url"):
                     candidate = metadata["file_url"].split("/")[-1]
@@ -167,7 +181,10 @@ def get_recent_activity_route(request: RecentActivityRequest):
             elif activity.activity_type == "user_left":
                 title = "User left the server"
                 description = "A member left the community"
-            elif activity.activity_type == "server_settings_updated":
+            elif (
+                activity.activity_type == "server_settings_updated"
+                and "changes" not in metadata
+            ):
                 field = metadata.get("field", "unknown")
                 new_value = metadata.get("new_value", "unknown")
                 username = (
@@ -177,6 +194,10 @@ def get_recent_activity_route(request: RecentActivityRequest):
                 )
                 title = f"Server settings updated by {username}: {field}"
                 description = f"{username} changed {field} to '{new_value}'"
+            elif "changes" in metadata:
+                fields = ", ".join(c["field"] for c in metadata["changes"])
+                title = activity.title
+                description = f"Changed: {fields}" if fields else activity.title
 
             activities.append(
                 {

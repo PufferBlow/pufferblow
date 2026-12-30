@@ -1454,10 +1454,58 @@ Tail the server's log files. Requires `view_audit_logs`.
 }
 ```
 
+### `GET /api/v1/system/audit-log`
+
+Who changed what, newest first, a page at a time. Requires
+`view_audit_logs`. All parameters are optional:
+
+| Parameter | Meaning |
+|---|---|
+| `group` | One kind of action: `people`, `access`, `roles`, `channels`, `messages`, `server`, `emoji`, `federation` or `signins`. Without it everything is listed **except** `signins`. |
+| `person` | A user id. Finds what they did and what was done to them. |
+| `since`, `until` | ISO 8601 times. `since` is included, `until` is not. |
+| `before` | The `next_cursor` of the previous page. |
+| `limit` | 1 to 100, default 50. |
+
+```javascript
+{
+  "entries": [{
+    "id": "…",
+    "action": "channel_updated",
+    "group": "channels",
+    "title": "Channel #lobby updated",       // the words written at the time
+    "created_at": "2026-12-30T23:20:00+00:00",
+    "actor":  { "kind": "person", "id": "…", "name": "ada", "avatar_url": null },
+    "target": { "kind": "channel", "id": "…", "name": "lobby" },
+    "channel": null,                          // where, when the target is a person
+    "changes": [
+      { "field": "channel_name", "before": "general", "after": "lobby" },
+      { "field": "privileges", "added": ["kick_users"], "removed": [] },
+      { "field": "JWT_SECRET" }               // changed, and the value is a secret
+    ],
+    "details": { "reason": "…" }
+  }],
+  "next_cursor": 120,                         // null on the last page
+  "person": null                              // who `person` is, when it was sent
+}
+```
+
+A change to a list carries `added` and `removed`; one with only `after`
+could not read what was there before. Private channels are not named to a
+reader without `view_private_channels`, and blocked addresses are not shown to
+one without `manage_blocked_ips`. Someone else's deleted message is recorded
+without what it said.
+
+### `GET /api/v1/system/audit-log/people`
+
+Up to 20 people to use as `person`: those whose username holds `q` or,
+without `q`, whoever acted last. Requires `view_audit_logs`.
+
 ### `POST /api/v1/system/recent-activity`
 
 Audit log of server-wide events (users joining, channels created,
 moderation actions, settings changes). Requires `view_audit_logs`.
+Older and unfiltered; prefer `GET /api/v1/system/audit-log`.
 
 ```javascript
 { "auth_token": "<token>", "limit": 100 }   // 1 ≤ limit ≤ 500

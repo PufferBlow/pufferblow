@@ -35,13 +35,13 @@ from pufferblow.services.appearance.server_look import (
     effective_server_look,
     merge_server_look,
 )
+from pufferblow.services.audit.recorder import changes_between, record
 from pufferblow.services.health.monitor import UPTIME_DAYS, monitor, uptime_percent
 from pufferblow.services.users.user_manager import _resolve_storage_lqip_url
 
 from .shared import (
     ServerState,
     get_server_state,
-    log_activity,
     require_component,
     require_privilege,
 )
@@ -602,6 +602,8 @@ def update_server_info_route(request: ServerSettingsRequest):
     updated_fields: list[str] = []
     server_updates: dict[str, object] = {}
     server_settings_updates: dict[str, object] = {}
+    # What really changed, for the audit log: a client may send settings back as they were.
+    changes: list[dict] = []
 
     if request.server_name is not None:
         server_updates["server_name"] = request.server_name
@@ -616,19 +618,14 @@ def update_server_info_route(request: ServerSettingsRequest):
         server_settings_updates["is_private"] = request.is_private
         updated_fields.append("is_private")
     if request.join_mode is not None:
+        join_mode_before = database_handler.get_join_mode()
         database_handler.set_join_mode(request.join_mode)
-        updated_fields.append("join_mode")
-        log_activity(
-            activity_type="server_settings_updated",
-            user_id=user_id,
-            title=f"Who can join changed to '{request.join_mode}'",
-            description=f"The join mode is now {request.join_mode}",
-            metadata={
-                "field": "join_mode",
-                "new_value": request.join_mode,
-                "setting_type": "server_settings",
-            },
+        changes += changes_between(
+            {"join_mode": join_mode_before},
+            {"join_mode": request.join_mode},
+            ["join_mode"],
         )
+        updated_fields.append("join_mode")
     if request.max_message_length is not None:
         server_settings_updates["max_message_length"] = request.max_message_length
         updated_fields.append("max_message_length")
@@ -675,74 +672,30 @@ def update_server_info_route(request: ServerSettingsRequest):
                     status_code=404,
                     detail="Server instance has not been initialized yet.",
                 )
+            found = changes_between(
+                {field: getattr(current_server, field) for field in server_updates},
+                server_updates,
+                server_updates,
+            )
             database_handler.update_server_values(
                 server_updates.get("server_name", current_server.server_name),
                 server_updates.get("welcome_message", current_server.welcome_message),
                 server_updates.get("description", current_server.description),
             )
-
-            if "welcome_message" in server_updates:
-                log_activity(
-                    activity_type="server_settings_updated",
-                    user_id=user_id,
-                    title="Welcome message updated",
-                    description="The message new members are greeted with was updated",
-                    metadata={
-                        "field": "welcome_message",
-                        "new_value": server_updates["welcome_message"],
-                        "setting_type": "server_info",
-                    },
-                )
-
-            if "server_name" in server_updates:
-                log_activity(
-                    activity_type="server_settings_updated",
-                    user_id=user_id,
-                    title=f"Server name updated to '{server_updates['server_name']}'",
-                    description=f"Server name changed to '{server_updates['server_name']}'",
-                    metadata={
-                        "field": "server_name",
-                        "new_value": server_updates["server_name"],
-                        "setting_type": "server_info",
-                    },
-                )
-
-            if "description" in server_updates:
-                log_activity(
-                    activity_type="server_settings_updated",
-                    user_id=user_id,
-                    title="Server description updated",
-                    description="Server description was updated",
-                    metadata={
-                        "field": "server_description",
-                        "new_value": server_updates["description"],
-                        "setting_type": "server_info",
-                    },
-                )
+            changes += found
 
         if server_settings_updates:
+            found = changes_between(
+                {
+                    field: getattr(state.settings, field)
+                    for field in server_settings_updates
+                    if state.settings is not None
+                },
+                server_settings_updates,
+                server_settings_updates,
+            )
             database_handler.update_server_settings(server_settings_updates)
-            for field, new_value in server_settings_updates.items():
-                description = {
-                    "is_private": (
-                        "Server privacy enabled"
-                        if new_value
-                        else "Server privacy disabled"
-                    ),
-                    "max_message_length": f"Maximum message length updated to {new_value} characters",
-                }.get(field, f"Server setting '{field}' updated to '{new_value}'")
-                log_activity(
-                    activity_type="server_settings_updated",
-                    user_id=user_id,
-                    title=f"Server settings updated: {field}",
-                    description=description,
-                    metadata={
-                        "field": field,
-                        "new_value": new_value,
-                        "setting_type": "server_settings",
-                        "table": "server_settings",
-                    },
-                )
+            changes += found
     except HTTPException:
         raise
     except Exception as exc:
@@ -750,6 +703,16 @@ def update_server_info_route(request: ServerSettingsRequest):
             status_code=500,
             detail=f"Failed to update server settings: {exc}",
         ) from exc
+    finally:
+        # Also when a later part failed: what was changed before it did stays changed.
+        if changes:
+            record(
+                database_handler,
+                "server_settings_updated",
+                user_id,
+                "Server settings updated",
+                changes=changes,
+            )
 
     return {
         "status_code": 200,
@@ -805,6 +768,11 @@ def update_server_appearance_route(
             detail="Server instance has not been initialized yet.",
         )
 
+    before = {
+        field: getattr(server, field, None)
+        for field in ("avatar_kind", "banner_kind", "accent_color")
+    }
+    before_look = effective_server_look(getattr(server, "profile_settings", None))
     new_seed = generate_shuffle_seed() if shuffle_avatar_seed else None
 
     new_look = None
@@ -841,21 +809,27 @@ def update_server_appearance_route(
         profile_settings=new_look,
     )
 
-    log_activity(
-        activity_type="server_settings_updated",
-        user_id=user_id,
-        title="Server appearance updated",
-        description="Server avatar/banner appearance preferences were updated",
-        metadata={
-            "field": "appearance",
-            "avatar_kind": avatar_kind,
-            "banner_kind": banner_kind,
-            "accent_color": accent_color,
-            "shuffled_seed": new_seed is not None,
-            "look": new_look,
-            "setting_type": "server_appearance",
-        },
+    after = {
+        "avatar_kind": avatar_kind,
+        "banner_kind": banner_kind,
+        "accent_color": accent_color,
+    }
+    changes = changes_between(
+        before, after, [field for field, value in after.items() if value is not None]
     )
+    if new_look is not None:
+        changes += changes_between(before_look, new_look, new_look)
+    if new_seed is not None:
+        changes.append({"field": "avatar_seed"})
+    if changes:
+        record(
+            database_handler,
+            "server_settings_updated",
+            user_id,
+            "Server appearance updated",
+            field="appearance",
+            changes=changes,
+        )
 
     return {
         "status_code": 200,
@@ -897,7 +871,7 @@ def get_runtime_config_route(request: RuntimeConfigRequest):
 @router.put("/api/v1/system/runtime-config", status_code=200)
 def update_runtime_config_route(request: RuntimeConfigUpdateRequest):
     """Update runtime configuration values in database."""
-    require_privilege(request.auth_token, "manage_server_settings")
+    user_id = require_privilege(request.auth_token, "manage_server_settings")
     database_handler = require_component("database_handler")
     config_handler = require_component("config_handler")
 
@@ -914,6 +888,15 @@ def update_runtime_config_route(request: RuntimeConfigUpdateRequest):
         database_handler=database_handler,
         config_updates=updates,
         secret_keys=secret_keys,
+    )
+
+    record(
+        database_handler,
+        "runtime_config_updated",
+        user_id,
+        "Runtime settings updated",
+        # Names only: many of these values are secrets.
+        changes=[{"field": key} for key in sorted(updates)],
     )
 
     if api_initializer.config is not None:

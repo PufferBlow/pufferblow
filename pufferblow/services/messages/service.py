@@ -28,6 +28,7 @@ from pufferblow.realtime.protocol.events import (
     DomainEvent,
     message_view,
 )
+from pufferblow.services.audit.recorder import record
 from pufferblow.services.notifications.notifications_manager import mentions_everyone
 from pufferblow.services.principals.authorizer import Authorizer
 from pufferblow.services.principals.principal import Principal
@@ -373,6 +374,8 @@ class MessageService:
             getattr(row, "sender_bot_id", None),
         )
         self._messages.delete_message(message_id=message_id, channel_id=channel_id)
+        if str(row.sender_id) != str(principal.accountable_user_id):
+            self._record_deletion(principal, channel_id, str(row.sender_id))
 
         data = {"id": message_id, "channel_id": channel_id, "deleted_by": principal.id}
         return ServiceResult(
@@ -385,6 +388,23 @@ class MessageService:
             events=[
                 DomainEvent(name=MESSAGE_DELETED, data=data, channel_id=channel_id)
             ],
+        )
+
+    def _record_deletion(
+        self, principal: Principal, channel_id: str, author_id: str
+    ) -> None:
+        """Someone else's message was deleted. Whose and where is written down; what it said is not."""
+        channel = self._db.get_channel_data(channel_id=channel_id)
+        name = getattr(channel, "channel_name", None)
+        record(
+            self._db,
+            "message_deleted",
+            principal.accountable_user_id,
+            f"Message deleted in #{name}" if name else "Message deleted",
+            private=bool(getattr(channel, "is_private", True)),
+            target_user_id=author_id,
+            channel_id=channel_id,
+            channel_name=name,
         )
 
     # ── reactions ──────────────────────────────────────────────
