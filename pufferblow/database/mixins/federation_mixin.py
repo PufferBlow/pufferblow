@@ -49,7 +49,20 @@ def _peer_dict(row: PeerInstances) -> dict:
         "last_delivery_at": _iso(row.last_delivery_at),
         "last_delivery_ok": row.last_delivery_ok,
         "latency_ms": row.latency_ms,
+        "block_reasons": list(row.block_reasons or []),
+        "block_note": row.block_note,
+        "blocked_at": _iso(row.blocked_at),
     }
+
+
+def _record_block(row: PeerInstances, reasons: list | None, note: str | None) -> None:
+    """Keep why and since when while a peer is blocked, and nothing once it is not."""
+    if row.status != "blocked":
+        row.block_reasons = row.block_note = row.blocked_at = None
+        return
+    if reasons:
+        row.block_reasons, row.block_note = reasons, note
+    row.blocked_at = row.blocked_at or datetime.now(UTC)
 
 
 class DatabaseFederationMixin:
@@ -109,7 +122,12 @@ class DatabaseFederationMixin:
             return [str(user_id) for user_id in session.execute(stmt).scalars()]
 
     def upsert_peer(
-        self, host: str, status: str, added_by: str | None = None
+        self,
+        host: str,
+        status: str,
+        added_by: str | None = None,
+        reasons: list[str] | None = None,
+        note: str | None = None,
     ) -> tuple[dict, bool]:
         """Add a peer with a status, or return the one that exists unchanged. ``(peer, created)``."""
         if status not in STATUSES:
@@ -124,11 +142,18 @@ class DatabaseFederationMixin:
                     first_seen=datetime.now(UTC),
                     added_by=added_by,
                 )
+                _record_block(row, reasons, note)
                 session.add(row)
                 session.commit()
             return _peer_dict(row), created
 
-    def set_peer_status(self, host: str, status: str) -> dict | None:
+    def set_peer_status(
+        self,
+        host: str,
+        status: str,
+        reasons: list[str] | None = None,
+        note: str | None = None,
+    ) -> dict | None:
         if status not in STATUSES:
             raise PeerError(f"status must be one of {list(STATUSES)}.", "status")
         with self.database_session() as session:
@@ -136,6 +161,7 @@ class DatabaseFederationMixin:
             if row is None:
                 return None
             row.status = status
+            _record_block(row, reasons, note)
             session.commit()
             return _peer_dict(row)
 

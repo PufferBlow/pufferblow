@@ -321,7 +321,7 @@ def test_add_list_status_policy_and_delete(client: TestClient):
     assert (
         client.put(
             f"/api/v1/federation/peers/{host}/status",
-            json={"auth_token": token, "status": "blocked"},
+            json={"auth_token": token, "status": "blocked", "reasons": ["spam"]},
         ).json()["peer"]["status"]
         == "blocked"
     )
@@ -344,6 +344,10 @@ def test_add_list_status_policy_and_delete(client: TestClient):
     )
     assert bad.status_code >= 400
 
+    client.put(
+        f"/api/v1/federation/peers/{host}/status",
+        json={"auth_token": token, "status": "federating"},
+    )
     assert (
         client.delete(
             f"/api/v1/federation/peers/{host}", params={"auth_token": token}
@@ -359,7 +363,7 @@ def test_add_list_status_policy_and_delete(client: TestClient):
     assert (
         client.put(
             f"/api/v1/federation/peers/{host}/status",
-            json={"auth_token": token, "status": "blocked"},
+            json={"auth_token": token, "status": "blocked", "reasons": ["spam"]},
         ).status_code
         == 404
     )
@@ -392,6 +396,7 @@ def test_import_reports_added_skipped_and_invalid(client: TestClient):
             "auth_token": token,
             "hosts": [known, fresh, "not a host", "# comment", fresh.upper()],
             "status": "blocked",
+            "reasons": ["spam"],
         },
     )
     body = reply.json()
@@ -503,7 +508,7 @@ def _channels(client: TestClient, token: str):
 
 def _block(client: TestClient, owner_token: str, host: str, how: str):
     """Block a host in one of the three ways the owner can."""
-    body = {"auth_token": owner_token, "status": "blocked"}
+    body = {"auth_token": owner_token, "status": "blocked", "reasons": ["spam"]}
     if how == "status":
         api_initializer.database_handler.upsert_peer(host, "federating")
         return client.put(f"/api/v1/federation/peers/{host}/status", json=body)
@@ -561,3 +566,75 @@ def test_blocking_this_server_by_mistake_locks_nobody_out(client: TestClient):
     api_initializer.database_handler.upsert_peer(ours, "blocked")
 
     assert _channels(client, local).status_code == 200
+
+
+# ── why a server is blocked ───────────────────────────────────────
+
+
+def _peers(client: TestClient, token: str) -> dict[str, dict]:
+    reply = client.get("/api/v1/federation/peers", params={"auth_token": token})
+    return {peer["host"]: peer for peer in reply.json()["peers"]}
+
+
+@pytest.mark.parametrize(
+    "why, field",
+    [
+        ({}, "reasons"),
+        ({"reasons": []}, "reasons"),
+        ({"reasons": ["rudeness"]}, "reasons"),
+        ({"reasons": ["other"]}, "note"),
+        ({"reasons": ["spam"], "note": "x" * 501}, "note"),
+    ],
+)
+@pytest.mark.parametrize("how", ["status", "add", "import"])
+def test_a_block_needs_reasons_from_the_list(client: TestClient, how, why, field):
+    _, owner = _user("owner", owner=True)
+    host = _host()
+    if how == "status":
+        api_initializer.database_handler.upsert_peer(host, "federating")
+    body = {"auth_token": owner, "status": "blocked"} | why
+    path, method, extra = {
+        "status": (f"/peers/{host}/status", client.put, {}),
+        "add": ("/peers", client.post, {"host": host}),
+        "import": ("/peers/import", client.post, {"hosts": [host]}),
+    }[how]
+
+    reply = method(f"/api/v1/federation{path}", json=body | extra)
+
+    assert reply.status_code == 400, reply.text
+    assert reply.json()["details"]["field"] == field
+    assert _peers(client, owner).get(host, {}).get("status") != "blocked"
+
+
+def test_reasons_are_kept_while_blocked_and_dropped_after(client: TestClient):
+    _, owner = _user("owner", owner=True)
+    host = _host()
+    url = f"/api/v1/federation/peers/{host}/status"
+    api_initializer.database_handler.upsert_peer(host, "federating")
+
+    def put(status: str, **why):
+        client.put(url, json={"auth_token": owner, "status": status} | why)
+        return _peers(client, owner)[host]
+
+    first = put("blocked", reasons=["spam", "spam", "other"], note=" bots ")
+    assert first["block_reasons"] == ["spam", "other"]
+    assert first["block_note"] == "bots" and first["blocked_at"]
+
+    again = put("blocked", reasons=["harassment"])
+    assert again["block_reasons"] == ["harassment"] and again["block_note"] is None
+    assert again["blocked_at"] == first["blocked_at"]
+
+    lifted = put("federating")
+    assert lifted["block_reasons"] == [] and lifted["blocked_at"] is None
+
+
+def test_a_blocked_peer_cannot_be_forgotten(client: TestClient):
+    _, owner = _user("owner", owner=True)
+    host = _host()
+    _block(client, owner, host, "add")
+    url = f"/api/v1/federation/peers/{host}"
+
+    reply = client.delete(url, params={"auth_token": owner})
+
+    assert reply.status_code == 409, reply.text
+    assert _peers(client, owner)[host]["status"] == "blocked"

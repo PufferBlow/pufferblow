@@ -272,8 +272,12 @@ The instance owner manages federation policy under
 | `POST /peers` | Add a peer |
 | `PUT /peers/{host}/status` | `federating`, `pending`, `limited` or `blocked` |
 | `PUT /peers/{host}/policy` | Set the `media`, `voice`, `discover` switches |
-| `DELETE /peers/{host}` | Forget a peer |
+| `DELETE /peers/{host}` | Forget a peer (not while it is blocked) |
 | `POST /peers/import` | Import a list of hosts with one status (up to 500) |
+
+Blocking (by status, adding or importing) needs `reasons`, at least one of: `spam`, `harassment`, `hate_speech`,
+`illegal_content`, `malware_or_phishing`, `impersonation`, `ban_evasion`, `suspicious_activity`, `other`. An optional
+`note` of up to 500 characters is for the owner only; `other` requires one. Blocks made before this show no reason.
 
 A `blocked` peer (or any peer in `closed` mode, or an unapproved one in
 `allowlist` mode) is refused. Only the `media` switch changes behaviour
