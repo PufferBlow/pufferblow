@@ -35,6 +35,7 @@ from pufferblow.services.appearance.server_look import (
     merge_server_look,
 )
 from pufferblow.services.audit.recorder import changes_between, record
+from pufferblow.services.email import mailer
 from pufferblow.services.health import details, workers
 from pufferblow.services.health.monitor import (
     UPTIME_DAYS,
@@ -372,6 +373,8 @@ def _build_server_info_payload(state: ServerState) -> dict:
         # Who may join: ``open``, ``invite`` (needs a code) or ``request`` (a moderator approves). Public, so a client
         # can say what to ask for before anyone signs in.
         "join_mode": database_handler.get_join_mode(),
+        # Signing up then needs an address, and a forgotten password can be reset by email.
+        "sends_email": bool(config) and mailer.configured(config),
         "creation_date": created_at.isoformat() if created_at else None,
         "avatar_url": getattr(server, "avatar_url", None),
         "banner_url": getattr(server, "banner_url", None),

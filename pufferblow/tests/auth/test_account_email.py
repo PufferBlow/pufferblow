@@ -296,3 +296,15 @@ def test_settings_come_from_config_or_the_environment(monkeypatch, tmp_path):
         "tls",
     )
     assert not config.EMAIL_REQUIRE_VERIFICATION
+
+
+def test_server_info_says_whether_the_server_sends_email(
+    client: TestClient, monkeypatch, required
+):
+    def sends_email():
+        info = client.get("/api/v1/system/server-info").json()["server_info"]
+        return info["sends_email"]
+
+    assert sends_email() is True
+    monkeypatch.setattr(api_initializer.config, "SMTP_HOST", None)
+    assert sends_email() is False
