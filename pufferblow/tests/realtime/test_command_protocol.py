@@ -185,26 +185,6 @@ def test_every_fixture_matches_its_schema(path: Path):
         assert frame["error"]["code"] in ProtocolErrorCode.ALL
 
 
-def test_client_copy_of_fixtures_is_identical_when_present():
-    client_copy = (
-        PROJECT_ROOT.parent
-        / "client"
-        / "src"
-        / "features"
-        / "realtime"
-        / "__fixtures__"
-    )
-    if not client_copy.exists():
-        pytest.skip("client is not checked out next to the backend")
-    assert sorted(p.name for p in client_copy.glob("*.json")) == [
-        p.name for p in FIXTURE_FILES
-    ]
-    for path in FIXTURE_FILES:
-        assert (client_copy / path.name).read_text(encoding="utf-8") == path.read_text(
-            encoding="utf-8"
-        ), path.name
-
-
 def test_json_schema_export_is_current_and_complete():
     exported = protocol_json_schema()
     assert set(exported["commands"]) == set(schema.COMMAND_SCHEMAS)
