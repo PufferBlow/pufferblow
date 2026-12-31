@@ -12,6 +12,11 @@ from pufferblow.database.tables.uuid_type import SA_UUID
 from pufferblow.services.appearance.profile_settings import effective_profile_settings
 
 
+def in_utc(value: datetime | None) -> datetime | None:
+    """These columns hold UTC without saying so. A client reads a time with no zone as its own local time."""
+    return value.replace(tzinfo=UTC) if value and value.tzinfo is None else value
+
+
 class Users(Base):
     """SQLAlchemy model representing the Users table.
 
@@ -136,9 +141,9 @@ class Users(Base):
             "inbox_id": self.inbox_id,
             "roles_ids": self.roles_ids,
             "membership_status": self.membership_status or "active",
-            "last_seen": self.last_seen,
+            "last_seen": in_utc(self.last_seen),
             "joined_servers_ids": self.joined_servers_ids,
-            "auth_token_expire_time": self.auth_token_expire_time,
+            "auth_token_expire_time": in_utc(self.auth_token_expire_time),
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }

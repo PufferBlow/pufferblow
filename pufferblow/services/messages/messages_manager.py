@@ -10,6 +10,7 @@ from pufferblow.database.database_handler import DatabaseHandler
 
 # Tables
 from pufferblow.database.tables.messages import Messages
+from pufferblow.database.tables.users import in_utc
 from pufferblow.services.auth.auth_token_manager import AuthTokenManager
 from pufferblow.services.messages import search_filters
 from pufferblow.services.messages.search_filters import SearchFilters
@@ -809,7 +810,9 @@ class MessagesManager:
                 json_metadata_format["sender_roles"] = user_data.roles_ids or []
                 json_metadata_format["sender_about"] = user_data.about
                 json_metadata_format["sender_last_seen"] = (
-                    user_data.last_seen.isoformat() if user_data.last_seen else None
+                    in_utc(user_data.last_seen).isoformat()
+                    if user_data.last_seen
+                    else None
                 )
                 json_metadata_format["sender_created_at"] = (
                     user_data.created_at.isoformat() if user_data.created_at else None
