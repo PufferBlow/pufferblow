@@ -23,6 +23,8 @@ _SENSITIVE_KEYS = (
     "confirm_password",
     "recovery_code",
     "reset_code",
+    "verification_code",
+    "smtp_password",
     "secret",
     "api_key",
     "apikey",

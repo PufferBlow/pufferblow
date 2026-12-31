@@ -72,14 +72,33 @@ def _notify(database_handler, user_id: str, kind: str, actor_id: str | None) -> 
     )
 
 
+def issue_code(
+    database_handler, user_id: str, *, kind: str, lifetime: timedelta
+) -> tuple[str, datetime]:
+    """A single code of this kind that runs out. It replaces any earlier one of the kind."""
+    code = _new_code()
+    expires_at = datetime.now(UTC) + lifetime
+    database_handler.replace_recovery_codes(
+        str(user_id), [_hash(code)], kind=kind, expires_at=expires_at
+    )
+    return code, expires_at
+
+
+def consume(
+    database_handler, user_id: str, code: str, kinds: tuple[str, ...]
+) -> str | None:
+    """Use up a code of one of ``kinds`` and return which it was, or ``None``."""
+    return database_handler.consume_recovery_code(
+        str(user_id), _hash(code), kinds=kinds
+    )
+
+
 def issue_reset_code(
     database_handler, user_id: str, *, issued_by: str | None = None
 ) -> tuple[str, datetime]:
     """A one-time code that lets this person set a new password within a day. It replaces any earlier one."""
-    code = _new_code()
-    expires_at = datetime.now(UTC) + RESET_CODE_LIFETIME
-    database_handler.replace_recovery_codes(
-        str(user_id), [_hash(code)], kind="reset", expires_at=expires_at
+    code, expires_at = issue_code(
+        database_handler, user_id, kind="reset", lifetime=RESET_CODE_LIFETIME
     )
     _notify(database_handler, user_id, RESET_ISSUED, issued_by)
     return code, expires_at
@@ -98,7 +117,8 @@ def recover(
 ) -> Recovered | None:
     """Set a new password with a code and sign every device out. ``None`` if the code is not good."""
     database = user_manager.database_handler
-    kind = database.consume_recovery_code(str(user_id), _hash(code))
+    # Kept by the person, issued by the owner, or sent to their address.
+    kind = consume(database, user_id, code, ("recovery", "reset", "mail"))
     if kind is None:
         return None
     user_manager.update_user_password(user_id=str(user_id), new_password=new_password)

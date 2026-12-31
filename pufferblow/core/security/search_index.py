@@ -2,8 +2,9 @@
 
 The key is not in the database, so the ``search_tokens`` column alone says nothing about what was written. It does
 still show which messages share a word. The key comes from ``PUFFERBLOW_SEARCH_KEY``, or else from
-``~/.pufferblow/search.key``, which is made on first use. Losing it only means building the index again
-(``pufferblow migrate --backfill-search``).
+``~/.pufferblow/search.key``, which is made on first use. Email addresses are encrypted with a key derived from it too
+(``services/auth/account_email.py``), so losing it loses those. The index alone can be built again with
+``pufferblow migrate --backfill-search``.
 """
 
 from __future__ import annotations
@@ -30,7 +31,8 @@ def key_file() -> Path:
     return Path(constants.HOME) / ".pufferblow" / "search.key"
 
 
-def _key() -> bytes:
+def secret_key() -> bytes:
+    """The server's secret that is kept outside the database."""
     given = os.environ.get(ENV_KEY, "").strip()
     if given:
         return given.encode("utf-8")
@@ -68,7 +70,7 @@ def tokens(text: str) -> list[str]:
     words = set(_WORD.findall((text or "").casefold()))
     if not words:
         return []
-    key = _key()
+    key = secret_key()
     return sorted(_hash(key, word) for word in words)
 
 
@@ -78,4 +80,4 @@ def fingerprint() -> str:
     Returns:
         str: A short hash made with the key.
     """
-    return _hash(_key(), "\0fingerprint")
+    return _hash(secret_key(), "\0fingerprint")

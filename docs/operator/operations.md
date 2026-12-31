@@ -24,6 +24,7 @@ Compose stack.
 | `pufferblow setup --setup-media-sfu`   | Write a fresh `[media-sfu]` section to `config.toml` (rotates the secret).|
 | `pufferblow setup --backup`            | Configure scheduled backups (file dump or mirror). Writes `config.toml`.  |
 | `pufferblow setup --setup-memcache`    | Set the `[memcache]` host/port the server connects to.                    |
+| `pufferblow recover <username>`        | Print a one-time password reset code (for an owner who is locked out).    |
 | `pufferblow serve`                     | Run the API. Same entry point the container uses.                         |
 | `pufferblow serve --log-level 1`       | Verbose (DEBUG). `--log-level 0=INFO 1=DEBUG 2=ERROR 3=CRITICAL`.         |
 | `pufferblow serve --debug`             | Include tracebacks in error responses. Don't enable in production.        |
@@ -170,6 +171,29 @@ Restart the server after a change.
 > `change-this-*` placeholder, so run `pufferblow doctor`, which fails if one is. Generate new ones with
 > `openssl rand -hex 32`.
 
+## Email
+
+Optional. With it, people can verify an address and reset their own password by email. In `config.toml`:
+
+```toml
+[email]
+smtp_host            = "smtp.example.com"
+smtp_port            = 587
+smtp_security        = "starttls"   # "tls" for port 465, "none" for a relay on the same machine
+smtp_username        = "pufferblow@example.com"
+smtp_password        = "..."
+from_address         = "pufferblow@example.com"
+require_verification = false
+```
+
+The Compose stack takes the same from `.env` as `PUFFERBLOW_SMTP_HOST`, `_PORT`, `_SECURITY`, `_USERNAME`,
+`_PASSWORD`, `_FROM` and `PUFFERBLOW_EMAIL_REQUIRE_VERIFICATION`.
+
+With `require_verification = true`, a new account cannot sign in until it enters the code sent to its address.
+Accounts that already exist, and the owner made by `setup`, are not affected. If mail cannot be delivered, new
+people cannot get in, so try it with an account of your own first; failures are logged as
+`Could not send mail`.
+
 ---
 
 ## Security model
@@ -177,6 +201,11 @@ Restart the server after a change.
 - **Passwords** are stored as salted scrypt digests and cannot be read back. An instance from before this
   converts its stored passwords the first time it starts; take a new backup afterwards and delete the old ones,
   which still hold passwords that can be decrypted.
+- **Losing a password:** ten recovery codes from sign-up, a reset code from the owner, or an emailed code. Only
+  hashes of codes are stored. The owner can take over any account with a reset code; it is logged and the person
+  is notified.
+- **Email addresses** are encrypted with a key derived from the search key below, so a database leak does not show
+  them. Losing that key loses the stored addresses.
 - **Messages** are AES-256-GCM encrypted in the database. The server holds the keys, which are in the database
   too, so this protects a leaked `messages` table but not a leak of the whole database, and it is **not**
   end-to-end encryption.

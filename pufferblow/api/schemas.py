@@ -28,6 +28,7 @@ class SignupRequest(BaseModel):
     invite_code: str | None = None
     # For a request-to-join server: what to tell the people who decide.
     message: str | None = Field(default=None, max_length=300)
+    email: str | None = Field(default=None, max_length=254)
 
 
 class SigninRequest(BaseModel):
@@ -984,6 +985,27 @@ class PingStatsResponse(BaseModel):
     acked_count: int
     timeout_count: int
     avg_latency_ms: float | None = None
+
+
+class SetEmailRequest(BaseModel):
+    """Set or change your address, or ask for the verification message again."""
+
+    username: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+    email: str | None = Field(default=None, max_length=254)
+
+
+class VerifyEmailRequest(BaseModel):
+    """Prove an address with the code sent to it."""
+
+    username: str = Field(min_length=1)
+    verification_code: str = Field(min_length=1, max_length=64)
+
+
+class EmailResetRequest(BaseModel):
+    """Ask for a password reset code by email."""
+
+    username: str = Field(min_length=1)
 
 
 class RecoverAccountRequest(BaseModel):

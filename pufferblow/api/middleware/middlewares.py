@@ -321,7 +321,16 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             "/signin" in path
             or "/signup" in path
             or "/auth/" in path
-            or path.endswith(("/users/recover", "/recovery-codes", "/reset-code"))
+            or path.endswith(
+                (
+                    "/users/recover",
+                    "/users/recover/email",
+                    "/users/email",
+                    "/users/email/verify",
+                    "/recovery-codes",
+                    "/reset-code",
+                )
+            )
         ):
             return "auth"
         if "/upload" in path or "/storage/" in path:

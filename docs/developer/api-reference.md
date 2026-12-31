@@ -215,9 +215,13 @@ Response on success (201):
   "refresh_token": "<refresh>",
   "token_type": "Bearer",
   "auth_token_expire_time": "2026-05-22T12:00:00Z",
-  "refresh_token_expire_time": "2026-08-19T12:00:00Z"
+  "refresh_token_expire_time": "2026-08-19T12:00:00Z",
+  "recovery_codes": ["7K2M-9QXD-4HTA-WB3N", "..."]
 }
 ```
+
+`recovery_codes` are ten single-use codes, shown only here: tell the person to keep them (see
+[Account recovery](#account-recovery)). The body may carry an `email`; see [Email](#email).
 
 - 409 — username already exists.
 - 503 — operator hasn't run `pufferblow setup` yet.
@@ -241,9 +245,43 @@ Response matches signup. Failure modes:
 - 401 — wrong password **or** unknown username, with the same answer
   (`auth.invalid_credentials`) so a name cannot be probed for.
 - 403 — account is banned, or belongs to a different instance.
+- 403 `auth.email_unverified` — the server requires verified addresses and this one is not yet.
 
 `GET /api/v1/users/signin?username=&password=` still works for older
 clients but is deprecated: it puts the password in the URL.
+
+### Account recovery
+
+| Route | Body | Does |
+|---|---|---|
+| `POST /api/v1/users/recover` | `username`, `recovery_code`, `new_password` | Sets a new password. No sign-in. `recovery_code` is a saved code, the owner's reset code or an emailed one. |
+| `GET /api/v1/users/recovery-codes?auth_token=` | | How many saved codes are unused. |
+| `POST /api/v1/users/recovery-codes` | `auth_token`, `password` | Replaces your codes and returns the new ten. |
+| `POST /api/v1/users/{user_id}/reset-code` | `auth_token` | Server owner only. Returns a `reset_code`, good once for 24 hours. |
+| `POST /api/v1/users/recover/email` | `username` | Emails a code, good once for an hour, to the verified address. Same answer whether or not one exists. |
+
+A wrong, used or expired code and an unknown name all give `401 auth.recovery_failed`. Recovering revokes refresh
+tokens and node sessions; an access token already handed out runs out within 15 minutes. After an owner's reset
+code the answer carries a new set of `recovery_codes`. The owner's own password is reset on the server with
+`pufferblow recover <username>`.
+
+The person gets a `password_reset_issued` notification when a reset code is made for them and
+`password_reset_used` when it is used, and both are in the audit log.
+
+### Email
+
+Only on servers where the operator set up [email](../operator/operations.md#email); otherwise
+`503 auth.email_not_configured`.
+
+| Route | Body | Does |
+|---|---|---|
+| `POST /api/v1/users/email` | `username`, `password`, `email` (optional) | Sets or changes your address and sends a code. Without `email`, sends it again (once a minute). |
+| `POST /api/v1/users/email/verify` | `username`, `verification_code` | Verifies the address. `409 auth.email_taken` if another account verified it. |
+| `GET /api/v1/users/email?auth_token=` | | Your verified and pending address. |
+
+When the server requires verification, sign-up needs an `email` and answers
+`202 { "status": "verify_email", "recovery_codes": [...] }` without tokens. Accounts made before that are not
+affected. A new address replaces the old one only once it is verified.
 
 ### `POST /api/v1/users/profile`
 
