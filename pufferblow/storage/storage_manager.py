@@ -18,6 +18,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException, UploadFile
 from loguru import logger
@@ -59,7 +60,9 @@ class StorageManager:
         self.database_handler = database_handler
         self.config = storage_config
         self.sse_enabled = bool(self.config.get("sse_enabled", False))
-        self.sse_key = self._load_sse_key() if self.sse_enabled else None
+        # ``sse_enabled`` decides how new files are written. The key is loaded whenever there is one, so that
+        # files encrypted earlier still open after the setting is turned off.
+        self.sse_key = self._load_sse_key()
 
         self.backend = self._create_backend()
         self.mime_detector = create_mime_detector()
@@ -83,10 +86,11 @@ class StorageManager:
         """Load and normalize SSE key material to a 32-byte AES key."""
         configured_key = self.config.get("sse_key")
         if not configured_key:
-            logger.warning(
-                "Storage SSE requested but no key provided. Disabling storage SSE."
-            )
-            self.sse_enabled = False
+            if self.sse_enabled:
+                logger.warning(
+                    "Storage SSE requested but no key provided. Disabling storage SSE."
+                )
+                self.sse_enabled = False
             return None
 
         if isinstance(configured_key, bytes):
@@ -107,59 +111,70 @@ class StorageManager:
         if len(key_bytes) != self.SSE_KEY_SIZE:
             key_bytes = hashlib.sha256(key_bytes).digest()
 
-        logger.info("Storage SSE enabled with AES-256 envelope encryption.")
         return key_bytes
 
-    async def _store(self, source: Path, storage_path: str) -> None:
-        """Put the file at ``source`` into storage, encrypted if the instance does that."""
-        if self.sse_enabled and self.sse_key:
+    async def _store(self, source: Path, storage_path: str) -> bool:
+        """Put the file at ``source`` into storage. Returns whether it was encrypted on the way."""
+        encrypted = bool(self.sse_enabled and self.sse_key)
+        if encrypted:
             sealed = source.with_name("sealed")
             await asyncio.to_thread(encrypt_file, self.sse_key, source, sealed)
             source = sealed
         await self.backend.upload_path(source, storage_path)
-
-    def _decrypt_from_storage(self, stored_content: bytes) -> bytes:
-        """Decrypt a file sealed in one go by an earlier release."""
-        if not stored_content.startswith(self.SSE_MAGIC):
-            raise HTTPException(
-                status_code=500,
-                detail="Storage object is not encrypted with the configured SSE envelope",
-            )
-
-        prefix_len = len(self.SSE_MAGIC)
-        if len(stored_content) <= prefix_len + self.SSE_NONCE_SIZE:
-            raise HTTPException(status_code=500, detail="Corrupted encrypted file")
-
-        nonce_start = prefix_len
-        nonce_end = nonce_start + self.SSE_NONCE_SIZE
-        nonce = stored_content[nonce_start:nonce_end]
-        ciphertext = stored_content[nonce_end:]
-
-        try:
-            return AESGCM(self.sse_key).decrypt(nonce, ciphertext, None)
-        except Exception:
-            raise HTTPException(
-                status_code=500, detail="Failed to decrypt encrypted storage object"
-            )
+        return encrypted
 
     async def open_file(
-        self, file_path: str
+        self, file_path: str, encrypted: bool | None
     ) -> tuple[int, Callable[[int, int], Iterator[bytes]]]:
-        """A stored file's size, and ``read(start, end)`` to get any part of it a piece at a time."""
+        """A stored file's size, and ``read(start, end)`` to get any part of it a piece at a time.
+
+        ``encrypted`` is what was recorded when the file was stored. One recorded as encrypted has to open with
+        the key, so that nobody with access to the storage can swap in a file of their own. ``None`` means it
+        was stored before this was recorded: its first bytes say what it is.
+        """
         path = normalize_storage_relative_path(file_path)
         stored_size = await self.backend.size(path)
         read = partial(self.backend.iter_range, path)
-        if not self.sse_enabled or not self.sse_key:
-            return stored_size, read
+        as_stored = stored_size, read
+        if encrypted is False:
+            return as_stored
 
         header = b"".join(read(0, min(encryption.HEADER_SIZE, stored_size)))
+        if header.startswith((encryption.MAGIC, self.SSE_MAGIC)):
+            if not self.sse_key:
+                raise HTTPException(
+                    status_code=500,
+                    detail="The file is encrypted and no key is configured",
+                )
+            try:
+                return self._open_encrypted(header, stored_size, read)
+            except (InvalidTag, ValueError):
+                pass  # not something this key sealed
+        if encrypted:
+            raise HTTPException(
+                status_code=500, detail="Failed to decrypt encrypted storage object"
+            )
+        return as_stored
+
+    def _open_encrypted(
+        self, header: bytes, stored_size: int, read
+    ) -> tuple[int, Callable[[int, int], Iterator[bytes]]]:
+        """``open_file`` for an encrypted object. Fails here, before anything is sent, if it does not open."""
         if header.startswith(encryption.MAGIC):
             size = encryption.plain_size(stored_size)
-            return size, partial(
+            opened = partial(
                 encryption.decrypt_range, self.sse_key, header, stored_size, read
             )
+            b"".join(opened(0, min(size, 1)))
+            return size, opened
 
-        content = self._decrypt_from_storage(b"".join(read(0, stored_size)))
+        # Sealed in one go by an earlier release: it can only be opened whole.
+        sealed = b"".join(read(0, stored_size))[len(self.SSE_MAGIC) :]
+        nonce, ciphertext = (
+            sealed[: self.SSE_NONCE_SIZE],
+            sealed[self.SSE_NONCE_SIZE :],
+        )
+        content = AESGCM(self.sse_key).decrypt(nonce, ciphertext, None)
         return len(content), lambda start, end: iter([content[start:end]])
 
     def _create_backend(self) -> StorageBackend:
@@ -518,7 +533,9 @@ class StorageManager:
                     existing_path, existing_url = duplicate
                     # Registered, but its file is gone: put it back, since the hash is already taken.
                     if not await self.backend.file_exists(existing_path):
-                        await self._store(source, existing_path)
+                        self.database_handler.set_file_object_encrypted(
+                            file_hash, await self._store(source, existing_path)
+                        )
                     self._register_storage_reference(
                         file_hash=file_hash,
                         user_id=user_id,
@@ -536,7 +553,7 @@ class StorageManager:
             new_filename = f"{file_id}.{extension}" if extension else file_id
             storage_path = normalize_storage_relative_path(f"{category}/{new_filename}")
 
-            await self._store(source, storage_path)
+            encrypted = await self._store(source, storage_path)
 
             # Register in database
             self.database_handler.create_file_object(
@@ -547,6 +564,7 @@ class StorageManager:
                 file_size=file_size,
                 mime_type=mime_type,
                 verification_status="verified",
+                encrypted=encrypted,
             )
             self.database_handler.create_file_reference(
                 reference_id=f"{reference_type}_{file_id}",

@@ -842,7 +842,7 @@ async def serve_file_by_hash(file_hash: str, request: Request) -> responses.Resp
             size = await storage.backend.size(normalized_path)
             read = partial(storage.backend.iter_range, normalized_path)
         else:
-            size, read = await storage.open_file(normalized_path)
+            size, read = await storage.open_file(normalized_path, file_object.encrypted)
     except exceptions.HTTPException:
         raise
     except Exception as exc:
