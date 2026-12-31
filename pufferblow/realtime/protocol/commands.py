@@ -136,6 +136,11 @@ class InteractionReply(_Strict):
     content: str = Field(min_length=1, max_length=4000)
 
 
+class InteractionReplies(_Strict):
+    channel_id: str = Field(min_length=1, max_length=128)
+    limit: int = Field(default=50, ge=1, le=100)
+
+
 #: Command name -> input model. The dispatcher refuses any name not listed here.
 COMMAND_SCHEMAS: dict[str, type[BaseModel]] = {
     "message.create": MessageCreate,
@@ -154,4 +159,5 @@ COMMAND_SCHEMAS: dict[str, type[BaseModel]] = {
     "commands.list": ChannelRef,
     "command.invoke": CommandInvoke,
     "interaction.reply": InteractionReply,
+    "interaction.replies": InteractionReplies,
 }

@@ -97,6 +97,17 @@ class _Handlers:
             result={"interaction_id": data.interaction_id}, events=[event]
         )
 
+    async def interaction_replies(
+        self, ctx: ConnectionContext, data: schema.InteractionReplies
+    ) -> HandlerOutput:
+        replies = await asyncio.to_thread(
+            self.slash_commands.replies_for,
+            ctx.principal,
+            data.channel_id,
+            data.limit,
+        )
+        return HandlerOutput(result={"channel_id": data.channel_id, "replies": replies})
+
     async def message_create(
         self, ctx: ConnectionContext, data: schema.MessageCreate
     ) -> HandlerOutput:
@@ -373,6 +384,11 @@ def build_registry(
                 "interaction.reply",
                 schema.InteractionReply,
                 handlers.interaction_reply,
+            ),
+            CommandSpec(
+                "interaction.replies",
+                schema.InteractionReplies,
+                handlers.interaction_replies,
             ),
         ]
     return {spec.name: spec for spec in specs}

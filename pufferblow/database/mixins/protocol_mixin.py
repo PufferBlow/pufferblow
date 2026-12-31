@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
@@ -10,6 +11,7 @@ from pufferblow.database.tables.bot_commands import BotCommands
 from pufferblow.database.tables.bots import Bots
 from pufferblow.database.tables.channel_event_seq import ChannelEventSeq
 from pufferblow.database.tables.command_idempotency import CommandIdempotency
+from pufferblow.database.tables.interaction_replies import InteractionReplies
 
 #: A ``pending`` reservation older than this belongs to a command whose process died.
 PENDING_TAKEOVER_AFTER = timedelta(seconds=60)
@@ -189,6 +191,34 @@ class DatabaseProtocolMixin:
             )
             session.expunge_all()
             return [(bot, command) for bot, command in rows]
+
+    def add_interaction_reply(self, reply: InteractionReplies) -> None:
+        """Store a private answer, its text encrypted."""
+        reply.content = self.seal_payload(reply.content)
+        with self.database_session() as session:
+            session.add(reply)
+            session.commit()
+
+    def list_interaction_replies(
+        self, user_id: str, channel_id: str, limit: int
+    ) -> list[tuple[InteractionReplies, str]]:
+        """This person's newest private answers in a channel, oldest first, each with its bot's name."""
+        with self.database_session() as session:
+            rows = (
+                session.query(InteractionReplies, Bots.name)
+                .join(Bots, Bots.bot_id == InteractionReplies.bot_id)
+                .filter(
+                    InteractionReplies.user_id == UUID(str(user_id)),
+                    InteractionReplies.channel_id == channel_id,
+                )
+                .order_by(InteractionReplies.created_at.desc())
+                .limit(limit)
+                .all()
+            )
+            session.expunge_all()
+        for reply, _ in rows:
+            reply.content = self.open_payload(reply.content)
+        return [(reply, name) for reply, name in reversed(rows)]
 
     def revoke_bot(self, bot_id: str) -> bool:
         with self.database_session() as session:

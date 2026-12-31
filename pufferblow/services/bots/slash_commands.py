@@ -4,9 +4,11 @@
     commands.list       which commands can be used in a channel
     command.invoke      a person uses one; the bot gets ``interaction.created``
     interaction.reply   the bot answers that person alone, who gets ``interaction.replied``
+    interaction.replies the private answers a person has had in a channel
 
-A bot answers for everyone with an ordinary ``message.create``. Nothing about an interaction is stored: its id is
-signed by the server and carries who asked, where, and until when it can be answered.
+A bot answers for everyone with an ordinary ``message.create``. An interaction itself is not stored: its id is
+signed by the server and carries who asked, where, and until when it can be answered. Private answers are stored,
+encrypted, so that someone who was not connected still finds them.
 """
 
 from __future__ import annotations
@@ -17,9 +19,11 @@ import hmac
 import json
 import secrets
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.database.tables.interaction_replies import InteractionReplies
 from pufferblow.realtime.protocol.events import (
     INTERACTION_CREATED,
     INTERACTION_REPLIED,
@@ -75,17 +79,34 @@ class SlashCommands:
                 "That interaction is not yours.", ErrorCode.RESOURCE_NOT_FOUND
             )
         self._authz.require_send(principal, interaction["channel"])
+        reply = InteractionReplies(
+            reply_id=str(uuid.uuid4()),
+            user_id=uuid.UUID(interaction["user"]),
+            channel_id=interaction["channel"],
+            bot_id=interaction["bot"],
+            command=interaction["command"],
+            content=content,
+            created_at=datetime.now(UTC),
+        )
+        view = self._view(reply, self._db.get_bot(interaction["bot"]).name)
+        self._db.add_interaction_reply(reply)
         return DomainEvent(
             name=INTERACTION_REPLIED,
             target_user_id=interaction["user"],
-            data={
-                "interaction_id": interaction_id,
-                "channel_id": interaction["channel"],
-                "bot_id": principal.id,
-                "bot_name": self._db.get_bot(interaction["bot"]).name,
-                "content": content,
-            },
+            data={"interaction_id": interaction_id, **view},
         )
+
+    @staticmethod
+    def _view(reply: InteractionReplies, bot_name: str) -> dict:
+        return {
+            "id": reply.reply_id,
+            "channel_id": reply.channel_id,
+            "bot_id": f"bot:{reply.bot_id}",
+            "bot_name": bot_name,
+            "command": reply.command,
+            "content": reply.content,
+            "created_at": reply.created_at.isoformat(),
+        }
 
     # ── a person's side ────────────────────────────────────────
 
@@ -108,6 +129,18 @@ class SlashCommands:
                     }
                 )
         return listed
+
+    def replies_for(
+        self, principal: Principal, channel_id: str, limit: int
+    ) -> list[dict]:
+        """The private answers this person has had here, oldest first."""
+        if principal.is_bot:
+            raise _refused(
+                "Bots are not sent private answers.", ErrorCode.AUTH_PRIVILEGE_DENIED
+            )
+        self._authz.require_channel_access(principal, channel_id)
+        rows = self._db.list_interaction_replies(principal.id, channel_id, limit)
+        return [self._view(reply, bot_name) for reply, bot_name in rows]
 
     def invoke(
         self,
@@ -140,6 +173,7 @@ class SlashCommands:
                 "bot": bot_id,
                 "user": principal.id,
                 "channel": channel_id,
+                "command": name,
                 "until": int(time.time()) + INTERACTION_SECONDS,
                 "nonce": secrets.token_urlsafe(6),
             }

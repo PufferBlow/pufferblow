@@ -42,6 +42,9 @@ from pufferblow.database.tables.command_idempotency import (  # noqa: F401  (reg
     CommandIdempotency,
 )
 from pufferblow.database.tables.declarative_base import Base
+from pufferblow.database.tables.interaction_replies import (  # noqa: F401  (registers the table)
+    InteractionReplies,
+)
 from pufferblow.database.tables.media_sfu_instances import (  # noqa: F401  (registers the table)
     MediaSFUInstance,
 )

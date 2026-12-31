@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.utils.extract_user_id import extract_user_id
+from pufferblow.database.tables.interaction_replies import InteractionReplies
 from pufferblow.realtime.commands.dispatcher import ConnectionContext
 from pufferblow.services.bots import slash_commands
 from pufferblow.services.principals.principal import Principal
@@ -243,3 +244,55 @@ def test_a_connected_bot_is_marked_and_unmarked(client: TestClient):
     while bot().seen_at is not None and time.monotonic() < deadline:
         time.sleep(0.02)
     assert bot().seen_at is None
+
+
+async def _replies(context, channel, limit=None) -> dict:
+    data = {"channel_id": channel} | ({"limit": limit} if limit else {})
+    return await _run(context, _command("interaction.replies", data))
+
+
+async def _answer_privately(world, *contents) -> None:
+    await world.register(ROLL)
+    interaction = (await world.invoke())["data"]["result"]["interaction_id"]
+    for content in contents:
+        assert (await world.reply(interaction, content))["type"] == "ack"
+
+
+async def test_a_private_answer_is_there_later_for_its_person_only(world):
+    world.person_socket.sent.clear()
+    api_initializer.websockets_manager.active_connections.pop(world.person_socket)
+    await _answer_privately(world, "first", "second")
+    bystander = _context(world.owner, world.channel)
+
+    reply = await _replies(world.person, world.channel)
+
+    saved = reply["data"]["result"]["replies"]
+    assert [r["content"] for r in saved] == ["first", "second"]
+    assert saved[0]["command"] == "roll" and saved[0]["bot_name"] == "dice"
+    assert saved[0]["bot_id"] == world.bot.principal.id
+    others = await _replies(bystander, world.channel)
+    assert others["data"]["result"]["replies"] == []
+    assert _error_code(await _replies(world.bot, world.channel)) == "PERMISSION_DENIED"
+    newest = await _replies(world.person, world.channel, limit=1)
+    assert [r["content"] for r in newest["data"]["result"]["replies"]] == ["second"]
+
+
+async def test_saved_answers_are_encrypted(world):
+    await _answer_privately(world, "the secret number is 17")
+
+    with api_initializer.database_handler.database_session() as session:
+        [stored] = session.query(InteractionReplies.content).one()
+
+    assert "secret" not in stored
+
+
+@pytest.mark.parametrize("erased", ["channel", "account"])
+async def test_saved_answers_go_with_the_channel_or_the_account(world, erased):
+    await _answer_privately(world, "4")
+    if erased == "channel":
+        api_initializer.database_handler.delete_channel(world.channel)
+    else:
+        api_initializer.user_manager.delete_account(world.person.principal.id)
+
+    with api_initializer.database_handler.database_session() as session:
+        assert session.query(InteractionReplies).count() == 0

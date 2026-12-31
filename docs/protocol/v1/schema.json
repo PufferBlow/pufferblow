@@ -229,6 +229,29 @@
       "title": "EventsResync",
       "type": "object"
     },
+    "interaction.replies": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Channel Id",
+          "type": "string"
+        },
+        "limit": {
+          "default": 50,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "channel_id"
+      ],
+      "title": "InteractionReplies",
+      "type": "object"
+    },
     "interaction.reply": {
       "additionalProperties": false,
       "description": "An answer only the person who used the command sees.",
