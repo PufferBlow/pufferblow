@@ -74,7 +74,7 @@ basedpyright = "^1.31.7"
 optional = true
 
 [tool.poetry.group.docs.dependencies]
-sphinx = ">=8.1,<9"
+sphinx = ">=8.1,<10"
 myst-parser = ">=4,<6"
 furo = ">=2024.8.6"
 sphinx-copybutton = "^0.5.2"
