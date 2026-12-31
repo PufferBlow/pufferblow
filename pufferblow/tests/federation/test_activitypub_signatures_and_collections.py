@@ -348,7 +348,7 @@ class _FakeFollowDatabaseHandler:
         self.deleted_messages: list[tuple[str, str | None]] = []
 
     def delete_activitypub_follow(
-        self, local_actor_uri: str, remote_actor_uri: str
+        self, local_actor_uri: str, remote_actor_uri: str, *, direction: str
     ) -> bool:
         self.deleted.append((local_actor_uri, remote_actor_uri))
         return self.delete_returns

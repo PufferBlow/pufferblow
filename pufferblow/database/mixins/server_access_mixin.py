@@ -259,6 +259,7 @@ class DatabaseServerAccessMixin:
         from sqlalchemy.exc import OperationalError, ProgrammingError
 
         from pufferblow.database.tables.community import CommunityFollowers
+        from pufferblow.database.tables.follow_approval import FollowApproval
         from pufferblow.database.tables.friend_request_blocks import (
             FriendRequestBlocks,
         )
@@ -296,6 +297,9 @@ class DatabaseServerAccessMixin:
             )
             session.execute(
                 delete(CommunityFollowers).where(CommunityFollowers.user_id == str(uid))
+            )
+            session.execute(
+                delete(FollowApproval).where(FollowApproval.user_id == str(uid))
             )
             session.execute(
                 delete(Friendships).where(

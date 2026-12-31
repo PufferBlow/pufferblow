@@ -162,8 +162,9 @@ class ActorMixin:
             return {}
         fields: dict = {
             "name": user.username,
-            # Follows are accepted as they arrive.
-            "manuallyApprovesFollowers": False,
+            "manuallyApprovesFollowers": self.database_handler.approves_followers(
+                user_id
+            ),
         }
         if user.about:
             fields["summary"] = text_to_html(user.about)

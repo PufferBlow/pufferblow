@@ -96,7 +96,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
   recorded but nothing acts on them.
 - **Federation delivery.** A delivery that still fails after about three days is marked `failed` and not sent
   again. Chat across instances is slower than local chat.
-- **Federation keys.** No key rotation for actors, and follows are accepted automatically with no approval screen.
+- **Federation keys.** No key rotation for actors, and approving followers has an API but no screen.
 - **Voice adaptation.** The SFU forwards the publisher's single stream. There is no TWCC and no simulcast or SVC,
   so one slow receiver can pull everyone's video bitrate down. Opus does not negotiate REMB, so this is video only.
 - **SFU media testing.** The tests do not carry real RTP media, so a media-forwarding regression would not be
@@ -132,7 +132,7 @@ This is the proposed scope for the first minor release. Edit it as priorities ch
   for channels.
 - Group DMs.
 - TWCC and simulcast or SVC in the SFU.
-- Per-actor key rotation and a follow-approval screen for federation.
+- Per-actor key rotation, and a client screen for approving followers.
 - Public instance discovery.
 - OAuth login.
 - A Helm chart. Docker Compose is the only supported deployment today.

@@ -39,7 +39,7 @@ is covered in [the operator guide](../operator/federation.md), and the exact wir
 |---|---|---|
 | Finding a person | works | WebFinger `acct:name@host`, then the actor document |
 | Describing a server | works | NodeInfo 2.0, and `/ap/actor` |
-| Follow and unfollow | works, follows are accepted automatically | `Follow`, `Accept`, `Undo`; an incoming `Reject` is honoured |
+| Follow and unfollow | works, accepted automatically unless the person chooses to approve | `Follow`, `Accept`, `Undo`; an incoming `Reject` is honoured |
 | Direct messages: send, edit, delete | works | `Create`, `Update`, `Delete` of a `Note` |
 | Replies, forwards, attachments | works | `inReplyTo`, `pufferblow:forwardedFrom`, `Document` |
 | Reactions on direct messages | works | `Like` with the emoji in `content`, and `Undo` |
@@ -48,7 +48,8 @@ is covered in [the operator guide](../operator/federation.md), and the exact wir
 | Joining a server with a home identity | works, Pufferblow only | signed assertion, [below](#joining-with-a-home-identity) |
 | Channels and channel messages | not federated | |
 | Voice and calls | not federated | calls work between people on one server |
-| Profile changes, account deletion or move | not sent or handled | a cached actor is refetched after an hour |
+| Profile changes and account deletion | works | `Update` and `Delete` of the `Person` |
+| Account move | not handled | no `Move` |
 | Block and report between servers | not implemented | no `Block` or `Flag` |
 
 ## Actors, discovery and endpoints
@@ -62,6 +63,15 @@ is covered in [the operator guide](../operator/federation.md), and the exact wir
 A person from elsewhere is cached as a remote actor and gets a local placeholder ("shadow") user, so that messages,
 reactions and membership can refer to them like anyone else.
 Until they join, that account is only a record: it has no actor here and WebFinger does not answer for it.
+Its bio and picture are copied from their server and follow their changes. The name stays `fedi_…`: there is no
+separate display name. The picture is linked, not copied, like attachments, so a client fetches it from their server.
+When they delete their account the record is erased, unless they are a member who signs in here.
+
+A person who chooses to approve followers (`PUT /api/v1/federation/followers/approval`) answers them under
+`/api/v1/federation/followers/requests`. There is no client screen for this yet.
+
+Changes and deletions go to followers, the people they follow and those they have exchanged messages with. A deletion
+is sent once, at once: a server that is down then does not hear of it.
 
 | Endpoint | Purpose | Who may read |
 |---|---|---|
@@ -148,7 +158,7 @@ The member list holds everyone who is a member, however they joined. Code: `fede
 | `federation/activitypub/activitypub_manager.py` | `ActivityPubManager`, assembled from the modules below |
 | `addresses`, `actors`, `remote`, `peer` | our addresses and actors; other people's |
 | `inbox`, `delivery`, `http_signatures` | receiving, sending, signing |
-| `follows`, `community`, `direct_messages`, `conversations`, `reactions`, `calls`, `pings` | the rules, one module per feature |
+| `follows`, `community`, `profiles`, `direct_messages`, `conversations`, `reactions`, `calls`, `pings` | the rules, one module per feature |
 | `events`, `dialects/` | what happened and what is asked for; how each kind of server writes and reads it |
 | `content`, `vocabulary`, `published` | text as HTML and back; the namespace; serving what was sent |
 | `database/tables/activitypub.py`, `community.py` | actors, follows, inbox, outbox, deliveries; the community |
@@ -160,11 +170,9 @@ servers and is part of CI. Nothing has yet been tested against other software ru
 
 | Gap | Effect | Step |
 |---|---|---|
-| Follows of a person are accepted automatically | no way to approve or refuse a follower | 3 |
-| Remote profiles are not copied to the shadow user | people from elsewhere appear as `fedi_name_…` with default art | 3 |
-| Profile changes, deletion and account moves are not federated | other servers keep stale or orphaned accounts | 3 |
-| Mentions of others inside a message are not turned into `Mention` tags | they are plain text to the receiver | 3 |
-| WebFinger ignores the host asked for | a lookup for `name@elsewhere` here answers for our `name` | 3 |
+| People from elsewhere have no display name | they appear as `fedi_name_…` | later |
+| `Move` is not handled | someone who moves their account is a stranger at the new address | later |
+| Mentions of others inside a message are not turned into `Mention` tags | they are plain text to the receiver | 4 |
 | Only draft-cavage with RSA | newer signature schemes are refused | 6 |
 | No group direct messages between servers | a direct message has two people | later |
 | Peer switches `voice` and `discover` do nothing | they are only recorded | 4 |
@@ -241,6 +249,9 @@ and only `standard` exists. A dialect that needs extra properties on an actor or
 - **Extra properties are additive.** Harmony's channel list on the `Group` document would be ignored by everyone else.
 - **Signatures are pluggable** in `trust`: draft-cavage RSA now, RFC 9421 next, Ed25519 when a target needs it (also what
   FEP-8b32 object proofs use, which would let a relayed activity be verified on its own).
+
+**Mentions** become `Mention` tags when channels federate (step 4), not in direct messages: other software shows a
+direct message to everyone it mentions, so tagging a third person would let them read it.
 
 ## Flows
 
@@ -413,7 +424,7 @@ Each step is useful on its own and ends with something that can be shown.
 |---|---|---|---|
 | 1 | Direct messages that other software reads: HTML, mentions, attachments, fetchable IDs, profiles, content type | a round trip with Mastodon looks right both ways | code merged; **not yet tried against a live Mastodon** |
 | 2 | Split into core and dialects, no behaviour change | the two-server test passes unchanged | done |
-| 3 | `Group` actor, discovery, join, leave, member list, and the account gaps above | Mitra or the Matrix bridge can join | community done; **not yet tried against either**; account gaps left |
+| 3 | `Group` actor, discovery, join, leave, member list, and the account gaps above | Mitra or the Matrix bridge can join | done, apart from `Move` and display names; **not yet tried against either** |
 | 4 | Channel visibility, posting, relays, edits, deletions, reactions, moderation | the five checks from [#373](https://github.com/PufferBlow/pufferblow/issues/373): join, post, receive, member list, leave | |
 | 5 | Invites (FEP-bebd), permissions (FEP-5219), public channels, `mastodon` dialect | a Mastodon user reads and replies in a public channel | |
 | 6 | `harmony` dialect, newer signatures; propose a FEP for chat channels | a Harmony user joins and chats | |

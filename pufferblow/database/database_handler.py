@@ -2835,21 +2835,12 @@ class DatabaseHandler(
         accepted: bool = False,
         direction: str = "incoming",
     ) -> ActivityPubFollow:
-        """Create or update activitypub follow.
-
-        ``direction`` is ``"outgoing"`` (the local actor follows the remote
-        one) or ``"incoming"`` (the reverse). Note the dedup key below is
-        still just the actor pair, not `(pair, direction)` — a mutual follow
-        between the same two actors still collides into one row, now at
-        least correctly labelled with whichever direction was written last,
-        rather than silently indistinguishable. Splitting that fully is a
-        separate, larger change (would need the unique constraint itself to
-        include direction).
-        """
+        """Create or update the follow going this way between the two."""
         with self.database_session() as session:
             stmt = select(ActivityPubFollow).where(
                 ActivityPubFollow.local_actor_uri == local_actor_uri,
                 ActivityPubFollow.remote_actor_uri == remote_actor_uri,
+                ActivityPubFollow.direction == direction,
             )
             existing = session.execute(stmt).fetchone()
             follow = existing[0] if existing else None
@@ -2865,7 +2856,6 @@ class DatabaseHandler(
                 session.add(follow)
             else:
                 follow.accepted = accepted
-                follow.direction = direction
                 if follow_activity_uri:
                     follow.follow_activity_uri = follow_activity_uri
                 session.merge(follow)
@@ -2875,32 +2865,34 @@ class DatabaseHandler(
             return follow
 
     def get_activitypub_follow(
-        self, local_actor_uri: str, remote_actor_uri: str
+        self, local_actor_uri: str, remote_actor_uri: str, *, direction: str
     ) -> ActivityPubFollow | None:
         """Fetch a single follow row by actor pair, if one exists."""
         with self.database_session() as session:
             stmt = select(ActivityPubFollow).where(
                 ActivityPubFollow.local_actor_uri == local_actor_uri,
                 ActivityPubFollow.remote_actor_uri == remote_actor_uri,
+                ActivityPubFollow.direction == direction,
             )
             row = session.execute(stmt).fetchone()
             return row[0] if row else None
 
     def delete_activitypub_follow(
-        self, local_actor_uri: str, remote_actor_uri: str
+        self, local_actor_uri: str, remote_actor_uri: str, *, direction: str
     ) -> bool:
         """Remove a follow row by actor pair (unfollow). Returns whether a row was removed."""
         with self.database_session() as session:
             stmt = delete(ActivityPubFollow).where(
                 ActivityPubFollow.local_actor_uri == local_actor_uri,
                 ActivityPubFollow.remote_actor_uri == remote_actor_uri,
+                ActivityPubFollow.direction == direction,
             )
             result = session.execute(stmt)
             session.commit()
             return (result.rowcount or 0) > 0
 
     def accept_activitypub_follow(
-        self, local_actor_uri: str, remote_actor_uri: str
+        self, local_actor_uri: str, remote_actor_uri: str, *, direction: str
     ) -> bool:
         """Accept activitypub follow."""
         with self.database_session() as session:
@@ -2910,6 +2902,7 @@ class DatabaseHandler(
                 .where(
                     ActivityPubFollow.local_actor_uri == local_actor_uri,
                     ActivityPubFollow.remote_actor_uri == remote_actor_uri,
+                    ActivityPubFollow.direction == direction,
                 )
             )
             result = session.execute(stmt)

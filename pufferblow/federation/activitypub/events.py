@@ -191,3 +191,25 @@ class Ping(Inbound):
 class PingAck(Inbound):
     ping_uri: str
     latency_ms: int | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProfileChanged(Outbound):
+    """Our person's profile as it is now; ``document`` is their actor."""
+
+    document: dict
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProfileRemoved(Outbound):
+    """Our person deleted their account."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class UpdateProfile(Inbound):
+    document: dict
+
+
+@dataclass(frozen=True, kw_only=True)
+class DeleteActor(Inbound):
+    """Someone deleted their account where they live."""
