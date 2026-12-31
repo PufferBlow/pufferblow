@@ -282,7 +282,8 @@ Only on servers where the operator set up [email](../operator/operations.md#emai
 | `POST /api/v1/users/email/verify` | `username`, `verification_code` | Verifies the address. |
 | `GET /api/v1/users/email?auth_token=` | | Your verified and pending address. |
 
-On such a server sign-up needs an `email`. Unless the operator turned verification off it answers
+Such a server answers `"sends_email": true` in `GET /api/v1/system/server-info`, which needs no sign-in. Sign-up
+there needs an `email`. Unless the operator turned verification off it answers
 `202 { "status": "verify_email", "recovery_codes": [...] }` without tokens, and sign-in gives
 `403 auth.email_unverified` until the code is entered. Accounts made before are not affected. A new address
 replaces the old one only once it is verified.
@@ -1405,6 +1406,8 @@ Returns:
   "server_description": "...",
   "version": "0.0.1-beta",
   "is_private": false,
+  "join_mode": "open",
+  "sends_email": false,
   "creation_date": "...",
   "avatar_url": "/storage/<hash>",
   "avatar_lqip_url": "/storage/<hash>?variant=lqip",
