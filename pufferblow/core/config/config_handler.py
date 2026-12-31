@@ -296,9 +296,21 @@ class ConfigHandler:
         config.EMAIL_REQUIRE_VERIFICATION = _config_bool(
             email_section.get(
                 "require_verification",
-                os.getenv("PUFFERBLOW_EMAIL_REQUIRE_VERIFICATION"),
+                os.getenv("PUFFERBLOW_EMAIL_REQUIRE_VERIFICATION") or None,
             ),
-            False,
+            True,
+        )
+        config.EMAIL_ALLOWED_DOMAINS = _config_list(
+            email_section.get("allowed_domains")
+            or os.getenv("PUFFERBLOW_EMAIL_ALLOWED_DOMAINS")
+        )
+        config.EMAIL_BLOCKED_DOMAINS = _config_list(
+            email_section.get("blocked_domains")
+            or os.getenv("PUFFERBLOW_EMAIL_BLOCKED_DOMAINS")
+        )
+        config.EMAIL_BLOCKED_DOMAINS_FILE = (
+            mail_value("blocked_domains_file", "PUFFERBLOW_EMAIL_BLOCKED_DOMAINS_FILE")
+            or None
         )
 
         # Backup settings
