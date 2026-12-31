@@ -107,3 +107,28 @@ cors_origins = ["http://localhost:3000"]
     assert config["security"]["cors_origin_regex"] == ".*"
     assert config["security"]["cors_origins"] == []
     assert config["security"]["cors_allow_credentials"] is True
+
+
+def test_the_methods_the_setup_wizard_used_to_write_get_patch_added(tmp_path: Path):
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        """
+[security]
+cors_origin_regex = ".*"
+cors_allow_methods = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+""".strip(),
+        encoding="utf-8",
+    )
+    handler = ConfigHandler()
+    handler.config_toml_path = config_path
+
+    assert "PATCH" in handler.build_bootstrap_config().CORS_ALLOWED_METHODS
+
+
+def test_patch_is_allowed_when_no_methods_are_listed(tmp_path: Path):
+    config_path = tmp_path / "config.toml"
+    config_path.write_text('[security]\ncors_origin_regex = ".*"', encoding="utf-8")
+    handler = ConfigHandler()
+    handler.config_toml_path = config_path
+
+    assert "PATCH" in handler.build_bootstrap_config().CORS_ALLOWED_METHODS
