@@ -20,6 +20,7 @@ from pufferblow.federation.activitypub.content import (
     text_to_html,
 )
 from pufferblow.federation.activitypub.http_signatures import key_id_for_actor, sign_get
+from pufferblow.tests.media import tiny_png
 
 BOB = "https://there.example/users/bob"
 ACTIVITY_JSON = "application/activity+json"
@@ -85,13 +86,21 @@ def sent(client):
     token = api_initializer.auth_token_manager.issue_session_tokens(
         user_id=str(user.user_id), origin_server=user.origin_server
     )["access_token"]
+    upload = client.post(
+        "/api/v1/storage/upload",
+        params={"auth_token": token},
+        data={"directory": "attachments"},
+        files={"file": ("cat.png", tiny_png(), "image/png")},
+    )
+    assert upload.status_code == 201, upload.text
+    file_url = upload.json()["url"]
     reply = client.post(
         "/api/v1/dms/send",
         json={
             "auth_token": token,
             "peer": BOB,
             "message": "hello <bob>",
-            "attachments": ["/uploads/cat.png"],
+            "attachments": [file_url],
         },
     )
     assert reply.status_code == 201, reply.text
@@ -106,6 +115,7 @@ def sent(client):
         "user_id": str(user.user_id),
         "token": token,
         "message_id": reply.json()["result"]["message_id"],
+        "file_url": file_url,
     }
 
 
@@ -126,7 +136,12 @@ def test_a_direct_message_is_shaped_for_other_software(sent):
         {"type": "Mention", "href": BOB, "name": "@bob@there.example"}
     ]
     assert note["attachment"] == [
-        {"type": "Document", "mediaType": "image/png", "url": f"{base}/uploads/cat.png"}
+        {
+            "type": "Document",
+            "mediaType": "image/png",
+            "url": f"{base}{sent['file_url']}",
+            "name": "cat.png",
+        }
     ]
 
 
