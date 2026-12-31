@@ -86,9 +86,7 @@ class NotificationsManager:
     # --- Recording -------------------------------------------------------
 
     def _user_id_value(self, user_id):
-        """A user id in the form the notifications table binds: a string on SQLite, a UUID elsewhere."""
-        if self.database_handler._is_sqlite():
-            return str(user_id)
+        """A user id in the form the notifications table binds: a UUID."""
         return user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(str(user_id))
 
     def record_everyone_for_message(

@@ -135,7 +135,7 @@ def test_search_returns_empty_for_no_match(client: TestClient):
     status, body = _search(client, channel_id, auth_token=auth_token, q="zzzzz")
     assert status == 200, body
     assert body["messages"] == []
-    assert body["scanned"] >= 3
+    assert body["scanned"] == 0
 
 
 def test_search_respects_limit_cap(client: TestClient):

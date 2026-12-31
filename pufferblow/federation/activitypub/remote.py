@@ -125,7 +125,7 @@ class RemoteActorMixin:
         now = datetime.datetime.now(datetime.UTC)
         if existing is not None and existing.fetched_at is not None:
             fetched = existing.fetched_at
-            if fetched.tzinfo is None:  # SQLite forgets the zone; it is stored as UTC
+            if fetched.tzinfo is None:  # a time without a zone is UTC
                 fetched = fetched.replace(tzinfo=datetime.UTC)
             age = now - fetched
             if age.total_seconds() < 3600:

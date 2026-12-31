@@ -13,7 +13,7 @@ from pufferblow.core.config.config_handler import with_driver
         ("postgresql+psycopg2://u:p@db/x", "postgresql+psycopg://u:p@db/x"),
         ("postgresql+psycopg://u:p@db/x", "postgresql+psycopg://u:p@db/x"),
         ("postgresql+asyncpg://u:p@db/x", "postgresql+asyncpg://u:p@db/x"),
-        ("sqlite:///x.db", "sqlite:///x.db"),
+        ("mysql://u:p@db/x", "mysql://u:p@db/x"),
     ],
 )
 def test_with_driver(given, expected):

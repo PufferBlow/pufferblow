@@ -530,9 +530,7 @@ class PingManager:
 
         now = self._now()
         sent_at = ping.sent_at
-        if (
-            sent_at.tzinfo is None
-        ):  # SQLite hands datetimes back without their zone; they were stored as UTC
+        if sent_at.tzinfo is None:  # a time without a zone is UTC
             sent_at = sent_at.replace(tzinfo=datetime.UTC)
         latency_ms = int((now - sent_at).total_seconds() * 1000)
 

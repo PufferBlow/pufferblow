@@ -1047,11 +1047,10 @@ def search_direct_messages(
     after: str | None = None,
     author_type: str | None = None,
 ):
-    """Substring search across one conversation, newest first.
+    """Search one conversation, newest first.
 
-    Messages are encrypted at rest, so the server decrypts the most recent ones (up to the same scan window a
-    channel search uses) and returns up to ``limit`` matches. The response sets ``truncated_scan`` when the
-    conversation held more than the window.
+    Messages that have every word of ``q`` (whole words, any case). With filters and no ``q``, the most recent
+    messages are read, and ``truncated_scan`` says when the conversation held more than were.
     """
     query = (q or "").strip()
     try:

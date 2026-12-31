@@ -14,7 +14,7 @@ from pufferblow.database.tables.health import InstanceIncident, InstanceUptimeDa
 
 
 def _aware(value: datetime | None) -> datetime | None:
-    """SQLite hands back naive datetimes; treat them as UTC."""
+    """Treat a time without a zone as UTC."""
     if value is None:
         return None
     return value if value.tzinfo else value.replace(tzinfo=UTC)

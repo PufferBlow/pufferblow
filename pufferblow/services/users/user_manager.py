@@ -293,9 +293,6 @@ class UserManager:
         self.update_user_password(user_id=user_id, new_password=given)
         return True
 
-    def _is_sqlite(self) -> bool:
-        return str(self.database_handler.database_engine.url).startswith("sqlite://")
-
     @staticmethod
     def _normalize_target_domain(target: str) -> str:
         """Strip scheme + trailing slash so server_id stays canonical.
@@ -825,32 +822,29 @@ class UserManager:
         from anything that mutates `users.roles_ids` or the privilege
         list inside one of the user's roles.
         """
-        database_uri = str(self.database_handler.database_engine.url)
-        if not database_uri.startswith("sqlite://"):
-            from pufferblow.core.cache.memcache import get_cache, user_privileges_key
+        from pufferblow.core.cache.memcache import get_cache, user_privileges_key
 
-            cache = get_cache(self.database_handler.config)
-            key = user_privileges_key(str(user_id))
-            cached = cache.get(key)
-            if cached is not None:
-                # Stored as a list (pickle-friendly) — rehydrate to a
-                # set for the caller's contract.
-                return set(cached)
+        cache = get_cache(self.database_handler.config)
+        key = user_privileges_key(str(user_id))
+        cached = cache.get(key)
+        if cached is not None:
+            # Stored as a list (pickle-friendly) — rehydrate to a
+            # set for the caller's contract.
+            return set(cached)
 
         privilege_ids = self._privileges_of(self.get_user_roles(user_id=user_id))
 
-        if not database_uri.startswith("sqlite://"):
-            from pufferblow.core.cache.memcache import (
-                get_cache,
-                jittered_ttl,
-                user_privileges_key,
-            )
+        from pufferblow.core.cache.memcache import (
+            get_cache,
+            jittered_ttl,
+            user_privileges_key,
+        )
 
-            get_cache(self.database_handler.config).set(
-                user_privileges_key(str(user_id)),
-                list(privilege_ids),
-                ttl=jittered_ttl(60),
-            )
+        get_cache(self.database_handler.config).set(
+            user_privileges_key(str(user_id)),
+            list(privilege_ids),
+            ttl=jittered_ttl(60),
+        )
 
         return privilege_ids
 
@@ -865,12 +859,6 @@ class UserManager:
         moderation routes call `invalidate_user_moderation_state(user_id)`, so a ban / unban / timeout / clear takes
         effect on the next request, not after the TTL.
         """
-        # SQLite (test harness) skips the cache — same rationale as
-        # database_handler.get_user.
-        database_uri = str(self.database_handler.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return moderation_state(self.database_handler.get_restriction(user_id))
-
         from pufferblow.core.cache.memcache import (
             get_cache,
             jittered_ttl,
@@ -897,9 +885,6 @@ class UserManager:
         timeout-cleared). Without this the cache would shadow the
         write for up to 60s.
         """
-        database_uri = str(self.database_handler.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return
         from pufferblow.core.cache.memcache import get_cache, moderation_state_key
 
         get_cache(self.database_handler.config).delete(
@@ -1284,18 +1269,6 @@ class UserManager:
         Returns:
             str: Encrypted version of the given `data`.
         """
-        # For SQLite tests, skip encryption and just return a hashed version
-        # since we don't have the keys table in test setup
-        database_uri = str(self.database_handler.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            import hashlib
-
-            # Return a base64-encoded hash for consistent format
-            hashed_data = hashlib.sha256(data.encode()).digest()
-            ciphered_data = base64.b64encode(hashed_data).decode("ascii")
-            logger.debug(f"DEBUG_{associated_to.upper()}_SIMULATED_ENCRYPTED")
-            return ciphered_data
-
         ciphered_data, key = self.encrypt_manager.encrypt(data)
 
         ciphered_data = base64.b64encode(ciphered_data).decode("ascii")
@@ -1332,20 +1305,6 @@ class UserManager:
         Returns:
             str: The decrypted version of the `data`.
         """
-        # For SQLite tests, skip decryption and just return a hashed version of the data
-        # to match what we did in encryption, since we don't have keys
-        database_uri = str(self.database_handler.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-
-            # Decode the base64 hash back and return it (for testing purposes)
-            try:
-                base64.b64decode(data)
-                # Since SHA256 was used in encryption, we'll just return this as the "decrypted" form
-                logger.debug(f"DEBUG_{associated_to.upper()}_SIMULATED_DECRYPTED")
-                return data  # Return as-is for simplicity in tests
-            except Exception:
-                return data  # If decode fails, return as-is
-
         key = self.database_handler.get_keys(
             user_id=str(user_id), associated_to=associated_to
         )

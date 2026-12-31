@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import ARRAY, JSON, Boolean, DateTime, Integer, String
+from sqlalchemy import ARRAY, Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.database.tables.declarative_base import Base
@@ -20,15 +20,11 @@ class Channels(Base):
     channel_type: Mapped[str] = mapped_column(
         String(24), default="text", index=True
     )  # text, voice, mixed
-    messages_ids: Mapped[list[str] | None] = mapped_column(
-        ARRAY(String).with_variant(JSON(), "sqlite"), default=list
-    )
+    messages_ids: Mapped[list[str] | None] = mapped_column(ARRAY(String), default=list)
     is_private: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
-    allowed_users: Mapped[list[str] | None] = mapped_column(
-        ARRAY(String).with_variant(JSON(), "sqlite"), default=list
-    )
+    allowed_users: Mapped[list[str] | None] = mapped_column(ARRAY(String), default=list)
     participant_ids: Mapped[list[str] | None] = mapped_column(
-        ARRAY(String).with_variant(JSON(), "sqlite"), default=list
+        ARRAY(String), default=list
     )  # Active voice participants
     # Organisation: the category it sits in (see tables/channel_organization.py), its order within
     # that category, and one line about what it is for. All optional for a channel.

@@ -1,8 +1,7 @@
 """Who may join this server: its join mode, invitation codes and requests to join.
 
 A server is ``open`` (anyone), ``invite`` (a valid invitation code is needed) or ``request`` (people ask, and the
-owner or a moderator decides). These tables are small and independent of ``server_settings`` (which the SQLite test
-database does not create), the same way ``federation_settings`` is.
+owner or a moderator decides). These tables are small and independent of ``server_settings``, the same way ``federation_settings`` is.
 """
 
 from __future__ import annotations

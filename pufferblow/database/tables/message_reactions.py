@@ -42,7 +42,7 @@ class MessageReactions(Base):
         index=True,
     )
     user_id: Mapped[UUID] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
         index=True,

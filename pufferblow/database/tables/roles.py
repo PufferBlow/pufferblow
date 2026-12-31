@@ -16,7 +16,7 @@ class Roles(Base):
     role_id: Mapped[str] = mapped_column(String, primary_key=True, nullable=False)
     role_name: Mapped[str] = mapped_column(String, nullable=False)
     privileges_ids: Mapped[list[str]] = mapped_column(
-        ARRAY(String).with_variant(JSON(), "sqlite"),
+        ARRAY(String),
         nullable=False,
         default=list,
     )

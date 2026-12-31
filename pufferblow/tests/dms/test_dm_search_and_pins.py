@@ -4,23 +4,9 @@ from __future__ import annotations
 
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 
 from pufferblow.core.bootstrap import api_initializer
-
-
-@pytest.fixture(autouse=True)
-def _activitypub_tables(client):
-    import pufferblow.database.tables.activitypub  # noqa: F401
-    from pufferblow.database.tables.declarative_base import Base
-
-    Base.metadata.create_all(
-        api_initializer.database_handler.database_engine,
-        tables=[
-            t for t in Base.metadata.sorted_tables if t.name.startswith("activitypub")
-        ],
-    )
 
 
 def _user(name: str):
@@ -61,7 +47,7 @@ def test_search_finds_matches_in_the_conversation_newest_first(client: TestClien
     ada_token, grace_token, conversation, _ = _conversation(client)
 
     found = client.get(
-        _url(conversation, "search"), params={"auth_token": ada_token, "q": "lemon"}
+        _url(conversation, "search"), params={"auth_token": ada_token, "q": "Lemonade"}
     )
     assert found.status_code == 200, found.text
     assert [m["message"] for m in found.json()["messages"]] == ["bring lemonade"]

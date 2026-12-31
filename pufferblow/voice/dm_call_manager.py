@@ -26,7 +26,7 @@ MAX_SIGNAL_BYTES = 32 * 1024
 PAIR_COOLDOWN_SECONDS = 5
 
 #: Held for the length of a transaction that changes calls, so two workers cannot both start a call for someone, or both
-#: answer the same one. (PostgreSQL; the SQLite test database has one process and needs none.)
+#: answer the same one.
 _LOCK_KEY = 727_001
 
 
@@ -39,7 +39,7 @@ class CallBusy(ValueError):
 
 
 def _aware(moment: datetime.datetime | None) -> datetime.datetime | None:
-    """SQLite hands datetimes back without a zone; they are all UTC."""
+    """Treat a time without a zone as UTC."""
     if moment is not None and moment.tzinfo is None:
         return moment.replace(tzinfo=datetime.UTC)
     return moment
@@ -238,7 +238,7 @@ class DmCallManager:
                     DmCallFinished.logged.is_(True),
                     DmCallFinished.ended_at < self._now() - datetime.timedelta(days=1),
                 )
-                # Compared by the database: SQLite's dates come back without a zone, which Python won't compare.
+                # Compared by the database, not in Python.
                 .execution_options(synchronize_session=False)
             )
             return done

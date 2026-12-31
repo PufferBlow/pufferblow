@@ -59,9 +59,7 @@ class DirectMessageMixin:
     ) -> DirectMessage:
         """One of our messages, with everything in it resolved to addresses other servers understand."""
         published = row.sent_at or datetime.datetime.now(datetime.UTC)
-        if (
-            published.tzinfo is None
-        ):  # SQLite forgets the zone; everything is stored as UTC
+        if published.tzinfo is None:  # a time without a zone is UTC
             published = published.replace(tzinfo=datetime.UTC)
         peer = self.database_handler.get_activitypub_actor_by_uri(recipient_uri)
 

@@ -64,7 +64,7 @@ def _hashes(text: str | None) -> set[str]:
 
 
 def _aware(value: datetime | None) -> datetime:
-    """SQLite hands back naive datetimes; treat them as UTC."""
+    """Treat a time without a zone as UTC."""
     if value is None:
         return datetime.fromtimestamp(0, UTC)
     return value if value.tzinfo else value.replace(tzinfo=UTC)

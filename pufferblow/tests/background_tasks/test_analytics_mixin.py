@@ -68,12 +68,15 @@ def add_channel(
 
 
 def add_message(*, sent: datetime) -> None:
+    sender = api_initializer.user_manager.sign_up(
+        username=f"sender_{uuid4().hex[:12]}", password="12345678"
+    )
     with api_initializer.database_handler.database_session() as session:
         session.add(
             Messages(
                 message_id=uuid4().hex,
                 hashed_message="h",
-                sender_id=str(uuid4()),
+                sender_id=sender.user_id,
                 channel_id=None,
                 sent_at=sent,
             )

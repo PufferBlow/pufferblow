@@ -1,8 +1,7 @@
-import asyncio
 import re
 import uuid
-from collections import defaultdict, deque
-from datetime import datetime, timedelta
+from collections import defaultdict
+from datetime import datetime
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
@@ -119,16 +118,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
     becomes "rate limit temporarily not enforced" rather than "every
     request 500s." That is the right tradeoff for a security-but-not-
     correctness control.
-
-    The in-process fallback (`_FallbackInProcessRateLimit`) is only
-    used by the SQLite test harness — production always goes through
-    memcache.
     """
-
-    def __init__(self, app):
-        """Initialize the instance."""
-        super().__init__(app)
-        self._fallback = _FallbackInProcessRateLimit()
 
     async def dispatch(self, request, call_next):
         """Dispatch."""
@@ -142,10 +132,6 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         # Everything below until `call_next` reads the cache and the database, and runs on every request. Done on the
         # event loop it would hold up every other request (and the health check) for as long as it takes, so it runs on
         # a worker thread and only the verdict comes back.
-        if str(api_initializer.database_handler.database_engine.url).startswith(
-            "sqlite://"
-        ):
-            return await self._dispatch_in_process(request, call_next, client_ip)
         refused = await run_in_threadpool(self._screen, request.url.path, client_ip)
         if refused is not None:
             return refused
@@ -199,23 +185,6 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             return blocked
         window_minutes, max_requests, max_rate_limit_warnings = self._limits(path)
         return self._verdict_via_memcache(
-            client_ip=client_ip,
-            window_minutes=window_minutes,
-            max_requests=max_requests,
-            max_rate_limit_warnings=max_rate_limit_warnings,
-        )
-
-    async def _dispatch_in_process(self, request, call_next, client_ip: str):
-        """The SQLite test harness has no memcache daemon: the per-process implementation keeps the threshold logic testable."""
-        blocked = self._blocked_response(client_ip)
-        if blocked is not None:
-            return blocked
-        window_minutes, max_requests, max_rate_limit_warnings = self._limits(
-            request.url.path
-        )
-        return await self._fallback.dispatch(
-            request=request,
-            call_next=call_next,
             client_ip=client_ip,
             window_minutes=window_minutes,
             max_requests=max_requests,
@@ -355,114 +324,6 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         if "/send_message" in path or "/load_messages" in path or "/ws" in path:
             return "messages"
         return "default"
-
-
-class _FallbackInProcessRateLimit:
-    """Per-process rate-limit state used only by the SQLite test harness.
-
-    Production runs through the memcache-backed path in
-    `RateLimitingMiddleware._dispatch_via_memcache`. This class
-    exists so the unit tests — which run against SQLite and have no
-    memcached daemon — can still exercise the rate-limit threshold
-    behaviour deterministically without us tying the test harness to
-    a real memcached.
-    """
-
-    def __init__(self) -> None:
-        self.request_timestamps_per_ip = defaultdict(deque)
-        self.cooldowns_per_ip: dict[str, datetime] = {}
-        self.warning_counts_per_ip: dict[str, int] = defaultdict(int)
-        self.rate_limit_lock = asyncio.Lock()
-
-    async def dispatch(
-        self,
-        *,
-        request,
-        call_next,
-        client_ip: str,
-        window_minutes: int,
-        max_requests: int,
-        max_rate_limit_warnings: int,
-    ):
-        window = timedelta(minutes=window_minutes)
-        async with self.rate_limit_lock:
-            now = datetime.now()
-            warnings_count = self.warning_counts_per_ip[client_ip]
-
-            cooldown_until = self.cooldowns_per_ip.get(client_ip)
-            if cooldown_until and now < cooldown_until:
-                retry_after_seconds = int((cooldown_until - now).total_seconds())
-                return JSONResponse(
-                    status_code=429,
-                    headers={"Retry-After": str(max(retry_after_seconds, 1))},
-                    content={
-                        "message": "Rate limit exceeded. Cooldown active.",
-                        "retry_after_seconds": retry_after_seconds,
-                    },
-                )
-
-            timestamps = self.request_timestamps_per_ip[client_ip]
-            window_start = now - window
-            while timestamps and timestamps[0] < window_start:
-                timestamps.popleft()
-
-            if len(timestamps) >= max_requests:
-                self.warning_counts_per_ip[client_ip] += 1
-                warnings_count = self.warning_counts_per_ip[client_ip]
-                logger.warning(
-                    warnings.IP_REACHED_RATE_LIMIT(
-                        ip=client_ip,
-                        request_count=len(timestamps),
-                        rate_limit_warnings=warnings_count,
-                    )
-                )
-
-                if warnings_count > max_rate_limit_warnings:
-                    logger.info(
-                        info.CLIENT_IP_BLOCKED(
-                            client_ip=client_ip,
-                            requests_count=len(timestamps),
-                            rate_limit_warnings=warnings_count,
-                        )
-                    )
-
-                    blocked_ip = BlockedIPS(
-                        ip=client_ip,
-                        block_reason="The IP has exceeded the rate limit warnings threshold, indicating potential DDOS attack.",
-                        ip_id=str(uuid.uuid4()),
-                    )
-                    api_initializer.database_handler.save_blocked_ip_to_blocked_ips(
-                        blocked_ip=blocked_ip
-                    )
-                    return JSONResponse(
-                        status_code=403,
-                        content={
-                            "message": "Malicious activities detected, you have been blocked. To get unblocked you can try reaching out to the server owner to manually unblock you."
-                        },
-                    )
-
-                if 2 <= warnings_count <= max_rate_limit_warnings:
-                    cooldown_seconds = min(300, 30 * warnings_count)
-                    self.cooldowns_per_ip[client_ip] = now + timedelta(
-                        seconds=cooldown_seconds
-                    )
-                    return JSONResponse(
-                        status_code=429,
-                        headers={"Retry-After": str(cooldown_seconds)},
-                        content={
-                            "message": "Rate limit exceeded. Please try again later.",
-                            "retry_after_seconds": cooldown_seconds,
-                        },
-                    )
-
-                return JSONResponse(
-                    status_code=429,
-                    content={"message": "Rate limit exceeded. Please try again later."},
-                )
-
-            timestamps.append(now)
-
-        return await call_next(request)
 
 
 # Re-export PrivateNetworkAccessMiddleware from its leaf module so existing

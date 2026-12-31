@@ -30,7 +30,7 @@ class RealtimeSpool(Base):
     __tablename__ = "realtime_spool"
 
     spool_id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer, "sqlite"),
+        BigInteger(),
         primary_key=True,
         autoincrement=True,
     )
@@ -89,7 +89,7 @@ class DmCallFinished(Base):
     __tablename__ = "dm_calls_finished"
 
     finished_id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer, "sqlite"),
+        BigInteger(),
         primary_key=True,
         autoincrement=True,
     )

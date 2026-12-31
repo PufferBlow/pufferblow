@@ -1,13 +1,19 @@
 import os
-import tempfile
 import uuid
 from dataclasses import dataclass
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from pufferblow.api.api import api
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.cache.memcache import get_cache, get_local_cache
+from pufferblow.core.config.config_model import Config
+from pufferblow.tests import postgres
+
+# So that no key file is made in the home directory of whoever runs the tests.
+os.environ.setdefault("PUFFERBLOW_SEARCH_KEY", "search-key-for-tests")
 
 # Middlewares
 
@@ -51,49 +57,61 @@ def _cheap_password_hashing(monkeypatch):
 
 
 @pytest.fixture(scope="session")
-def test_database():
-    """Create a temporary database for tests that gets cleaned up after all tests."""
-    temp_db = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
-    temp_db.close()
+def schema_template() -> str:
+    """A database with every table, built once; each test gets a copy of it."""
+    uri = postgres.create_database(keep=True)
+    api_initializer.load_objects(database_uri=uri)
+    api_initializer.database_handler.database_engine.dispose()
+    yield uri
+    postgres.drop_database(uri)
 
-    yield f"sqlite:///{temp_db.name}"
 
-    # Cleanup
-    if os.path.exists(temp_db.name):
-        os.unlink(temp_db.name)
+@pytest.fixture(autouse=True)
+def _test_databases():
+    """Drop the databases a test made, and empty the cache, which would otherwise answer for the next one."""
+    yield
+    handler = getattr(api_initializer, "database_handler", None)
+    engine = getattr(handler, "database_engine", None)
+    if engine is not None:
+        engine.dispose()
+    postgres.drop_databases()
+    empty_cache()
+
+
+def empty_cache() -> None:
+    """Forget everything in memcached and in this process."""
+    get_local_cache().clear()
+    get_cache(api_initializer.config or Config()).flush()
 
 
 @pytest.fixture
-def client():
+def database_uri(schema_template) -> str:
+    """A new database with every table and no rows."""
+    return postgres.create_database(template=schema_template)
+
+
+@pytest.fixture
+def blank_engine():
+    """A database with nothing in it, for trying an upgrade step on tables as they used to be."""
+    engine = sa.create_engine(postgres.create_database())
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def client(database_uri):
     """Test client with isolated database per test."""
-    # Create a temporary database for this test
-    temp_db = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
-    temp_db.close()
+    api_initializer.load_objects(database_uri=database_uri)
 
-    try:
-        # Initialize API with fresh test database
-        test_database_uri = f"sqlite:///{temp_db.name}"
-        api_initializer.load_objects(database_uri=test_database_uri)
+    # Ensure server exists for tests
+    if not api_initializer.server_manager.check_server_exists():
+        api_initializer.server_manager.create_server(
+            server_name="Test Server",
+            server_welcome_message="Welcome to the test server!",
+        )
 
-        # Ensure server exists for tests
-        if not api_initializer.server_manager.check_server_exists():
-            api_initializer.server_manager.create_server(
-                server_name="Test Server",
-                server_welcome_message="Welcome to the test server!",
-            )
-
-        with TestClient(api) as test_client:
-            yield test_client
-    finally:
-        # Close the pool first: on Windows an open SQLite connection keeps the file from being deleted.
-        handler = getattr(api_initializer, "database_handler", None)
-        if handler is not None:
-            handler.database_engine.dispose()
-        if os.path.exists(temp_db.name):
-            try:
-                os.unlink(temp_db.name)
-            except PermissionError:
-                pass  # a straggling connection; the temp file is cleaned with the temp directory
+    with TestClient(api) as test_client:
+        yield test_client
 
 
 @dataclass

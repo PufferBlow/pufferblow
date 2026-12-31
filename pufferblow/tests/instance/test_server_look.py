@@ -197,7 +197,7 @@ def test_replacing_the_banner_keeps_the_old_file_and_a_lost_one_is_put_back(clie
     assert client.get(red).status_code == 200
 
 
-def test_the_migration_adds_the_column_to_an_older_server_table():
+def test_the_migration_adds_the_column_to_an_older_server_table(blank_engine):
     import sqlalchemy as sa
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
@@ -207,8 +207,7 @@ def test_the_migration_adds_the_column_to_an_older_server_table():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    engine = sa.create_engine("sqlite://")
-    with engine.begin() as connection:
+    with blank_engine.begin() as connection:
         connection.execute(sa.text("CREATE TABLE server (server_id VARCHAR PRIMARY KEY, server_name VARCHAR)"))
         connection.execute(sa.text("INSERT INTO server VALUES ('s1', 'Home')"))
         with Operations.context(MigrationContext.configure(connection)):

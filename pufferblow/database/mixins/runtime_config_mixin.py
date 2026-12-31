@@ -17,11 +17,6 @@ class DatabaseRuntimeConfigMixin:
         Ensure that default server settings exist in the database.
         This is called during table setup to guarantee server settings are available.
         """
-        # Skip for SQLite tests where server_settings table is not created
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return
-
         try:
             with self.database_session() as session:
                 # Check if server settings already exist
@@ -166,9 +161,6 @@ class DatabaseRuntimeConfigMixin:
         """
         Ensure runtime config keys are present in database.
         """
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return
 
         defaults = self._runtime_defaults()
         inserted = 0
@@ -207,13 +199,6 @@ class DatabaseRuntimeConfigMixin:
         Returns:
             dict[str, object]: Runtime settings map.
         """
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return {
-                key: value
-                for key, (value, is_secret) in self._runtime_defaults().items()
-                if include_secrets or not is_secret
-            }
 
         with self.database_session() as session:
             query = session.query(InstanceRuntimeConfig)

@@ -96,13 +96,8 @@ def migrate_command(
 ) -> None:
     """Apply database schema (idempotent) or report drift in --check mode.
 
-    With `backfill_search=True`, also walks every existing message row
-    and populates its `search_tokens` tsvector from the decrypted
-    plaintext. Required on long-lived instances upgrading to the ranked-
-    search feature: new messages are auto-populated at write time, but
-    rows that existed before the upgrade have NULL tokens and are
-    invisible to search until backfilled. The operation is idempotent —
-    rows with non-NULL `search_tokens` are skipped.
+    With `backfill_search=True`, also indexes the messages that are missing
+    from the search index, or every message if the search key has changed.
     """
     from pufferblow.cli.common import (
         configure_cli_logging,
@@ -176,226 +171,22 @@ def migrate_command(
 
 
 def _backfill_search_tokens(batch_size: int) -> None:
-    """Walk historic messages and populate their `search_tokens` tsvector.
+    """Index the messages that are not indexed, or all of them if the search key has changed.
 
-    Streams `messages.message_id` in batches, decrypts each plaintext via
-    `MessagesManager.decrypt_message`, builds the searchable text via
-    `MessagesManager.build_search_index_text` (so attachment-only rows
-    are indexed by filename, matching the live-write path), and issues
-    a single transactional batched
-    `UPDATE … SET search_tokens = to_tsvector('simple', :t) WHERE
-    message_id = :id`. Rows whose tokens are already populated are
-    skipped at SQL filter time so the command is cheap to re-run.
-
-    Even rows that produce NO searchable text get a write — an empty
-    tsvector via `to_tsvector('simple', '')`. That's the indexed-but-
-    empty sentinel; without it the next backfill SELECT would keep
-    returning the same un-indexable row forever (which is the hang
-    you'll see on attachment-only messages before this fix).
-
-    No-op on SQLite (the column type degrades to plain String and the
-    GIN index isn't present anyway — search on SQLite uses the
-    decrypt-and-scan fallback).
+    Args:
+        batch_size (int): How many messages are read at a time.
     """
-    import base64
-
-    from sqlalchemy import text
-
     from pufferblow.core.bootstrap import api_initializer
-    from pufferblow.services.messages.messages_manager import build_search_index_text
+    from pufferblow.database.schema import search_index
 
-    handler = api_initializer.database_handler
-    if str(handler.database_engine.url).startswith("sqlite://"):
-        logger.info("Skipping search backfill on SQLite (no tsvector column).")
-        return
-
-    messages_manager = api_initializer.messages_manager
-    total_done = 0
-    total_failed = 0
-
-    # SQLAlchemy 2.x autobegins a transaction the moment we issue the
-    # first `execute(...)` on a connection. That means we can't wrap
-    # subsequent UPDATEs in a fresh `connection.begin()` — it raises
-    # "connection has already initialized a Transaction." Pattern that
-    # works in 2.x: call `connection.commit()` between logical
-    # operations to release the autobegun transaction and let the next
-    # one autobegin cleanly. Each loop iteration commits its own
-    # batch — partial progress survives if we crash mid-run, and the
-    # `WHERE search_tokens IS NULL` predicate naturally skips the rows
-    # we already finished, so re-running the command picks up where we
-    # left off.
-    with handler.database_engine.connect() as connection:
-        # Count first so the progress log is meaningful. The WHERE
-        # clause matches the same predicate we'll loop on; on a
-        # freshly-migrated instance this might be the whole table, so
-        # this is the only full-table scan we ever issue here.
-        try:
-            pending = connection.execute(
-                text(
-                    "SELECT COUNT(*) FROM messages "
-                    "WHERE search_tokens IS NULL AND hashed_message IS NOT NULL"
-                )
-            ).scalar()
-            connection.commit()
-        except Exception as exc:
-            _ui_error(f"Could not count messages to backfill: {exc}")
-            raise SystemExit(1)
-
-        if not pending:
-            logger.success("Search backfill: nothing to do.")
-            return
-
-        logger.info(
-            "Search backfill starting: {n} message(s) to index " "(batch size {b}).",
-            n=pending,
-            b=batch_size,
+    engine = api_initializer.database_handler.database_engine
+    with engine.begin() as connection:
+        everything = not search_index.built_with_current_key(connection)
+        done, failed = search_index.build(
+            connection, everything=everything, batch=batch_size
         )
-
-        # Watchdog state. The SELECT predicate is
-        # `WHERE search_tokens IS NULL`, so a batch that fails to
-        # transition any row off NULL guarantees the next SELECT will
-        # return the same rows. Detect that with a per-iteration "did
-        # `total_done + total_failed + sentinel_writes` increase?" check
-        # and bail loudly — better one log line than a tail-spinning
-        # progress logger that fills the disk.
-        sentinel_writes = 0  # rows with no indexable text → empty tsvector
-
-        while True:
-            try:
-                rows = connection.execute(
-                    text(
-                        "SELECT message_id, sender_id, hashed_message, attachments "
-                        "FROM messages "
-                        "WHERE search_tokens IS NULL "
-                        "  AND hashed_message IS NOT NULL "
-                        "ORDER BY sent_at DESC "
-                        "LIMIT :n"
-                    ),
-                    {"n": batch_size},
-                ).fetchall()
-                connection.commit()
-            except Exception as exc:
-                _ui_error(f"Backfill SELECT failed: {exc}")
-                raise SystemExit(1)
-
-            if not rows:
-                break
-
-            progress_at_iteration_start = total_done + total_failed + sentinel_writes
-
-            # Two update lists per batch — rows with content get their
-            # actual tokens, rows with neither text nor named attachments
-            # get the indexed-but-empty sentinel so they leave the
-            # NULL set. Two separate executemany calls is simpler than
-            # parameterizing both into a single statement, and the
-            # second list is usually small.
-            updates: list[dict] = []
-            sentinels: list[dict] = []
-
-            for row in rows:
-                message_id, sender_id, hashed_message, attachments = row
-                try:
-                    plaintext = messages_manager.decrypt_message(
-                        user_id=str(sender_id),
-                        message_id=message_id,
-                        encrypted_message=base64.b64decode(hashed_message),
-                    )
-                except Exception as exc:
-                    # An undecryptable row is rare but not catastrophic
-                    # — usually it means the sender's key rotation
-                    # raced a federated rewrite. Mark it as a sentinel
-                    # write (not a real index entry) so the row exits
-                    # the NULL set and the next backfill skips it.
-                    total_failed += 1
-                    sentinels.append({"id": message_id})
-                    logger.warning(
-                        "Backfill skipped message_id={mid}: {err}",
-                        mid=message_id,
-                        err=str(exc),
-                    )
-                    continue
-
-                # Re-use the same builder the write path uses so a row
-                # that originally had only an attachment still gets its
-                # filename indexed at backfill time — without this,
-                # attachment-only messages produce an empty plaintext,
-                # never get a search_tokens write, and the SELECT keeps
-                # re-returning them forever. That was the hang.
-                indexed_text = build_search_index_text(
-                    message=plaintext,
-                    attachments=attachments if isinstance(attachments, list) else None,
-                )
-                if indexed_text:
-                    updates.append({"t": indexed_text, "id": message_id})
-                else:
-                    sentinels.append({"id": message_id})
-
-            try:
-                if updates:
-                    connection.execute(
-                        text(
-                            "UPDATE messages "
-                            "SET search_tokens = to_tsvector('simple', :t) "
-                            "WHERE message_id = :id"
-                        ),
-                        updates,
-                    )
-                if sentinels:
-                    # Empty tsvector — distinguishes "indexed and
-                    # produced nothing" from "never indexed". Cheap to
-                    # store; key to the SELECT exiting these rows.
-                    connection.execute(
-                        text(
-                            "UPDATE messages "
-                            "SET search_tokens = to_tsvector('simple', '') "
-                            "WHERE message_id = :id"
-                        ),
-                        sentinels,
-                    )
-                if updates or sentinels:
-                    connection.commit()
-            except Exception as exc:
-                # Roll back the autobegun transaction so the
-                # connection is reusable; bail loudly so the
-                # operator notices.
-                try:
-                    connection.rollback()
-                except Exception:
-                    pass
-                _ui_error(f"Backfill UPDATE failed mid-batch: {exc}")
-                raise SystemExit(1)
-
-            total_done += len(updates)
-            sentinel_writes += len(sentinels)
-            logger.info(
-                "Search backfill progress: {done}/{total} "
-                "(+{empties} indexed-empty, {failed} undecryptable)",
-                done=total_done,
-                total=pending,
-                empties=sentinel_writes,
-                failed=total_failed,
-            )
-
-            progress_at_iteration_end = total_done + total_failed + sentinel_writes
-            if progress_at_iteration_end == progress_at_iteration_start:
-                # Pathological: the batch fetched rows but produced
-                # zero forward progress (no updates, no sentinels, no
-                # decryption failures). This shouldn't be reachable
-                # any more — every row in `rows` lands in exactly one
-                # of those three categories — but bail loudly rather
-                # than spin if a future code change reintroduces a
-                # skip path.
-                logger.error(
-                    "Backfill stalled: {n} rows fetched but no progress made. "
-                    "Stopping to avoid an infinite loop.",
-                    n=len(rows),
-                )
-                break
-
     logger.success(
-        "Search backfill complete: {done} indexed, {empties} indexed-empty "
-        "(attachment-only / blank), {failed} undecryptable.",
-        done=total_done,
-        empties=sentinel_writes,
-        failed=total_failed,
+        "Search index: {done} message(s) indexed, {failed} could not be read.",
+        done=done,
+        failed=failed,
     )

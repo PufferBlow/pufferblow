@@ -15,7 +15,7 @@ PENDING_TAKEOVER_AFTER = timedelta(seconds=60)
 
 
 def _aware(value: datetime) -> datetime:
-    """SQLite hands back naive datetimes; treat them as UTC."""
+    """Treat a time without a zone as UTC."""
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 

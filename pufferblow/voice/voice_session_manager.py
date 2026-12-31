@@ -390,13 +390,9 @@ class VoiceSessionManager:
                 )
             )
             .values(status="dead")
-            # Skip the ORM's in-session "evaluate" sync strategy: on SQLite,
-            # a `DateTime(timezone=True)` column round-trips as a naive
-            # datetime, and comparing it in-Python against the tz-aware
-            # `stale_cutoff` here raises TypeError. Fetching fresh rows
-            # instead (any already-loaded MediaSFUInstance objects get
-            # expired, not compared) sidesteps that entirely; nothing here
-            # relies on in-memory objects reflecting this update immediately.
+            # Do not let the ORM compare the dates in Python (its "evaluate" strategy). Fetching fresh rows instead
+            # (loaded MediaSFUInstance objects get expired, not compared) is enough; nothing here relies on in-memory
+            # objects reflecting this update immediately.
             .execution_options(synchronize_session="fetch")
         )
 
@@ -825,7 +821,7 @@ class VoiceSessionManager:
 
     @staticmethod
     def _utc_iso(value: datetime.datetime | None) -> str | None:
-        """ISO time that always says it is UTC. SQLite hands back naive datetimes, which a client would read as local time."""
+        """ISO time that always says it is UTC: a client would read one without a zone as local time."""
         if value is None:
             return None
         if value.tzinfo is None:
