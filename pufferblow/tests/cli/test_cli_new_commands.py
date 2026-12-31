@@ -215,15 +215,13 @@ def test_a_command_prints_its_own_lines_and_others_only_when_they_matter(capsys)
     assert "chatter" not in out and "something is wrong" in out
 
 
-def test_commands_do_not_register_background_tasks(client):
+def test_commands_do_not_register_background_tasks(client, database_uri):
     """Loading the runtime, as commands do, schedules nothing; serving does."""
     from pufferblow.core.bootstrap import api_initializer
 
     api_initializer.background_tasks_manager.tasks.clear()
     api_initializer.is_loaded = False
-    api_initializer.load_objects(
-        database_uri=str(api_initializer.database_handler.database_engine.url)
-    )
+    api_initializer.load_objects(database_uri=database_uri)
     assert api_initializer.background_tasks_manager.tasks == {}
     api_initializer.register_background_tasks()
     assert "storage_cleanup" in api_initializer.background_tasks_manager.tasks
