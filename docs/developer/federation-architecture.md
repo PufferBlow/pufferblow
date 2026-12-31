@@ -29,7 +29,7 @@ is covered in [the operator guide](../operator/federation.md), and the exact wir
   chat goes beyond what it describes.
 - **Off by default.** No channel leaves the server unless its owner turns that on.
 - **Only the server federates.** The web and desktop client and the SDK talk to their own server over REST and the
-  WebSocket. `media-sfu` never talks to another instance.
+  WebSocket. `media-sfu` never talks to another instance today; [that is planned to change](#voice-across-servers).
 
 # Part 1: today
 
@@ -326,8 +326,8 @@ server.**
 | [Shoot](https://github.com/MaddyUnderstars/shoot) | server `Organization`, channel `Group` | direct messages and invites only | not planned until a FEP settles the server model |
 | [Pīna'i](https://github.com/Pina-i/pinai) | federates identity; Ed25519; encrypted DMs | none yet | needs Ed25519 and MLS; revisit with our own encryption |
 
-Lemmy-style communities are forums of titled posts, not chat, and are not a target. Voice does not federate: members
-use the host directly.
+Lemmy-style communities are forums of titled posts, not chat, and are not a target. Voice is not part of ActivityPub; what is
+planned for it is under [Voice across servers](#voice-across-servers).
 
 ## Security rules
 
@@ -370,9 +370,36 @@ The banning moderator may attach a note to share; nothing is shared otherwise. A
 home server". The person does not see flags. A dishonest server can send false ones, which is why nothing is automatic,
 and other software understands only the suspension from home.
 
+## Voice across servers
+
+Planned, not built. Today each room lives on one `media-sfu` of the host's own, and everyone connects to it. On a
+server in Europe, two people in the US hear each other after their audio has crossed the Atlantic twice. Text does not
+suffer the same way.
+
+It is built in three stages, each useful on its own:
+
+| Stage | Work | What it gains |
+|---|---|---|
+| A | The owner picks a region for each voice channel, among their own SFUs | a room of mostly US members runs in the US |
+| B | An owner's SFUs forward a room's media to each other; each person connects to the nearest | audio between two people in one region stays there; between regions it crosses once |
+| C | A server borrows the SFUs of another server, placed by region | the same, without running machines on every continent |
+
+- **Today** the control plane can prefer an SFU by region, but nothing gives it one: a new room goes to the least busy
+  SFU wherever it is. Stage A closes that.
+- **Stage B** is mostly work in `media-sfu`: forwarding between SFUs, participant events from several of them for one
+  room, and what happens when one drops out.
+- **Stage C** needs trust that A and B do not. An SFU can read the media passing through it (this is not end-to-end
+  encryption), and sees the address of everyone connected. So:
+  - both owners turn it on, per server, with the peer `voice` switch that is recorded today and does nothing;
+  - people in a voice channel can see whose SFU carries it;
+  - a borrowed SFU accepts join tokens from the borrowing server, where today it answers to one server only;
+  - the lender limits how much it carries, since it pays the bandwidth.
+
+A and B are done first. Members still sign in to the host, and the host still decides who may speak.
+
 ## Beyond ActivityPub
 
-- **Voice** does not federate. Members who joined with a home identity use the host's voice channels directly.
+- **Voice** does not go over ActivityPub. See [Voice across servers](#voice-across-servers).
 - **End-to-end encryption** is on the [roadmap](../roadmap.md), not built. When it is, encrypted channels stay `local`
   until there is an agreed way to share keys between servers.
 - **Versioning:** the namespace is `https://pufferblow.space/ns/v1#` and changes only if a term changes meaning. New
