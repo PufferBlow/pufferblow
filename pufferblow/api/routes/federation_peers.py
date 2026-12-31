@@ -14,7 +14,14 @@ from pufferblow.api.dependencies import require_server_owner
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.errors import ApiError, ErrorCode
 from pufferblow.federation.nodeinfo import UnsafeHost, fetch_peer_info
-from pufferblow.federation.peers import MODES, STATUSES, PeerError, normalize_host
+from pufferblow.federation.peers import (
+    BLOCK_REASONS,
+    MODES,
+    STATUSES,
+    PeerError,
+    normalize_host,
+    validate_block,
+)
 from pufferblow.services.audit.recorder import changes_between, record
 
 router = APIRouter(prefix="/api/v1/federation")
@@ -39,6 +46,17 @@ def _audit(action: str, user_id: str, title: str, description: str, **meta) -> N
     record(
         api_initializer.database_handler, action, user_id, title, description, **meta
     )
+
+
+def _block_details(status: str, reasons: list[str] | None, note: str | None) -> dict:
+    """``reasons`` and ``note`` to store with this status: required for a block, ignored otherwise."""
+    if status != "blocked":
+        return {}
+    try:
+        reasons, note = validate_block(reasons, note)
+    except PeerError as exc:
+        raise _bad(exc) from exc
+    return {"reasons": reasons, "note": note}
 
 
 async def _cut_off(host: str) -> None:
@@ -104,6 +122,7 @@ def list_peers_route(auth_token: str):
         "mode": database.get_federation_mode(),
         "modes": list(MODES),
         "counts": _counts(peers),
+        "block_reasons": list(BLOCK_REASONS),
         "peers": peers,
     }
 
@@ -135,13 +154,21 @@ async def add_peer_route(
     auth_token: str = Body(..., embed=True),
     host: str = Body(..., embed=True),
     status: str = Body("federating", embed=True),
+    reasons: list[str] | None = Body(None, embed=True),
+    note: str | None = Body(None, embed=True),
 ):
-    """Add an instance by hand (approving it, by default). 409 if it is already a peer."""
+    """Add an instance by hand (approving it, by default). 409 if it is already a peer.
+
+    Blocking needs ``reasons``; ``note`` is the owner's own and is never shared.
+    """
     user_id = require_server_owner(auth_token)
     clean = _host(host)
     database = api_initializer.database_handler
+    block = _block_details(status, reasons, note)
     try:
-        peer, created = database.upsert_peer(clean, status, added_by=str(user_id))
+        peer, created = database.upsert_peer(
+            clean, status, added_by=str(user_id), **block
+        )
     except PeerError as exc:
         raise _bad(exc) from exc
     if not created:
@@ -157,6 +184,7 @@ async def add_peer_route(
         f"{clean} was added as {status}.",
         host=clean,
         status=status,
+        reasons=block.get("reasons"),
     )
     if status == "blocked":
         await _cut_off(clean)
@@ -168,13 +196,19 @@ async def set_peer_status_route(
     host: str,
     auth_token: str = Body(..., embed=True),
     status: str = Body(..., embed=True),
+    reasons: list[str] | None = Body(None, embed=True),
+    note: str | None = Body(None, embed=True),
 ):
-    """Accept (``federating``), ``limited``, ``blocked`` or ``pending`` for a peer."""
+    """Accept (``federating``), ``limited``, ``blocked`` or ``pending`` for a peer.
+
+    Blocking needs ``reasons``. Blocking a blocked peer again replaces them.
+    """
     user_id = require_server_owner(auth_token)
     clean = _host(host)
     before = _require_peer(clean)
     try:
-        peer = api_initializer.database_handler.set_peer_status(clean, status)
+        block = _block_details(status, reasons, note)
+        peer = api_initializer.database_handler.set_peer_status(clean, status, **block)
     except PeerError as exc:
         raise _bad(exc) from exc
     _audit(
@@ -182,7 +216,7 @@ async def set_peer_status_route(
         user_id,
         f"Peer {clean} set to {status}",
         f"{clean} is now {status}.",
-        changes=changes_between(before, peer, ["status"]),
+        changes=changes_between(before, peer, ["status", "block_reasons"]),
         host=clean,
         status=status,
     )
@@ -219,15 +253,19 @@ def set_peer_policy_route(
 
 @router.delete("/peers/{host}", status_code=200)
 def delete_peer_route(host: str, auth_token: str):
-    """Forget a peer. If it federates again later it is treated as new."""
+    """Forget a peer. If it federates again later it is treated as new.
+
+    409 while it is blocked: forgetting it would lift the block without saying so.
+    """
     user_id = require_server_owner(auth_token)
     clean = _host(host)
-    if not api_initializer.database_handler.delete_peer(clean):
+    if _require_peer(clean)["status"] == "blocked":
         raise ApiError(
-            ErrorCode.RESOURCE_NOT_FOUND,
-            message=f"No peer {clean}.",
+            ErrorCode.RESOURCE_CONFLICT,
+            message=f"{clean} is blocked. Unblock it before removing it.",
             details={"host": clean},
         )
+    api_initializer.database_handler.delete_peer(clean)
     _audit(
         "peer_removed",
         user_id,
@@ -269,8 +307,12 @@ async def import_peers_route(
     auth_token: str = Body(..., embed=True),
     hosts: list[str] = Body(..., embed=True),
     status: str = Body("blocked", embed=True),
+    reasons: list[str] | None = Body(None, embed=True),
+    note: str | None = Body(None, embed=True),
 ):
     """Add a list of hosts with one status (a shared blocklist, usually). Hosts already known keep what they have.
+
+    Blocking needs ``reasons``, which apply to every host added.
 
     Returns what was added, what was skipped because it was already a peer, and what was not a valid host.
     """
@@ -288,6 +330,7 @@ async def import_peers_route(
             details={"field": "hosts", "max": MAX_IMPORT},
         )
     database = api_initializer.database_handler
+    block = _block_details(status, reasons, note)
     added: list[str] = []
     skipped: list[str] = []
     invalid: list[str] = []
@@ -301,7 +344,7 @@ async def import_peers_route(
             continue
         if clean in added or clean in skipped:
             continue
-        _, created = database.upsert_peer(clean, status, added_by=str(user_id))
+        _, created = database.upsert_peer(clean, status, added_by=str(user_id), **block)
         (added if created else skipped).append(clean)
     if added:
         _audit(
@@ -311,6 +354,7 @@ async def import_peers_route(
             f"{len(added)} hosts were added as {status}.",
             status=status,
             count=len(added),
+            reasons=block.get("reasons"),
         )
     if status == "blocked":
         for host in added:

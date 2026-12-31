@@ -47,6 +47,16 @@ class PeerInstances(Base):
     #: How long the last successful delivery to it took.
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     added_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Set only while the status is ``blocked``.
+    #: From ``federation.peers.BLOCK_REASONS``; empty for a block made before reasons were asked for.
+    block_reasons: Mapped[list | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
+    #: The owner's own note, never shared.
+    block_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    blocked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class FederationSettings(Base):
