@@ -285,8 +285,8 @@ reverse-proxy rules remain a valid extra layer.
 
 Attachments and profile pictures of people on other servers stay there. Your members get them through your instance
 (`/api/v1/remote-file`), so that server sees your instance's address and not theirs. They are passed through as they
-arrive and not stored, so they use your bandwidth each time, up to the video size limit per file. Messages received
-before this keep their original addresses; profile pictures change over when the profile is next refreshed.
+arrive and not stored, so they use your bandwidth each time, up to the video size limit per file. Addresses stored
+by an earlier release are rewritten when the server starts.
 
 ---
 
