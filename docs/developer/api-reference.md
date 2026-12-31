@@ -986,6 +986,19 @@ DELETE /api/v1/dms/conversations/{conversation_id}/messages/{message_id}/pin?aut
 - When the other person is on this instance and connected, a pin or unpin reaches them as a `dm.pins.updated`
   event carrying the `conversation_id`, so their list can refresh.
 
+### `GET` and `PATCH /api/v1/dms/conversations/{conversation_id}/settings`
+
+How long messages in the conversation stay: `{ settings: { conversation_id, disappear_after_seconds, is_default } }`.
+The default is one day; `null` keeps them for good. Only the two people in the conversation may read or change it
+(anyone else gets `404`), and a change applies to messages sent after it. Both are told with a `dm.settings.updated`
+event carrying the `conversation_id`.
+
+### Friend events
+
+When a friend request is sent, accepted, declined, cancelled, or a friendship ends, both people get a
+`friends.changed` event: `{ change: "requested" | "accepted" | "removed", user_id, by }`, where `user_id` is the
+other person and `by` is who did it. Read `GET /api/v1/friends` and `/friends/requests` again when it arrives.
+
 ### `PUT /api/v1/channels/{channel_id}/mark_message_as_read`
 
 Update the caller's read marker for the channel.

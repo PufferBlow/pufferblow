@@ -200,13 +200,13 @@ class FriendsManager:
             )
             return row
 
-    def delete_relationship(self, *, friendship_id: str, actor_user_id: str) -> bool:
+    def delete_relationship(self, *, friendship_id: str, actor_user_id: str) -> str:
         """Cancel a pending request OR unfriend an accepted relationship.
 
         Either side of the pair can call this; the requester
         "cancels" a pending row, the addressee "rejects" it, and
-        either side "unfriends" an accepted row. Returns True iff a
-        row was actually deleted.
+        either side "unfriends" an accepted row. Returns the user id
+        of the other person in the row that was deleted.
 
         Raises `FriendsError(404)` if the row doesn't exist,
         `FriendsError(403)` if the actor isn't part of the pair.
@@ -225,6 +225,11 @@ class FriendsManager:
                     status_code=403,
                 )
 
+            other_user_id = (
+                str(row.addressee_id)
+                if str(row.requester_id) == str(actor_user_id)
+                else str(row.requester_id)
+            )
             session.delete(row)
             session.commit()
             logger.info(
@@ -232,7 +237,7 @@ class FriendsManager:
                 fid=friendship_id,
                 u=actor_user_id,
             )
-            return True
+            return other_user_id
 
     def unfriend(self, *, actor_user_id: str, other_user_id: str) -> bool:
         """Delete the accepted friendship between two users (by other-side id).

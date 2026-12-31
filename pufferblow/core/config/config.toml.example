@@ -159,7 +159,7 @@ cors_origins = [
 ]
 # cors_origin_regex = ".*"
 cors_allow_credentials = true
-cors_allow_methods = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+cors_allow_methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 cors_allow_headers = ["*"]
 #
 # Rate limiting

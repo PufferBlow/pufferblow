@@ -189,7 +189,7 @@ class Config:
         self.CORS_ALLOWED_METHODS = tuple(
             security_section.get(
                 "cors_allow_methods",
-                ("GET", "POST", "PUT", "DELETE", "OPTIONS"),
+                ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
             )
         )
         self.CORS_ALLOWED_HEADERS = tuple(

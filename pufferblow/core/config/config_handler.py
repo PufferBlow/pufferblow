@@ -215,6 +215,16 @@ class ConfigHandler:
             )
             or config.CORS_ALLOWED_METHODS
         )
+        # The setup wizard used to write this list without PATCH, so browsers refused to edit a direct message.
+        # A server set up then gets it added; any other list was somebody's choice and is left alone.
+        if set(config.CORS_ALLOWED_METHODS) == {
+            "GET",
+            "POST",
+            "PUT",
+            "DELETE",
+            "OPTIONS",
+        }:
+            config.CORS_ALLOWED_METHODS = (*config.CORS_ALLOWED_METHODS, "PATCH")
         config.CORS_ALLOWED_HEADERS = (
             _config_list(
                 security_config.get("cors_allow_headers")

@@ -268,7 +268,14 @@ def _get_security_config() -> dict[str, object] | None:
                     "cors_origin_regex": ".*",
                     "cors_origins": [],
                     "cors_allow_credentials": True,
-                    "cors_allow_methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+                    "cors_allow_methods": [
+                        "GET",
+                        "POST",
+                        "PUT",
+                        "PATCH",
+                        "DELETE",
+                        "OPTIONS",
+                    ],
                     "cors_allow_headers": ["*"],
                 }
 
@@ -285,7 +292,14 @@ def _get_security_config() -> dict[str, object] | None:
                     "cors_origin_regex": None,
                     "cors_origins": [client_origin],
                     "cors_allow_credentials": True,
-                    "cors_allow_methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+                    "cors_allow_methods": [
+                        "GET",
+                        "POST",
+                        "PUT",
+                        "PATCH",
+                        "DELETE",
+                        "OPTIONS",
+                    ],
                     "cors_allow_headers": ["*"],
                 }
 

@@ -61,6 +61,17 @@ class DatabaseDmMembersMixin:
             ).first()
             return str(row[0]) if row else None
 
+    def dm_member_ids(self, conversation_id: str) -> list[str]:
+        """Everyone recorded in a conversation."""
+        with self.database_session() as session:
+            return list(
+                session.execute(
+                    select(DmConversationMembers.user_id).where(
+                        DmConversationMembers.conversation_id == conversation_id
+                    )
+                ).scalars()
+            )
+
     def local_user_ids(self, limit: int = 5000) -> list[str]:
         """Ids of the users on this instance (for recovering a conversation's peer by its hash)."""
         with self.database_session() as session:
