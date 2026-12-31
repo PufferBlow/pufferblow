@@ -1,23 +1,34 @@
 """DM with attachments, federated alice@A -> bob@B.
 
-Uses a bare URL string rather than a real upload — the attachments list
-accepts either shape (DirectMessageSendRequest.attachments), and what this
-is actually checking is that the attachment metadata round-trips through
-send -> federated Create(Note) -> inbound Create -> load, not that file
-storage works (that's covered elsewhere, not a federation concern).
+Alice uploads a picture first; a DM can only carry files its sender uploaded.
 """
 
 from __future__ import annotations
+
+import base64
 
 import httpx
 from common import Reporter
 from topology import ALICE, BOB
 
-_ATTACHMENT_URL = "https://example.test/storage/fake-federation-test-image.png"
+# A 1x1 PNG, written out because these scenarios import nothing from the application.
+_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+)
 
 
 def run(reporter: Reporter) -> None:
     reporter.section("DM with attachments (alice@A -> bob@B)")
+
+    upload = httpx.post(
+        f"{ALICE.base_url}/api/v1/storage/upload",
+        params={"auth_token": ALICE.auth_token},
+        data={"directory": "attachments"},
+        files={"file": ("federation-test.png", _PNG, "image/png")},
+        timeout=15.0,
+    )
+    reporter.check("alice uploads a picture", upload.status_code == 201, upload.text)
+    attachment_url = upload.json().get("url", "")
 
     resp = httpx.post(
         f"{ALICE.base_url}/api/v1/dms/send",
@@ -25,13 +36,7 @@ def run(reporter: Reporter) -> None:
             "auth_token": ALICE.auth_token,
             "peer": BOB.handle,
             "message": "check out this attachment",
-            "attachments": [
-                {
-                    "url": _ATTACHMENT_URL,
-                    "filename": "fake-federation-test-image.png",
-                    "type": "image/png",
-                }
-            ],
+            "attachments": [{"url": attachment_url, "filename": "picture.png"}],
         },
         timeout=15.0,
     )
@@ -57,14 +62,19 @@ def run(reporter: Reporter) -> None:
         "bob received the attachment-bearing DM", sent is not None, str(bob_messages)
     )
     if sent is not None:
-        urls = [
-            a if isinstance(a, str) else a.get("url")
-            for a in (sent.get("attachments") or [])
-        ]
+        [attachment] = sent.get("attachments") or [{}]
+        url = attachment.get("url", "")
         reporter.check(
-            "the attachment URL round-tripped to bob",
-            _ATTACHMENT_URL in urls,
-            str(urls),
+            "bob is given an address on their own server",
+            url.startswith("/api/v1/remote-file?"),
+            url,
+        )
+        fetched = httpx.get(f"{BOB.base_url}{url}", timeout=30.0)
+        original = httpx.get(f"{ALICE.base_url}{attachment_url}", timeout=15.0)
+        reporter.check(
+            "bob's server fetches the picture from alice's",
+            fetched.status_code == 200 and fetched.content == original.content,
+            f"{fetched.status_code} {fetched.text[:200]}",
         )
 
     httpx.request(

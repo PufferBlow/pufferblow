@@ -281,6 +281,13 @@ today: attachments from a peer with it off are dropped on the way in.
 `voice` and `discover` are stored for later use. Firewall or
 reverse-proxy rules remain a valid extra layer.
 
+### Files and pictures from other servers
+
+Attachments and profile pictures of people on other servers stay there. Your members get them through your instance
+(`/api/v1/remote-file`), so that server sees your instance's address and not theirs. They are passed through as they
+arrive and not stored, so they use your bandwidth each time, up to the video size limit per file. Addresses stored
+by an earlier release are rewritten when the server starts.
+
 ---
 
 ## Cache invalidation

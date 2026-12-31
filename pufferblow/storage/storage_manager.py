@@ -9,8 +9,13 @@ import base64
 import hashlib
 import io
 import os
+import shutil
+import tempfile
 import uuid
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -22,6 +27,8 @@ from sqlalchemy import update
 from pufferblow.database.database_handler import DatabaseHandler
 from pufferblow.database.tables.file_objects import FileObjects
 
+from . import encryption
+from .encryption import encrypt_file
 from .images import UnusableImage, prepare_image, with_extension
 from .local_storage import LocalStorageBackend
 from .mime import create_mime_detector
@@ -29,6 +36,14 @@ from .path_utils import normalize_storage_relative_path
 from .s3_storage import S3StorageBackend
 from .storage_backend import StorageBackend
 from .videos import UnusableVideo, strip_video_metadata
+
+#: How much of a file is looked at to tell what it is.
+MIME_HEAD_SIZE = 1024 * 1024
+
+
+def _hash_file(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 class StorageManager:
@@ -95,20 +110,16 @@ class StorageManager:
         logger.info("Storage SSE enabled with AES-256 envelope encryption.")
         return key_bytes
 
-    def _encrypt_for_storage(self, plain_content: bytes) -> bytes:
-        """Encrypt file content before writing to storage backend."""
-        if not self.sse_enabled or not self.sse_key:
-            return plain_content
-
-        nonce = os.urandom(self.SSE_NONCE_SIZE)
-        ciphertext = AESGCM(self.sse_key).encrypt(nonce, plain_content, None)
-        return self.SSE_MAGIC + nonce + ciphertext
+    async def _store(self, source: Path, storage_path: str) -> None:
+        """Put the file at ``source`` into storage, encrypted if the instance does that."""
+        if self.sse_enabled and self.sse_key:
+            sealed = source.with_name("sealed")
+            await asyncio.to_thread(encrypt_file, self.sse_key, source, sealed)
+            source = sealed
+        await self.backend.upload_path(source, storage_path)
 
     def _decrypt_from_storage(self, stored_content: bytes) -> bytes:
-        """Decrypt previously encrypted storage content."""
-        if not self.sse_enabled or not self.sse_key:
-            return stored_content
-
+        """Decrypt a file sealed in one go by an earlier release."""
         if not stored_content.startswith(self.SSE_MAGIC):
             raise HTTPException(
                 status_code=500,
@@ -131,11 +142,25 @@ class StorageManager:
                 status_code=500, detail="Failed to decrypt encrypted storage object"
             )
 
-    async def read_file_content(self, file_path: str) -> bytes:
-        """Read and transparently decrypt storage content."""
-        normalized_path = normalize_storage_relative_path(file_path)
-        stored_content = await self.backend.download_file(normalized_path)
-        return self._decrypt_from_storage(stored_content)
+    async def open_file(
+        self, file_path: str
+    ) -> tuple[int, Callable[[int, int], Iterator[bytes]]]:
+        """A stored file's size, and ``read(start, end)`` to get any part of it a piece at a time."""
+        path = normalize_storage_relative_path(file_path)
+        stored_size = await self.backend.size(path)
+        read = partial(self.backend.iter_range, path)
+        if not self.sse_enabled or not self.sse_key:
+            return stored_size, read
+
+        header = b"".join(read(0, min(encryption.HEADER_SIZE, stored_size)))
+        if header.startswith(encryption.MAGIC):
+            size = encryption.plain_size(stored_size)
+            return size, partial(
+                encryption.decrypt_range, self.sse_key, header, stored_size, read
+            )
+
+        content = self._decrypt_from_storage(b"".join(read(0, stored_size)))
+        return len(content), lambda start, end: iter([content[start:end]])
 
     def _create_backend(self) -> StorageBackend:
         """Create storage backend based on configuration."""
@@ -147,10 +172,6 @@ class StorageManager:
             return S3StorageBackend(self.config)
         else:
             raise ValueError(f"Unsupported storage provider: {provider}")
-
-    def compute_file_hash(self, content: bytes) -> str:
-        """Compute SHA-256 hash of file content."""
-        return hashlib.sha256(content).hexdigest()
 
     def categorize_file(self, filename: str, mime_type: str) -> str:
         """Categorize file based on MIME type and return subdirectory."""
@@ -418,13 +439,12 @@ class StorageManager:
         self.update_server_limits()
         self.refresh_space_limit()
 
-        # Read content exactly once
-        content = file.file.read()
         filename = file.filename or "unknown"
         extension = filename.split(".")[-1].lower() if "." in filename else ""
-        file_size = len(content)
+        file_size = file.file.seek(0, os.SEEK_END)
+        file.file.seek(0)
 
-        mime_type = self.mime_detector.from_buffer(content)
+        mime_type = self.mime_detector.from_buffer(file.file.read(MIME_HEAD_SIZE))
         if not mime_type:
             raise HTTPException(status_code=400, detail="Cannot determine file type")
 
@@ -452,104 +472,115 @@ class StorageManager:
         if category in ("avatars", "banners") and not mime_type.startswith("image/"):
             raise HTTPException(status_code=400, detail="The file is not an image.")
 
-        if mime_type.startswith("image/"):
-            # Metadata is stripped and large pictures scaled down before anything is hashed or stored.
-            try:
-                content, new_extension = await asyncio.to_thread(
-                    prepare_image,
-                    content,
-                    prefer_avif=category in ("images", "avatars", "banners"),
-                )
-            except UnusableImage as exc:
-                # A file under a picture's name has to be one; other image types may be kept as files.
-                if extension in self.IMAGE_EXTENSIONS:
-                    raise HTTPException(status_code=400, detail=str(exc)) from exc
-                new_extension = None
-            if new_extension:
-                extension, mime_type = new_extension, f"image/{new_extension}"
-                filename = with_extension(filename, new_extension)
-            file_size = len(content)
-        elif mime_type.startswith("video/"):
-            try:
-                content = await asyncio.to_thread(
-                    strip_video_metadata, content, mime_type
-                )
-            except UnusableVideo as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            file_size = len(content)
+        with tempfile.TemporaryDirectory(prefix="pb-upload-") as folder:
+            work = Path(folder)
+            # The upload is worked on as a file, so that a large one is never held in memory.
+            source = work / "upload"
+            file.file.seek(0)
+            with source.open("wb") as copy:
+                await asyncio.to_thread(shutil.copyfileobj, file.file, copy)
 
-        # Deduplication check
-        file_hash = self.compute_file_hash(content)
-        if check_duplicates:
-            duplicate = self.find_duplicate_by_hash(file_hash)
-            if duplicate:
-                existing_path, existing_url = duplicate
-                # Registered, but its file is gone: put it back, since the hash is already taken.
-                if not await self.backend.file_exists(existing_path):
-                    await self.backend.upload_file(
-                        self._encrypt_for_storage(content), existing_path
-                    )
-                self._register_storage_reference(
-                    file_hash=file_hash,
-                    user_id=user_id,
-                    reference_type=reference_type,
-                )
-                # Retrieve stored metadata for the duplicate
-                file_obj = self.database_handler.get_file_object_by_hash(file_hash)
-                dup_filename = file_obj.filename if file_obj else filename
-                dup_mime = file_obj.mime_type if file_obj else mime_type
-                dup_size = file_obj.file_size if file_obj else file_size
-                return existing_url, True, dup_filename, dup_mime, dup_size
-
-        # Generate unique storage path
-        file_id = str(uuid.uuid4())
-        new_filename = f"{file_id}.{extension}" if extension else file_id
-        storage_path = normalize_storage_relative_path(f"{category}/{new_filename}")
-
-        stored_content = self._encrypt_for_storage(content)
-        _ = await self.backend.upload_file(stored_content, storage_path)
-
-        # Register in database
-        self.database_handler.create_file_object(
-            file_hash=file_hash,
-            ref_count=1,
-            file_path=storage_path,
-            filename=filename,
-            file_size=file_size,
-            mime_type=mime_type,
-            verification_status="verified",
-        )
-        self.database_handler.create_file_reference(
-            reference_id=f"{reference_type}_{file_id}",
-            file_hash=file_hash,
-            reference_type=reference_type,
-            reference_entity_id=user_id,
-        )
-
-        # Generate the LQIP synchronously for any image upload. It's
-        # small + fast (~5-15ms even on slow boxes), so doing it
-        # inline guarantees the LQIP exists by the time the upload
-        # response returns — the client can render a placeholder on
-        # the very first paint after upload, without a follow-up
-        # poll. We DO NOT block on the AVIF optimization (still
-        # async below); only the placeholder is inlined.
-        if mime_type.startswith("image/") and mime_type != "image/gif":
-            lqip_path = await self._generate_and_store_lqip(file_hash, content)
-            if lqip_path:
+            image = None
+            if mime_type.startswith("image/"):
+                # Pictures are small enough to be worked on in memory.
+                content = source.read_bytes()
+                # Metadata is stripped and large pictures scaled down before anything is hashed or stored.
                 try:
-                    self.database_handler.set_file_object_lqip_path(
-                        file_hash=file_hash, lqip_path=lqip_path
+                    content, new_extension = await asyncio.to_thread(
+                        prepare_image,
+                        content,
+                        prefer_avif=category in ("images", "avatars", "banners"),
                     )
-                except Exception as exc:
-                    # If the DB write fails the file is still on
-                    # disk; the next upload of the same hash will
-                    # retry. Don't crash the upload over a missing
-                    # placeholder pointer.
-                    logger.warning(f"Failed to record LQIP path for {file_hash}: {exc}")
+                except UnusableImage as exc:
+                    # A file under a picture's name has to be one; other image types may be kept as files.
+                    if extension in self.IMAGE_EXTENSIONS:
+                        raise HTTPException(status_code=400, detail=str(exc)) from exc
+                    new_extension = None
+                if new_extension:
+                    extension, mime_type = new_extension, f"image/{new_extension}"
+                    filename = with_extension(filename, new_extension)
+                source.write_bytes(content)
+                image = content
+            elif mime_type.startswith("video/"):
+                try:
+                    source = await asyncio.to_thread(
+                        strip_video_metadata, source, mime_type
+                    )
+                except UnusableVideo as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+            file_size = source.stat().st_size
 
-        storage_base_url = str(self.config.get("base_url", "/storage")).rstrip("/")
-        public_url = f"{storage_base_url}/{file_hash}"
-        return public_url, False, filename, mime_type, file_size
+            # Deduplication check
+            file_hash = await asyncio.to_thread(_hash_file, source)
+            if check_duplicates:
+                duplicate = self.find_duplicate_by_hash(file_hash)
+                if duplicate:
+                    existing_path, existing_url = duplicate
+                    # Registered, but its file is gone: put it back, since the hash is already taken.
+                    if not await self.backend.file_exists(existing_path):
+                        await self._store(source, existing_path)
+                    self._register_storage_reference(
+                        file_hash=file_hash,
+                        user_id=user_id,
+                        reference_type=reference_type,
+                    )
+                    # Retrieve stored metadata for the duplicate
+                    file_obj = self.database_handler.get_file_object_by_hash(file_hash)
+                    dup_filename = file_obj.filename if file_obj else filename
+                    dup_mime = file_obj.mime_type if file_obj else mime_type
+                    dup_size = file_obj.file_size if file_obj else file_size
+                    return existing_url, True, dup_filename, dup_mime, dup_size
+
+            # Generate unique storage path
+            file_id = str(uuid.uuid4())
+            new_filename = f"{file_id}.{extension}" if extension else file_id
+            storage_path = normalize_storage_relative_path(f"{category}/{new_filename}")
+
+            await self._store(source, storage_path)
+
+            # Register in database
+            self.database_handler.create_file_object(
+                file_hash=file_hash,
+                ref_count=1,
+                file_path=storage_path,
+                filename=filename,
+                file_size=file_size,
+                mime_type=mime_type,
+                verification_status="verified",
+            )
+            self.database_handler.create_file_reference(
+                reference_id=f"{reference_type}_{file_id}",
+                file_hash=file_hash,
+                reference_type=reference_type,
+                reference_entity_id=user_id,
+            )
+
+            # Generate the LQIP synchronously for any image upload. It's
+            # small + fast (~5-15ms even on slow boxes), so doing it
+            # inline guarantees the LQIP exists by the time the upload
+            # response returns — the client can render a placeholder on
+            # the very first paint after upload, without a follow-up
+            # poll. We DO NOT block on the AVIF optimization (still
+            # async below); only the placeholder is inlined.
+            if mime_type.startswith("image/") and mime_type != "image/gif":
+                lqip_path = await self._generate_and_store_lqip(file_hash, image)
+                if lqip_path:
+                    try:
+                        self.database_handler.set_file_object_lqip_path(
+                            file_hash=file_hash, lqip_path=lqip_path
+                        )
+                    except Exception as exc:
+                        # If the DB write fails the file is still on
+                        # disk; the next upload of the same hash will
+                        # retry. Don't crash the upload over a missing
+                        # placeholder pointer.
+                        logger.warning(
+                            f"Failed to record LQIP path for {file_hash}: {exc}"
+                        )
+
+            storage_base_url = str(self.config.get("base_url", "/storage")).rstrip("/")
+            public_url = f"{storage_base_url}/{file_hash}"
+            return public_url, False, filename, mime_type, file_size
 
     async def delete_file(self, file_path: str) -> bool:
         """Delete file from storage."""

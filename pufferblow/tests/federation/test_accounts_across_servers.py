@@ -162,7 +162,9 @@ async def test_their_profile_is_copied_and_kept_current(server):
     assert await _receive("Update", document) == "profile_updated"
     user = _db().get_user(user_id=user_id)
     assert user.about == "Hello there"
-    assert user.avatar_url == "https://there.example/bob.png"
+    assert user.avatar_url.startswith(
+        "/api/v1/remote-file?url=https%3A%2F%2Fthere.example%2Fbob.png&sig="
+    )
 
     await _receive("Update", _person(icon={"url": "javascript:alert(1)"}))
     user = _db().get_user(user_id=user_id)

@@ -12,6 +12,9 @@ from fastapi import UploadFile, exceptions
 from loguru import logger
 
 from pufferblow.storage.images import with_extension
+from pufferblow.storage.path_utils import is_sha256_hash
+
+MAX_DM_ATTACHMENTS = 10
 
 
 def measure_upload_size(file: UploadFile) -> int:
@@ -156,3 +159,63 @@ async def store_attachments(
             ) from exc
 
     return attachment_objects
+
+
+def own_attachments(
+    user_id: str, items: list, *, base_url: str, max_total_mb: int
+) -> list[dict]:
+    """The attachments of a direct message, checked against what this instance has stored.
+
+    A DM names files that were uploaded beforehand. Each one must be a file this user uploaded, so that nobody
+    can make the recipient's client load an outside address, or pass on a file they only have the link to. Only
+    the name is taken from the request; size, type and placeholder are the instance's own.
+
+    ``items`` holds URLs, or objects with a ``url`` and optionally a ``filename``. Raises ``HTTPException`` (400).
+    """
+    from pufferblow.core.bootstrap import api_initializer
+    from pufferblow.services.users.user_manager import _resolve_storage_lqip_url
+
+    def refuse(reason: str):
+        raise exceptions.HTTPException(status_code=400, detail=reason)
+
+    if len(items) > MAX_DM_ATTACHMENTS:
+        refuse(f"A message can carry at most {MAX_DM_ATTACHMENTS} files.")
+
+    database = api_initializer.database_handler
+    storage_base = api_initializer.config.STORAGE_BASE_URL.rstrip("/")
+    prefixes = (f"{storage_base}/", f"{base_url.rstrip('/')}{storage_base}/")
+
+    attachments: list[dict] = []
+    total_bytes = 0
+    for item in items:
+        details = item if isinstance(item, dict) else {"url": item}
+        url = str(details.get("url") or "")
+        prefix = next((p for p in prefixes if url.startswith(p)), None)
+        file_hash = url[len(prefix) :] if prefix else ""
+
+        stored = (
+            database.get_file_object_by_hash(file_hash)
+            if is_sha256_hash(file_hash)
+            and database.has_file_reference(file_hash, user_id)
+            else None
+        )
+        if stored is None:
+            refuse("Only files you have uploaded to this server can be attached.")
+
+        total_bytes += stored.file_size
+        url = f"{storage_base}/{file_hash}"
+        attachments.append(
+            {
+                "url": url,
+                "lqip_url": _resolve_storage_lqip_url(url, database),
+                "filename": str(details.get("filename") or stored.filename),
+                "type": stored.mime_type,
+                "size": stored.file_size,
+            }
+        )
+
+    if total_bytes > max_total_mb * 1024 * 1024:
+        refuse(
+            f"Combined attachment size exceeds the instance limit of {max_total_mb}MB."
+        )
+    return attachments

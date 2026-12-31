@@ -318,9 +318,37 @@ number. The instance only relays and stores public keys. See
 `StorageManager` supports local + S3 backends with optional
 server-side encryption (SSE).
 
-- Envelope format — magic prefix `PBSE1`.
 - Cipher — AES-256-GCM.
 - Key — sourced from config or env and normalized to 32 bytes.
+
+### Encrypted file format (`PBSE2`)
+
+Written by `pufferblow/storage/encryption.py`. A file is sealed in pieces, so it is encrypted, served and read
+from the middle (`Range`) without being held in memory.
+
+| Bytes | Content |
+|---|---|
+| 0–4 | `PBSE2` (ASCII) |
+| 5–20 | Salt, 16 random bytes, new for every file written |
+| 21 onwards | The pieces, one after another: ciphertext followed by its 16-byte tag |
+
+- **Pieces** hold 65,536 bytes of the file each; the last one holds what is left (1 to 65,536 bytes, or none for an
+  empty file). A sealed piece is therefore 65,552 bytes, except possibly the last.
+- **File key** — HKDF-SHA256 of the instance's key, with the file's salt and the info string `pufferblow-storage`,
+  32 bytes.
+- **Nonce** of a piece — its position (0, 1, 2 …) as a 12-byte big-endian number.
+- **Additional authenticated data** — `more` for every piece but the last, `last` for the last. Together with the
+  nonce this makes reordered, moved or cut-off pieces fail to open.
+- **Size of the file inside** — `stored size - 21 - 16 × number of pieces`, where the number of pieces is
+  `(stored size - 21) / 65,552` rounded up.
+- **Damage** is found when the piece holding it is read, so a download can break off partway.
+
+### Earlier format (`PBSE1`)
+
+`PBSE1`, a 12-byte nonce, then the whole file sealed in one go with the instance's key and no additional data.
+Releases from before `PBSE2` wrote it. It is still read, by loading the whole file, and is not converted.
+
+Low-quality image placeholders are stored unencrypted.
 
 This is **server-at-rest** encryption: the server has the key.
 End-to-end encryption is on the roadmap, not implemented — see

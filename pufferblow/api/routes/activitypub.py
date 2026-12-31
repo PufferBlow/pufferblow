@@ -34,6 +34,8 @@ from pufferblow.database.mixins.channel_org_mixin import MAX_PINS_PER_CHANNEL
 from pufferblow.federation.activitypub.vocabulary import extended_context
 from pufferblow.federation.peers import FederationRefused
 from pufferblow.services.instance.join_policy import JoinPolicy
+from pufferblow.services.messages.attachments import own_attachments
+from pufferblow.services.messages.policy import message_policy
 from pufferblow.services.messages.search_filters import build_filters
 
 router = APIRouter()
@@ -557,8 +559,9 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
     The wire model carries three optional payload classes:
 
       * ``message`` — text body (markdown, may be empty).
-      * ``attachments`` — list of URL strings already on storage
-        (e.g. uploaded earlier via ``/api/v1/storage/upload``).
+      * ``attachments`` — files this user uploaded earlier via
+        ``/api/v1/storage/upload``, at most ``MAX_DM_ATTACHMENTS`` and within
+        the instance's combined size limit.
       * ``sticker_ids`` — list of sticker IDs from the instance
         library. Resolved server-side and merged into the
         attachment URL list. Remote peers see the resulting URL
@@ -583,32 +586,19 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
             detail="Either a message, attachments, or stickers must be provided.",
         )
 
-    # Normalise the attachments list into the internal typed-dict
-    # form. The wire surface accepts either plain URL strings
-    # (legacy / federation-inbound) or full typed objects from the
-    # client's file picker. Both end up as dicts so the read path's
-    # render layer can rely on a consistent shape.
-    merged_attachments: list[dict] = []
-    for raw in request_body.attachments or []:
-        if isinstance(raw, str):
-            # Bare URL string — wrap into the minimal dict. Filename
-            # / MIME are unknown here; the renderer will fall back to
-            # extension-based inference on the URL path.
-            if raw.strip():
-                merged_attachments.append({"url": raw})
-        elif isinstance(raw, dict):
-            url = raw.get("url")
-            if not url:
-                continue
-            # Preserve any of the standard channel-attachment keys
-            # that the client passed through. Unknown keys are
-            # dropped so a malicious / outdated client can't sneak
-            # extra payload into the persisted row.
-            entry: dict = {"url": str(url)}
-            for key in ("filename", "type", "size", "lqip_url"):
-                if key in raw and raw[key] is not None:
-                    entry[key] = raw[key]
-            merged_attachments.append(entry)
+    policy = message_policy(
+        api_initializer.database_handler,
+        api_initializer.storage_manager,
+        api_initializer.config,
+    )
+    _, max_total_mb = await run_in_threadpool(policy)
+    merged_attachments = await run_in_threadpool(
+        own_attachments,
+        user_id,
+        request_body.attachments,
+        base_url=base_url,
+        max_total_mb=max_total_mb,
+    )
 
     if request_body.sticker_ids and api_initializer.stickers_manager is not None:
         for sid in request_body.sticker_ids:

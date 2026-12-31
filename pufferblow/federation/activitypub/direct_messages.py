@@ -19,6 +19,7 @@ from pufferblow.federation.activitypub.events import (
 )
 from pufferblow.federation.activitypub.peer import ActivityPubPeer
 from pufferblow.federation.peers import host_of
+from pufferblow.federation.remote_files import local_attachment
 
 
 def _attachment_url(item) -> str | None:
@@ -425,11 +426,18 @@ class DirectMessageMixin:
 
         text_message = request.text
         # A peer whose media switch is off can send words but not pictures or files.
-        attachments = (
-            request.attachments
-            if self.peer_policy.policy_for(host_of(remote_actor_uri))["media"]
-            else []
-        )
+        shown = self.peer_policy.policy_for(host_of(remote_actor_uri))["media"]
+        attachments = [
+            attachment
+            for file in (request.attachments if shown else [])
+            if (
+                attachment := local_attachment(
+                    file,
+                    base_url=base_url,
+                    secret=self.database_handler.config.JWT_SECRET,
+                )
+            )
+        ]
 
         # Resolve inReplyTo back to a local row when it points at something
         # addressable via `_object_uri_for_message` (anything we've sent or

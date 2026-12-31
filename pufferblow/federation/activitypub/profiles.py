@@ -15,6 +15,7 @@ from pufferblow.federation.activitypub.events import (
     UpdateProfile,
 )
 from pufferblow.federation.nodeinfo import private_federation_allowed
+from pufferblow.federation.remote_files import local_address
 from pufferblow.services.appearance.default_art import default_avatar_url
 from pufferblow.services.appearance.profile_settings import ABOUT_MAX
 
@@ -37,10 +38,16 @@ class ProfileMixin:
     def copy_profile(self, user_id: str, document: dict) -> bool:
         """Put what their server says on the account that stands for them here."""
         about = html_to_text(str(document.get("summary") or ""))[:ABOUT_MAX]
+        # Their picture is fetched by this instance, so their server never sees who looks at it.
+        picture = local_address(
+            _picture(document),
+            base_url=self.canonical_base_url(),
+            secret=self.database_handler.config.JWT_SECRET,
+        )
         return self.database_handler.update_remote_profile(
             user_id,
             about=about or None,
-            avatar_url=_picture(document) or default_avatar_url(str(user_id)),
+            avatar_url=picture or default_avatar_url(str(user_id)),
         )
 
     def _handle_profile_update(self, request: UpdateProfile) -> dict:

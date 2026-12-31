@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 
 import httpx
@@ -74,6 +75,19 @@ def run(reporter: Reporter) -> None:
         timeout=10.0,
     )
     reporter.check("alice's server shows the new text", about in listed.text)
+
+    picture = re.search(r'"avatar_url":\s*"(/api/v1/remote-file\?[^"]+)"', listed.text)
+    reporter.check(
+        "bob's picture has an address on alice's server", picture is not None
+    )
+    if picture:
+        fetched = httpx.get(f"{INSTANCE_A}{picture.group(1)}", timeout=30.0)
+        reporter.check(
+            "alice's server fetches bob's picture",
+            fetched.status_code == 200
+            and fetched.headers["content-type"].startswith("image/"),
+            f"{fetched.status_code} {fetched.headers.get('content-type')}",
+        )
 
     _post(
         "/api/v1/federation/unfollow",

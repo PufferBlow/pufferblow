@@ -13,7 +13,8 @@ import ipaddress
 import json
 import os
 import socket
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
@@ -84,7 +85,8 @@ def public_addresses(
 Signer = Callable[[str], dict[str, str]]
 
 
-async def public_request(
+@asynccontextmanager
+async def public_stream(
     method: str,
     url: str,
     *,
@@ -93,92 +95,119 @@ async def public_request(
     resolve: Resolver = socket.getaddrinfo,
     allow_private: bool | None = None,
     timeout: float = TIMEOUT_SECONDS,
+    idle_timeout: float | None = None,
     max_redirects: int = 0,
     same_host_redirects: bool = True,
-    read: bool = True,
     signer: Signer | None = None,
-) -> tuple[httpx.Response, bytes]:
-    """One request to an address somebody else chose, without being able to be pointed anywhere else.
+) -> AsyncIterator[httpx.Response]:
+    """An open answer from an address somebody else chose, without being able to be pointed anywhere else.
 
     The name is resolved once, every address is checked, and the connection goes to the address that was checked (so
     the name cannot resolve somewhere else a moment later). Plain ``http`` is only for a lab. Redirects are followed
-    only for a ``GET`` that asks for it, and each hop is checked the same way. The answer is size-limited (and not
-    read at all with ``read=False``), and the whole exchange has a deadline. ``signer`` gives the headers that sign a
-    request for an address; it is asked again after a redirect.
+    only for a ``GET`` that asks for it, and each hop is checked the same way. The answer must start within
+    ``timeout`` a hop; while the body is read, only a silence of ``idle_timeout`` ends it. ``signer`` gives the
+    headers that sign a request for an address; it is asked again after a redirect.
     """
     if allow_private is None:
         allow_private = private_federation_allowed()
+    timeouts = httpx.Timeout(timeout, read=idle_timeout or timeout)
 
-    async with asyncio.timeout(timeout * (max_redirects + 1)):
-        for _hop in range(max_redirects + 1):
-            parts = urlsplit(url)
-            if parts.scheme not in ("https", "http") or (
-                parts.scheme == "http" and not allow_private
-            ):
-                raise UnsafeHost("only https addresses are fetched")
-            if parts.username or parts.password or not parts.hostname:
-                raise UnsafeHost("the address is not a plain host")
-            port = parts.port or (443 if parts.scheme == "https" else 80)
-            loop = asyncio.get_running_loop()
-            addresses = await loop.run_in_executor(
-                None,
-                lambda host=parts.hostname, number=port: public_addresses(
-                    host, number, resolve, allow_private
-                ),
-            )
-            ip = addresses[0]
-            pinned_host = f"[{ip}]" if ":" in ip else ip
-            pinned = urlunsplit(
-                (
-                    parts.scheme,
-                    f"{pinned_host}:{port}",
-                    parts.path or "/",
-                    parts.query,
-                    "",
+    async with httpx.AsyncClient(timeout=timeouts, follow_redirects=False) as client:
+        async with asyncio.timeout(timeout * (max_redirects + 1)):
+            for hop in range(max_redirects + 1):
+                parts = urlsplit(url)
+                if parts.scheme not in ("https", "http") or (
+                    parts.scheme == "http" and not allow_private
+                ):
+                    raise UnsafeHost("only https addresses are fetched")
+                if parts.username or parts.password or not parts.hostname:
+                    raise UnsafeHost("the address is not a plain host")
+                port = parts.port or (443 if parts.scheme == "https" else 80)
+                loop = asyncio.get_running_loop()
+                addresses = await loop.run_in_executor(
+                    None,
+                    lambda host=parts.hostname, number=port: public_addresses(
+                        host, number, resolve, allow_private
+                    ),
                 )
-            )
-            sent = {
-                "User-Agent": USER_AGENT,
-                **(headers or {}),
-                **(signer(url) if signer else {}),
-                "Host": parts.netloc,
-            }
-
-            async with httpx.AsyncClient(
-                timeout=timeout, follow_redirects=False
-            ) as client:
-                async with client.stream(
+                ip = addresses[0]
+                pinned_host = f"[{ip}]" if ":" in ip else ip
+                pinned = urlunsplit(
+                    (
+                        parts.scheme,
+                        f"{pinned_host}:{port}",
+                        parts.path or "/",
+                        parts.query,
+                        "",
+                    )
+                )
+                sent = {
+                    "User-Agent": USER_AGENT,
+                    **(headers or {}),
+                    **(signer(url) if signer else {}),
+                    "Host": parts.netloc,
+                }
+                request = client.build_request(
                     method,
                     pinned,
                     headers=sent,
                     content=content,
                     extensions={"sni_hostname": parts.hostname},
-                ) as response:
-                    location = response.headers.get("location")
-                    if (
-                        method == "GET"
-                        and response.is_redirect
-                        and location
-                        and _hop < max_redirects
-                    ):
-                        target = urljoin(url, location)
-                        if same_host_redirects and (
-                            urlsplit(target).netloc.lower() != parts.netloc.lower()
-                        ):
-                            raise UnsafeHost("redirected to another host")
-                        url = target
-                        continue
-                    response.raise_for_status()
-                    chunks: list[bytes] = []
-                    size = 0
-                    if read:
-                        async for chunk in response.aiter_bytes():
-                            size += len(chunk)
-                            if size > MAX_BYTES:
-                                raise ValueError("The answer is too large.")
-                            chunks.append(chunk)
-                    return response, b"".join(chunks)
-    raise UnsafeHost("too many redirects")
+                )
+                response = await client.send(request, stream=True)
+
+                location = response.headers.get("location")
+                if not (
+                    method == "GET"
+                    and response.is_redirect
+                    and location
+                    and hop < max_redirects
+                ):
+                    break
+                await response.aclose()
+                target = urljoin(url, location)
+                if same_host_redirects and (
+                    urlsplit(target).netloc.lower() != parts.netloc.lower()
+                ):
+                    raise UnsafeHost("redirected to another host")
+                url = target
+        try:
+            response.raise_for_status()
+            yield response
+        finally:
+            await response.aclose()
+
+
+async def public_request(
+    method: str,
+    url: str,
+    *,
+    timeout: float = TIMEOUT_SECONDS,
+    max_redirects: int = 0,
+    read: bool = True,
+    **options: Any,
+) -> tuple[httpx.Response, bytes]:
+    """One whole request through :func:`public_stream`, which says what is checked and takes ``options``.
+
+    The answer is size-limited (and not read at all with ``read=False``), and the whole exchange has a deadline.
+    """
+    async with asyncio.timeout(timeout * (max_redirects + 1)):
+        async with public_stream(
+            method,
+            url,
+            timeout=timeout,
+            max_redirects=max_redirects,
+            **options,
+        ) as response:
+            chunks: list[bytes] = []
+            size = 0
+            if read:
+                async for chunk in response.aiter_bytes():
+                    size += len(chunk)
+                    if size > MAX_BYTES:
+                        raise ValueError("The answer is too large.")
+                    chunks.append(chunk)
+            return response, b"".join(chunks)
 
 
 async def fetch_public_json(
@@ -192,7 +221,7 @@ async def fetch_public_json(
     same_host_redirects: bool = True,
     signer: Signer | None = None,
 ) -> Any:
-    """GET a JSON document from a stranger's address. See :func:`public_request` for what is checked."""
+    """GET a JSON document from a stranger's address. See :func:`public_stream` for what is checked."""
     _, body = await public_request(
         "GET",
         url,

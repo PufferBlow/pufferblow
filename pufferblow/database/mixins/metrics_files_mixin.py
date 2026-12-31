@@ -544,6 +544,15 @@ class DatabaseMetricsFilesMixin:
             session.add(file_ref)
             session.commit()
 
+    def has_file_reference(self, file_hash: str, entity_id: str) -> bool:
+        """Whether this user (or other entity) has a reference of its own to the file."""
+        with self.database_session() as session:
+            stmt = select(FileReferences.reference_id).where(
+                FileReferences.file_hash == file_hash,
+                FileReferences.reference_entity_id == str(entity_id),
+            )
+            return session.execute(stmt).first() is not None
+
     def increment_file_reference_count(self, file_hash: str) -> None:
         """Increment the reference count for a file
 
