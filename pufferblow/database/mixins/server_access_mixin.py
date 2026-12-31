@@ -258,6 +258,7 @@ class DatabaseServerAccessMixin:
         """Blank an account out and drop what only made sense with it (friends, blocks, signing keys, sessions)."""
         from sqlalchemy.exc import OperationalError, ProgrammingError
 
+        from pufferblow.database.tables.community import CommunityFollowers
         from pufferblow.database.tables.friend_request_blocks import (
             FriendRequestBlocks,
         )
@@ -292,6 +293,9 @@ class DatabaseServerAccessMixin:
                     auth_token="",
                     auth_token_expire_time=None,
                 )
+            )
+            session.execute(
+                delete(CommunityFollowers).where(CommunityFollowers.user_id == str(uid))
             )
             session.execute(
                 delete(Friendships).where(

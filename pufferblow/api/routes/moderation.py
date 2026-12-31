@@ -158,6 +158,10 @@ def ban_user_route(target_user_id: str, request: UserBanRequest) -> dict:
     api_initializer.database_handler.set_ban(
         target_user_id, by=actor_user_id, reason=request.reason
     )
+    api_initializer.activitypub_manager.remove_community_member(target_user_id)
+    banned = api_initializer.database_handler.get_user(user_id=target_user_id)
+    if getattr(banned, "membership_status", None) == "federated":
+        api_initializer.database_handler.set_membership_status(target_user_id, "remote")
     _create_audit_entry(
         actor_user_id=actor_user_id,
         activity_type="user_banned",

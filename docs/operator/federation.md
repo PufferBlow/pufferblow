@@ -19,6 +19,7 @@ For deployment basics see [Docker](docker.md).
 | Actor document (`/ap/users/{user_id}`)         | ✅      | Person type with public key, inbox, outbox.                |
 | Inbox / shared inbox                           | ✅      | `/ap/users/{id}/inbox` + `/ap/inbox`.                      |
 | Follow / Accept flow                           | ✅      | Auto-accepts incoming follows (no approval UI yet).      |
+| Community other software can follow            | ✅      | Off by default; the owner turns it on with `PUT /api/v1/federation/community`. See [the design](../developer/federation-architecture.md#the-community). |
 | Direct messages across instances               | ✅      | Wraps DM payloads as ActivityPub Create+Note.              |
 | Outbound delivery queue                        | ✅      | Stored in the database and retried for about three days, then marked failed. |
 | Inbound replay dedup                           | ✅      | UNIQUE constraint on remote activity URIs.                 |

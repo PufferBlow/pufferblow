@@ -108,6 +108,12 @@ def webfinger(resource: str, request: Request):
     base_url = _request_base_url(request)
     manager = api_initializer.activitypub_manager
     server_host = manager.canonical_base_url().split("://", 1)[-1]
+    if manager.is_community_name(username):
+        return manager.build_webfinger_response(
+            username=username.lower(),
+            domain=server_host,
+            actor_uri=manager.community_actor().actor_uri,
+        )
     if username.lower() == server_host.lower():
         actor = manager.instance_actor()
         return manager.build_webfinger_response(
@@ -142,6 +148,77 @@ def get_instance_actor_outbox():
         "totalItems": 0,
         "orderedItems": [],
     }
+
+
+def _community():
+    manager = api_initializer.activitypub_manager
+    if not manager.community_is_served():
+        raise HTTPException(status_code=404, detail="Not found")
+    return manager
+
+
+@router.get("/ap/community", status_code=200, response_class=ActivityJSONResponse)
+def get_community_actor():
+    return _community().build_community_document()
+
+
+async def _member_collection(request: Request, kind: str, items: list[str]) -> dict:
+    """Anyone sees how many; only a member's server sees who."""
+    manager = api_initializer.activitypub_manager
+    document = {
+        "@context": "https://www.w3.org/ns/activitystreams",
+        "id": f"{manager.community_uri()}/{kind}",
+        "type": "OrderedCollection",
+        "totalItems": len(items),
+    }
+    query = f"?{request.url.query}" if request.url.query else ""
+    if await manager.may_list_members(
+        path=f"{request.url.path}{query}", headers=request.headers
+    ):
+        document["orderedItems"] = items
+    return document
+
+
+@router.get(
+    "/ap/community/followers", status_code=200, response_class=ActivityJSONResponse
+)
+async def get_community_followers(request: Request):
+    manager = _community()
+    members = await run_in_threadpool(manager.community_member_uris)
+    return await _member_collection(request, "followers", members)
+
+
+@router.get(
+    "/ap/community/moderators", status_code=200, response_class=ActivityJSONResponse
+)
+async def get_community_moderators(request: Request):
+    manager = _community()
+    moderators = await run_in_threadpool(manager.community_moderators)
+    return await _member_collection(request, "moderators", moderators)
+
+
+@router.get(
+    "/ap/community/outbox", status_code=200, response_class=ActivityJSONResponse
+)
+def get_community_outbox():
+    manager = _community()
+    return {
+        "@context": "https://www.w3.org/ns/activitystreams",
+        "id": f"{manager.community_uri()}/outbox",
+        "type": "OrderedCollection",
+        "totalItems": 0,
+        "orderedItems": [],
+    }
+
+
+@router.post("/ap/community/inbox", status_code=202)
+async def community_inbox(request: Request):
+    manager = _community()
+    payload = await _verify_and_parse_inbox_request(request)
+    result = await _process_inbox(
+        payload, _request_base_url(request), manager.community_uri()
+    )
+    return {"status_code": 202, "message": "Activity accepted", "result": result}
 
 
 @router.get("/ap/users/{user_id}", status_code=200, response_class=ActivityJSONResponse)

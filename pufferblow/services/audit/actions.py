@@ -60,6 +60,7 @@ ACTION_GROUPS: dict[str, tuple[str, ...]] = {
     "emoji": ("sticker_created", "sticker_updated", "sticker_deleted"),
     "federation": (
         "federation_mode_changed",
+        "community_changed",
         "peer_added",
         "peer_status_changed",
         "peer_policy_changed",

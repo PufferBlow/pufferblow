@@ -20,7 +20,15 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 
-MEMBERSHIP_VALUES = ("active", "pending", "denied", "remote", "kicked", "deleted")
+MEMBERSHIP_VALUES = (
+    "active",
+    "pending",
+    "denied",
+    "remote",
+    "federated",
+    "kicked",
+    "deleted",
+)
 BUILT_IN_ROLES = ("owner", "moderator", "user")
 
 FUNCTIONS = {
