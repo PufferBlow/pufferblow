@@ -298,6 +298,8 @@ class APIInitializer:
         self.authorizer = Authorizer(
             user_manager=self.user_manager, channels_manager=self.channels_manager
         )
+        self.voice_session_manager.user_manager = self.user_manager
+        self.voice_session_manager.authorizer = self.authorizer
         self.user_principal_resolver = UserPrincipalResolver(
             user_manager=self.user_manager, auth_token_manager=self.auth_token_manager
         )

@@ -26,6 +26,7 @@ from pufferblow.database.tables.voice_sessions import (
 from pufferblow.realtime.websocket_manager import WebSocketsManager
 from pufferblow.services.auth.auth_token_manager import AuthTokenManager
 from pufferblow.services.channels.channels_manager import ChannelsManager
+from pufferblow.services.principals.principal import Principal
 
 
 class VoiceSessionManager:
@@ -43,6 +44,9 @@ class VoiceSessionManager:
         self.auth_token_manager = auth_token_manager
         self.channels_manager = channels_manager
         self.websockets_manager = websockets_manager
+        #: Both set once built (see ``APIInitializer._wire_command_protocol``).
+        self.user_manager = None
+        self.authorizer = None
 
         cfg = self.database_handler.config
 
@@ -768,6 +772,60 @@ class VoiceSessionManager:
             "backend": backend,
         }
 
+    # ── who may still be in a room ────────────────────────────
+
+    def _removal_reason(self, user_id: str, session_row: VoiceSession) -> str | None:
+        """Why this person may no longer be in this voice session, or None if they may."""
+        if self.database_handler.get_user(user_id=user_id) is None:
+            return "removed"
+        refused = self.user_manager.membership_error(user_id)
+        if refused:
+            return str(refused)
+        if self.user_manager.is_banned(user_id):
+            return "banned"
+        # A direct-message call has no channel: its two people are fixed.
+        if session_row.backend == "sfu_dm_fallback":
+            return None
+        person = Principal(
+            id=user_id,
+            kind="user",
+            privileges=frozenset(
+                self.user_manager.get_user_privileges(user_id=user_id)
+            ),
+            owner_user_id=user_id,
+            auth_context="user_session",
+        )
+        if not self.authorizer.can_read_channel(person, session_row.channel_id):
+            return "no_channel_access"
+        return None
+
+    def participants_to_remove(self, participants: list[tuple[str, str]]) -> list[dict]:
+        """Of the ``(session_id, user_id)`` pairs a media server holds, those it has to drop; marked as left.
+
+        The media server asks this every few seconds, which is how a kick, a ban, a blocked home server or lost
+        channel access reaches a room that is already open.
+        """
+        remove = []
+        for session_id, user_id in participants:
+            with self.database_handler.database_session() as db_session:
+                session_row = db_session.get(VoiceSession, session_id)
+            if session_row is None:
+                continue
+            reason = self._removal_reason(user_id, session_row)
+            if reason is None:
+                continue
+            self._mark_left(user_id, session_id)
+            remove.append(
+                {"session_id": session_id, "user_id": user_id, "reason": reason}
+            )
+        return remove
+
+    def _mark_left(self, user_id: str, session_id: str) -> None:
+        try:
+            self.leave_session(user_id=user_id, session_id=session_id)
+        except ValueError:  # never recorded as taking part
+            pass
+
     def consume_join_token(self, join_token: str) -> dict[str, Any]:
         """Validate and consume one-time join token (replay-protected)."""
         payload = self._decode_join_token(join_token=join_token, verify_exp=True)
@@ -796,6 +854,9 @@ class VoiceSessionManager:
             if session_row is None or not session_row.is_active:
                 raise ValueError("Voice session is not active")
 
+            # A token handed out just before a kick or a block must not get them in.
+            refused = self._removal_reason(str(payload.get("sub")), session_row)
+
             self._record_session_event(
                 db_session=db_session,
                 session_id=str(payload.get("session_id")),
@@ -805,6 +866,10 @@ class VoiceSessionManager:
             )
 
             db_session.commit()
+
+        if refused:
+            self._mark_left(str(payload.get("sub")), str(payload.get("session_id")))
+            raise ValueError("You may no longer join this call")
 
         return payload
 
