@@ -48,6 +48,14 @@ def _ours() -> str:
     return instance_id_of(api_initializer.config).lower()
 
 
+def _is_ours(audience: str) -> bool:
+    """Whether an assertion's audience is this server. A client may write the port that its https (or http) implies."""
+    ours = _ours()
+    base = api_initializer.activitypub_manager.canonical_base_url()
+    implied = ":443" if base.startswith("https:") else ":80"
+    return audience.lower().removesuffix(implied) == ours.removesuffix(implied)
+
+
 def _invalid(why: str) -> ApiError:
     # What failed is for the log only: this route is open to anyone, so what it says must not tell a stranger which
     # addresses resolve, which are private, or which are reachable.
@@ -123,7 +131,7 @@ async def _verified(token: str):
     except Exception as exc:
         raise _invalid("the issuer is not a plain host") from exc
     name, _, handle_host = claims["sub"].rpartition("@")
-    if claims["aud"].lower() != ours:
+    if not _is_ours(claims["aud"]):
         raise _invalid("for another server")
     if issuer == ours:
         raise _invalid("from this very server")
