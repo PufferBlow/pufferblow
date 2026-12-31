@@ -200,6 +200,7 @@ class DatabaseHandler(
             with self.database_engine.connect():
                 logger.debug("Database connection successful")
             base.metadata.create_all(self.database_engine)
+            self._add_upload_limit_columns()
             self._ensure_default_server_settings()
             self._ensure_default_runtime_config()
         except Exception as exc:

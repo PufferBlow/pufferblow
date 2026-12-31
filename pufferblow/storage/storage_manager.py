@@ -57,12 +57,12 @@ class StorageManager:
         self.AUDIO_EXTENSIONS = ["mp3", "wav", "ogg", "m4a", "aac", "flac", "opus"]
         self.DOCUMENT_EXTENSIONS = ["pdf", "doc", "docx", "txt", "zip"]
         self.MAX_IMAGE_SIZE_MB = 15
-        self.MAX_VIDEO_SIZE_MB = 50
-        self.MAX_STICKER_SIZE_MB = 5
-        self.MAX_GIF_SIZE_MB = 10
-        self.MAX_AUDIO_SIZE_MB = 10
-        self.MAX_DOCUMENT_SIZE_MB = 10
-        self.MAX_TOTAL_ATTACHMENT_SIZE_MB = 50
+        self.MAX_VIDEO_SIZE_MB = 150
+        self.MAX_STICKER_SIZE_MB = 15
+        self.MAX_GIF_SIZE_MB = 30
+        self.MAX_AUDIO_SIZE_MB = 50
+        self.MAX_DOCUMENT_SIZE_MB = 50
+        self.MAX_TOTAL_ATTACHMENT_SIZE_MB = 200
 
     def _load_sse_key(self) -> bytes | None:
         """Load and normalize SSE key material to a 32-byte AES key."""
@@ -253,13 +253,19 @@ class StorageManager:
             server_settings = self.database_handler.get_server_settings()
             if server_settings:
                 self.MAX_IMAGE_SIZE_MB = server_settings.max_image_size or 15
-                self.MAX_VIDEO_SIZE_MB = server_settings.max_video_size or 50
-                self.MAX_STICKER_SIZE_MB = server_settings.max_sticker_size or 5
-                self.MAX_GIF_SIZE_MB = server_settings.max_gif_size or 10
+                self.MAX_VIDEO_SIZE_MB = server_settings.max_video_size or 150
+                self.MAX_STICKER_SIZE_MB = server_settings.max_sticker_size or 15
+                self.MAX_GIF_SIZE_MB = server_settings.max_gif_size or 30
+                # A settings row cached by an older release does not have the last three.
                 self.MAX_DOCUMENT_SIZE_MB = (
-                    server_settings.max_message_length // 1000 or 10
+                    getattr(server_settings, "max_document_size", None) or 50
                 )
-                self.MAX_AUDIO_SIZE_MB = self.MAX_DOCUMENT_SIZE_MB
+                self.MAX_AUDIO_SIZE_MB = (
+                    getattr(server_settings, "max_audio_size", None) or 50
+                )
+                self.MAX_TOTAL_ATTACHMENT_SIZE_MB = (
+                    getattr(server_settings, "max_total_attachment_size", None) or 200
+                )
                 self.IMAGE_EXTENSIONS = server_settings.allowed_images_extensions or [
                     "png",
                     "jpg",
