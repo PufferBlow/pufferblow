@@ -23,6 +23,7 @@ from pufferblow.services.auth.auth_token_manager import AuthTokenManager
 from pufferblow.services.auth.decentralized_auth_manager import DecentralizedAuthManager
 from pufferblow.services.background_tasks import BackgroundTasksManager
 from pufferblow.services.bots.bot_manager import BotManager
+from pufferblow.services.bots.slash_commands import SlashCommands
 from pufferblow.services.channels.channels_manager import ChannelsManager
 from pufferblow.services.friends import FriendsManager
 from pufferblow.services.instance.server_manager import ServerManager
@@ -364,6 +365,13 @@ class APIInitializer:
                 dm_peer=self.activitypub_manager.local_dm_peer,
                 staging=self.upload_staging,
                 store_attachments=store_message_attachments,
+                slash_commands=SlashCommands(
+                    database_handler=self.database_handler,
+                    authorizer=self.authorizer,
+                    bot_principals=self.bot_principal_resolver,
+                    user_manager=self.user_manager,
+                    secret=self.config.JWT_SECRET,
+                ),
             ),
             idempotency_store=self.database_handler,
             principal_limiter=principal_limiter,

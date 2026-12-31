@@ -33,6 +33,179 @@
       "title": "ChannelRef",
       "type": "object"
     },
+    "command.invoke": {
+      "additionalProperties": false,
+      "properties": {
+        "bot_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Bot Id",
+          "type": "string"
+        },
+        "channel_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Channel Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "options": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "maxProperties": 10,
+          "title": "Options",
+          "type": "object"
+        }
+      },
+      "required": [
+        "channel_id",
+        "bot_id",
+        "name"
+      ],
+      "title": "CommandInvoke",
+      "type": "object"
+    },
+    "commands.list": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Channel Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id"
+      ],
+      "title": "ChannelRef",
+      "type": "object"
+    },
+    "commands.register": {
+      "$defs": {
+        "CommandOption": {
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Description",
+              "type": "string"
+            },
+            "name": {
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "title": "Name",
+              "type": "string"
+            },
+            "required": {
+              "default": true,
+              "title": "Required",
+              "type": "boolean"
+            },
+            "type": {
+              "enum": [
+                "string",
+                "integer",
+                "number",
+                "boolean",
+                "user",
+                "channel"
+              ],
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "type"
+          ],
+          "title": "CommandOption",
+          "type": "object"
+        },
+        "SlashCommand": {
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Description",
+              "type": "string"
+            },
+            "name": {
+              "pattern": "^[a-z0-9_-]{1,32}$",
+              "title": "Name",
+              "type": "string"
+            },
+            "options": {
+              "items": {
+                "$ref": "#/$defs/CommandOption"
+              },
+              "maxItems": 10,
+              "title": "Options",
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "SlashCommand",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "A bot's whole set of slash commands; ``channels`` limits where they can be used.",
+      "properties": {
+        "channels": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Channels"
+        },
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/SlashCommand"
+          },
+          "maxItems": 50,
+          "title": "Commands",
+          "type": "array"
+        }
+      },
+      "required": [
+        "commands"
+      ],
+      "title": "CommandsRegister",
+      "type": "object"
+    },
     "events.resync": {
       "additionalProperties": false,
       "properties": {
@@ -54,6 +227,30 @@
         "channel_id"
       ],
       "title": "EventsResync",
+      "type": "object"
+    },
+    "interaction.reply": {
+      "additionalProperties": false,
+      "description": "An answer only the person who used the command sees.",
+      "properties": {
+        "content": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        },
+        "interaction_id": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Interaction Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "interaction_id",
+        "content"
+      ],
+      "title": "InteractionReply",
       "type": "object"
     },
     "message.create": {

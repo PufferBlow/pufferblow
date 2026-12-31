@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError
 
+from pufferblow.database.tables.bot_commands import BotCommands
 from pufferblow.database.tables.bots import Bots
 from pufferblow.database.tables.channel_event_seq import ChannelEventSeq
 from pufferblow.database.tables.command_idempotency import CommandIdempotency
@@ -153,6 +154,41 @@ class DatabaseProtocolMixin:
             for row in rows:
                 session.expunge(row)
             return rows
+
+    def set_bot_seen(self, bot_id: str, seen_at: datetime | None) -> None:
+        with self.database_session() as session:
+            row = session.get(Bots, bot_id)
+            if row is not None:
+                row.seen_at = seen_at
+                session.commit()
+
+    def replace_bot_commands(
+        self, bot_id: str, commands: list[dict], channels: list[str] | None
+    ) -> None:
+        with self.database_session() as session:
+            session.query(BotCommands).filter(BotCommands.bot_id == bot_id).delete()
+            session.add_all(BotCommands(bot_id=bot_id, **each) for each in commands)
+            session.get(Bots, bot_id).command_channels = channels
+            session.commit()
+
+    def get_bot_command(self, bot_id: str, name: str) -> BotCommands | None:
+        with self.database_session() as session:
+            row = session.get(BotCommands, (bot_id, name))
+            if row is not None:
+                session.expunge(row)
+            return row
+
+    def list_bot_commands(self) -> list[tuple[Bots, BotCommands]]:
+        """Every registered command with its bot, by command name."""
+        with self.database_session() as session:
+            rows = (
+                session.query(Bots, BotCommands)
+                .join(BotCommands, BotCommands.bot_id == Bots.bot_id)
+                .order_by(BotCommands.name, Bots.name)
+                .all()
+            )
+            session.expunge_all()
+            return [(bot, command) for bot, command in rows]
 
     def revoke_bot(self, bot_id: str) -> bool:
         with self.database_session() as session:

@@ -10,6 +10,7 @@ sends replies, then publishes the committed events.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
 from datetime import UTC, datetime
@@ -118,6 +119,7 @@ async def run_protocol_session(
         ip=ip,
     )
     metrics.incr("connections_opened")
+    await _note_bot(principal, datetime.now(UTC))
     logger.info(
         f"Protocol session opened | session={session_id} principal_kind={principal.kind} channels={len(subscriptions)}"
     )
@@ -161,6 +163,18 @@ async def run_protocol_session(
         dispatcher._connection_limiter.forget(session_id)
         await manager.disconnect(websocket)
         metrics.incr("connections_closed")
+        if not manager._count_connections_for_user(principal.id):
+            await _note_bot(principal, None)
+
+
+async def _note_bot(principal, seen_at: datetime | None) -> None:
+    """Keep track of whether a bot is connected, so people are told when its commands cannot reach it."""
+    if principal.is_bot:
+        await asyncio.to_thread(
+            api_initializer.database_handler.set_bot_seen,
+            principal.id.split(":", 1)[1],
+            seen_at,
+        )
 
 
 async def _handle_housekeeping(
@@ -193,6 +207,7 @@ async def _handle_housekeeping(
             )
             await websocket.close(code=CLOSE_UNAUTHENTICATED)
             return "close"
+        await _note_bot(ctx.principal, datetime.now(UTC))
         await websocket.send_json(
             {"type": "pong", "timestamp": datetime.now(UTC).isoformat()}
         )

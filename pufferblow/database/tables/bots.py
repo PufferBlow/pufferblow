@@ -1,4 +1,4 @@
-"""Bot identities. Foundation only: no public API creates or authenticates them yet."""
+"""Bot identities."""
 
 from __future__ import annotations
 
@@ -39,4 +39,12 @@ class Bots(Base):
     )
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    #: When its connection was last heard from; NULL when it is not connected.
+    seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    #: The channels it takes slash commands in; NULL for every channel it can post in.
+    command_channels: Mapped[list | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
     )

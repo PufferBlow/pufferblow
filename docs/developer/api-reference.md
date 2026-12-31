@@ -1884,6 +1884,8 @@ DELETE /api/v1/ping/<ping_id>?auth_token=<token>
 Bots are automated accounts that act for the instance owner and can never do more than the owner can.
 Only the **instance owner** manages them. A bot signs in to the realtime socket with its token as
 `auth_token` (see [the protocol](../protocol/v1.md#bots)); its token is not accepted by the rest of the HTTP API.
+Slash commands are registered and used over the same socket (see
+[Slash commands](../protocol/v1.md#slash-commands)).
 
 ### `POST /api/v1/bots`
 

@@ -8,6 +8,8 @@ than silently ignored.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MAX_NONCE_LENGTH = 128
@@ -98,6 +100,42 @@ class EventsResync(_Strict):
     limit: int = Field(default=50, ge=1, le=MAX_RESYNC_LIMIT)
 
 
+class CommandOption(_Strict):
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    type: Literal["string", "integer", "number", "boolean", "user", "channel"]
+    description: str = Field(default="", max_length=100)
+    required: bool = True
+
+
+class SlashCommand(_Strict):
+    name: str = Field(pattern=r"^[a-z0-9_-]{1,32}$")
+    description: str = Field(default="", max_length=100)
+    options: list[CommandOption] = Field(default_factory=list, max_length=10)
+
+
+class CommandsRegister(_Strict):
+    """A bot's whole set of slash commands; ``channels`` limits where they can be used."""
+
+    commands: list[SlashCommand] = Field(max_length=50)
+    channels: list[str] | None = Field(default=None, min_length=1, max_length=100)
+
+
+class CommandInvoke(_Strict):
+    channel_id: str = Field(min_length=1, max_length=128)
+    bot_id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=32)
+    options: dict[str, str | int | float | bool] = Field(
+        default_factory=dict, max_length=10
+    )
+
+
+class InteractionReply(_Strict):
+    """An answer only the person who used the command sees."""
+
+    interaction_id: str = Field(min_length=1, max_length=1024)
+    content: str = Field(min_length=1, max_length=4000)
+
+
 #: Command name -> input model. The dispatcher refuses any name not listed here.
 COMMAND_SCHEMAS: dict[str, type[BaseModel]] = {
     "message.create": MessageCreate,
@@ -112,4 +150,8 @@ COMMAND_SCHEMAS: dict[str, type[BaseModel]] = {
     "upload.begin": UploadBegin,
     "upload.chunk": UploadChunk,
     "upload.abort": UploadAbort,
+    "commands.register": CommandsRegister,
+    "commands.list": ChannelRef,
+    "command.invoke": CommandInvoke,
+    "interaction.reply": InteractionReply,
 }
