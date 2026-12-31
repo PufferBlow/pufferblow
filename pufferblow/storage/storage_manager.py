@@ -32,7 +32,7 @@ from . import encryption
 from .encryption import encrypt_file
 from .images import UnusableImage, prepare_image, with_extension
 from .local_storage import LocalStorageBackend
-from .mime import create_mime_detector
+from .mime import SignatureMimeDetector, create_mime_detector
 from .path_utils import normalize_storage_relative_path
 from .s3_storage import S3StorageBackend
 from .storage_backend import StorageBackend
@@ -281,7 +281,8 @@ class StorageManager:
         elif category == "documents":
             return self.MAX_DOCUMENT_SIZE_MB, self.DOCUMENT_EXTENSIONS
         else:
-            return 10, ["*"]
+            # Any other kind of file: the setting covers "documents and other files".
+            return self.MAX_DOCUMENT_SIZE_MB, ["*"]
 
     def update_server_limits(self):
         """Update file size limits from server settings."""
@@ -459,7 +460,15 @@ class StorageManager:
         file_size = file.file.seek(0, os.SEEK_END)
         file.file.seek(0)
 
-        mime_type = self.mime_detector.from_buffer(file.file.read(MIME_HEAD_SIZE))
+        head = file.file.read(MIME_HEAD_SIZE)
+        mime_type = self.mime_detector.from_buffer(head)
+        if (
+            mime_type == "application/octet-stream"
+            and extension in self.VIDEO_EXTENSIONS
+        ):
+            # The libmagic that comes with python-magic-bin on Windows does not know every kind of MP4. Taken for
+            # an unknown file, a video would get the wrong size limit and keep its metadata.
+            mime_type = SignatureMimeDetector().from_buffer(head)
         if not mime_type:
             raise HTTPException(status_code=400, detail="Cannot determine file type")
 

@@ -490,6 +490,8 @@ class APIInitializer:
         # schema changes from here on — this runs it automatically against
         # that same engine, so nobody ever types `alembic upgrade head`.
         run_migrations(database_engine)
+        # A migration may have changed the settings row, which was cached before it ran.
+        self.database_handler._invalidate_server_settings_cache()
         self._check_search_key(database_engine)
         if self.config_handler is not None:
             self.config_handler.hydrate_config_from_database(
