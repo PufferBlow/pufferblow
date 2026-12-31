@@ -185,6 +185,7 @@ async def public_request(
     timeout: float = TIMEOUT_SECONDS,
     max_redirects: int = 0,
     read: bool = True,
+    max_bytes: int = MAX_BYTES,
     **options: Any,
 ) -> tuple[httpx.Response, bytes]:
     """One whole request through :func:`public_stream`, which says what is checked and takes ``options``.
@@ -204,7 +205,7 @@ async def public_request(
             if read:
                 async for chunk in response.aiter_bytes():
                     size += len(chunk)
-                    if size > MAX_BYTES:
+                    if size > max_bytes:
                         raise ValueError("The answer is too large.")
                     chunks.append(chunk)
             return response, b"".join(chunks)

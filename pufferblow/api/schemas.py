@@ -307,6 +307,14 @@ class DmCallFallbackRequest(BaseModel):
     quality_profile: str = Field(default="balanced", pattern="^(low|balanced|high)$")
 
 
+class AdoptedBlock(BaseModel):
+    """One entry taken from another instance's block list."""
+
+    host: str = Field(min_length=1, max_length=255)
+    reasons: list[str] = Field(default_factory=list)
+    note: str | None = None
+
+
 class InternalVoiceParticipant(BaseModel):
     """One person a media-sfu instance is holding in a room."""
 

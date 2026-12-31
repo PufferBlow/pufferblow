@@ -54,6 +54,8 @@ class PeerInstances(Base):
     )
     #: The owner's own note, never shared.
     block_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    #: The instance whose block list this was taken from.
+    adopted_from: Mapped[str | None] = mapped_column(String(255), nullable=True)
     blocked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

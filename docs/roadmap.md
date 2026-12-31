@@ -62,7 +62,9 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 - HTTP Signatures: outbound activities are signed and inbound activities must be, unless
   `[activitypub] require_http_signatures = false`.
 - Peer policy: a federation mode (`open`, `allowlist`, `closed`) and per-peer status (`federating`, `pending`,
-  `limited`, `blocked`) through `/api/v1/federation/peers`.
+  `limited`, `blocked`) through `/api/v1/federation/peers`. Blocking needs a reason from a fixed list and cuts off
+  members from that instance. Owners can share their block list and pick blocks from others' (no screens in the
+  desktop app yet).
 - Deliveries are queued in the database and retried for about three days. Inbox replays are de-duplicated.
 
 ### Storage and security
