@@ -17,7 +17,11 @@ from pufferblow.core.logger.msgs import debug, info
 
 # Encrypt manager
 from pufferblow.core.security.encrypt import Encrypt
-from pufferblow.core.security.password_digest import hash_password, verify_password
+from pufferblow.core.security.password_digest import (
+    hash_password,
+    is_digest,
+    verify_password,
+)
 
 # Database handler
 from pufferblow.database.database_handler import DatabaseHandler
@@ -137,7 +141,7 @@ class UserManager:
 
         Args:
             username (str): Unique username for the user account.
-            password (str): Plain text password (will be encrypted).
+            password (str): Plain text password (only its digest is stored).
             is_moderator (bool, optional): Make them a moderator. Defaults to False.
             is_owner (bool, optional): Set server owner privileges. Defaults to False.
 
@@ -173,9 +177,7 @@ class UserManager:
 
         new_user.user_id = uuid.UUID(user_id)  # Convert string UUID to UUID object
         new_user.username = username
-        new_user.password = (
-            password  # Pass plain password to be encrypted in DB handler
-        )
+        new_user.password = password  # Pass plain password to be hashed in DB handler
         new_user.raw_auth_token = auth_token
         new_user.auth_token = (
             auth_token  # Pass plain token to be encrypted in DB handler
@@ -264,16 +266,32 @@ class UserManager:
     def _password_matches(self, user_id, stored: str, given: str) -> bool:
         """Whether ``given`` is the password ``stored`` was made from.
 
-        On Postgres the stored value is encrypted and is decrypted to compare. The SQLite test database
-        has no keys, so it keeps a salted scrypt digest instead (see ``DatabaseHandler.sign_up`` and
-        ``security/password_digest.py``) and the comparison is made against that.
+        Args:
+            user_id (str): Whose password it is.
+            stored (str): What the database holds.
+            given (str): The password being tried.
+
+        Returns:
+            bool: True if it is the password.
         """
-        if self._is_sqlite():
+        if is_digest(stored):
             return verify_password(stored, given)
-        decrypted = self._decrypt_data(
-            user_id=user_id, data=stored, associated_to="password"
+        # Only reached if the migration that hashes old passwords did not finish; hashed on the way through.
+        key = self.database_handler.get_keys_if_any(
+            user_id=user_id, associated_to="password"
         )
-        return hmac.compare_digest(decrypted.encode(), given.encode())
+        if not stored or key is None:
+            return False
+        try:
+            decrypted = self.encrypt_manager.decrypt(
+                base64.b64decode(stored), key.key_value, key.iv
+            )
+        except ValueError:
+            return False
+        if not hmac.compare_digest(decrypted.encode(), given.encode()):
+            return False
+        self.update_user_password(user_id=user_id, new_password=given)
+        return True
 
     def _is_sqlite(self) -> bool:
         return str(self.database_handler.database_engine.url).startswith("sqlite://")
@@ -1242,27 +1260,13 @@ class UserManager:
         Returns:
             `None`.
         """
-        if self._is_sqlite():
-            # The test database keeps a digest and no keys (see `DatabaseHandler.sign_up`).
-            ciphered_new_password = hash_password(new_password)
-        else:
-            ciphered_new_password, key = self.encrypt_manager.encrypt(data=new_password)
-            ciphered_new_password = base64.b64encode(ciphered_new_password).decode(
-                "ascii"
-            )
-
-            key.user_id = user_id
-            key.associated_to = "password"
-
-            self.database_handler.update_key(key)
+        digest = hash_password(new_password)
         self.database_handler.update_user_password(
-            user_id=user_id, ciphered_new_password=ciphered_new_password
+            user_id=user_id, password_digest=digest
         )
 
         logger.info(
-            info.INFO_UPDATE_USER_PASSWORD(
-                user_id=user_id, hashed_new_password=ciphered_new_password
-            )
+            info.INFO_UPDATE_USER_PASSWORD(user_id=user_id, hashed_new_password=digest)
         )
 
     def _encrypt_data(
@@ -1309,12 +1313,6 @@ class UserManager:
             logger.debug(
                 debug.DEBUG_NEW_AUTH_TOKEN_HASHED(
                     auth_token=data, hashed_auth_token=ciphered_data, key=key
-                )
-            )
-        elif key.associated_to == "password":
-            logger.debug(
-                debug.DEBUG_NEW_PASSWORD_HASHED(
-                    password=data, hashed_password=ciphered_data
                 )
             )
 

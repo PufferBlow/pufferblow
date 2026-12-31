@@ -174,7 +174,9 @@ Restart the server after a change.
 
 ## Security model
 
-- **Passwords** are stored as salted scrypt digests.
+- **Passwords** are stored as salted scrypt digests and cannot be read back. An instance from before this
+  converts its stored passwords the first time it starts; take a new backup afterwards and delete the old ones,
+  which still hold passwords that can be decrypted.
 - **Messages** are AES-encrypted in the database. The server holds the keys, so this protects a leaked database
   table and is **not** end-to-end encryption.
 - **Auth tokens** are JWTs: access tokens last 15 minutes and refresh tokens 30 days by default.

@@ -17,6 +17,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from pufferblow.core.config.config_model import Config
 from pufferblow.core.logger.msgs import debug, info
 from pufferblow.core.security.encrypt import Encrypt
+from pufferblow.core.security.password_digest import hash_password
 from pufferblow.core.utils.current_date import date_in_gmt
 from pufferblow.database.mixins.audit_mixin import DatabaseAuditMixin
 from pufferblow.database.mixins.channel_org_mixin import DatabaseChannelOrgMixin
@@ -1455,44 +1456,33 @@ class DatabaseHandler(
             )
             session.add(message_read_history)
 
-            # Handle encryption for non-SQLite databases
+            # Nobody signs in as someone who is only known from another server, so they have no password at all.
+            user_data.password = (
+                ""
+                if user_data.membership_status == "remote"
+                else hash_password(user_data.password)
+            )
             if not is_sqlite:
-                # Encrypt password and create key
-                enc_password_data, password_key = self.encrypt_manager.encrypt(
-                    user_data.password
-                )
-                enc_password = base64.b64encode(enc_password_data).decode("ascii")
-
                 # Encrypt auth token and create key
                 enc_auth_token_data, auth_token_key = self.encrypt_manager.encrypt(
                     user_data.auth_token
                 )
                 enc_auth_token = base64.b64encode(enc_auth_token_data).decode("ascii")
 
-                # Create encryption keys
-                password_key.user_id = user_data.user_id
-                password_key.associated_to = "password"
-
                 auth_token_key.user_id = user_data.user_id
                 auth_token_key.associated_to = "auth_token"
-
-                session.add(password_key)
                 session.add(auth_token_key)
 
                 # Update user with encrypted data
-                user_data.password = enc_password
                 user_data.auth_token = enc_auth_token
                 session.merge(user_data)
             else:
                 # For SQLite tests, use simple hash
                 import hashlib
 
-                from pufferblow.core.security.password_digest import hash_password
-
                 hashed_auth = hashlib.sha256(
                     user_data.auth_token.encode()
                 ).digest()  # a long random token, not a password
-                user_data.password = hash_password(user_data.password)
                 user_data.auth_token = base64.b64encode(hashed_auth).decode("ascii")
 
             # Create auth token entry
@@ -2059,12 +2049,12 @@ class DatabaseHandler(
         # the user's own presence pill would lag their actual state.
         self._invalidate_user_cache(user_id)
 
-    def update_user_password(self, user_id: str, ciphered_new_password: str) -> None:
+    def update_user_password(self, user_id: str, password_digest: str) -> None:
         """Updates the user's password
 
         Args:
             `user_id` (srt): The user's `user_id`.
-            `hashed_new_password` (srt): The hashed version of the new `password`.
+            `password_digest` (str): The digest of the new `password`.
 
         Returns:
             `None`.
@@ -2074,7 +2064,7 @@ class DatabaseHandler(
         with self.database_session() as session:
             stmt = (
                 update(Users)
-                .values(password=ciphered_new_password, updated_at=updated_at)
+                .values(password=password_digest, updated_at=updated_at)
                 .where(Users.user_id == user_id)
             )
 
@@ -2301,42 +2291,6 @@ class DatabaseHandler(
 
             session.commit()
 
-    def update_key(self, key: Keys) -> None:
-        """
-        Update the given `key` in the database
-
-        Args:
-            `key` (Keys): A `Keys` object.
-
-        Returns:
-            `None`.
-        """
-        updated_at = datetime.datetime.now(datetime.UTC)
-
-        with self.database_session() as session:
-            key = session.merge(key)
-            stmt = (
-                update(Keys)
-                .values(
-                    key_value=key.key_value,
-                    iv=key.iv,
-                    associated_to=key.associated_to,
-                    updated_at=updated_at,
-                )
-                .where(
-                    and_(
-                        Keys.user_id == key.user_id,
-                        Keys.associated_to == key.associated_to,
-                    )
-                )
-            )
-
-            session.execute(stmt)
-
-            session.commit()
-
-        logger.debug(debug.DEBUG_DERIVED_KEY_UPDATED(key=key))
-
     def delete_encryption_key(self, key: Keys) -> None:
         """
         Delete the given encryption `key` from the database
@@ -2495,6 +2449,19 @@ class DatabaseHandler(
             key = session.execute(stmt).fetchone()
 
         return key[0]
+
+    def get_keys_if_any(self, *, user_id: str, associated_to: str) -> Keys | None:
+        """Like ``get_keys``, but None where there is no such key."""
+        with self.database_session() as session:
+            return (
+                session.execute(
+                    select(Keys).where(
+                        Keys.user_id == user_id, Keys.associated_to == associated_to
+                    )
+                )
+                .scalars()
+                .first()
+            )
 
     def get_message_keys(self, message_ids: list[str]) -> dict[str, Keys]:
         """The encryption key of each of these messages, by message id, in one query (a page of history needs all of them)."""

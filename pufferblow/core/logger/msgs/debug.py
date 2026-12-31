@@ -62,14 +62,6 @@ def DEBUG_NEW_DERIVED_KEY_SAVED(key) -> str:
     )
 
 
-def DEBUG_DERIVED_KEY_UPDATED(key) -> str:
-    """Log a derived-key rotation without exposing the new value."""
-    return (
-        f"Derived key rotated: user_id={key.user_id} "
-        f"associated_to={key.associated_to}"
-    )
-
-
 def DEBUG_DERIVED_KEY_DELETED(key) -> str:
     """Log a derived-key deletion with relationship metadata only."""
     return (
@@ -86,17 +78,6 @@ def DEBUG_NEW_HASH_SALT_CREATED(salt) -> str:
 def DEBUG_NEW_HASH_SALT_SAVED(salt) -> str:
     """Log hash-salt persistence without the salt value."""
     return f"Hash salt saved: associated_to={salt.associated_to}"
-
-
-def DEBUG_NEW_PASSWORD_HASHED(password, hashed_password) -> str:
-    """Log password hashing WITHOUT the password or its hash.
-
-    Hashed passwords are still credential-equivalent: an attacker who
-    grabs the hash can attempt offline cracking. Neither field is
-    logged.
-    """
-    _ = (password, hashed_password)
-    return "Hashed password"
 
 
 def DEBUG_USERNAME_ENCRYPTED(username, encrypted_username) -> str:
