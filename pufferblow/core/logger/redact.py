@@ -21,6 +21,8 @@ _SENSITIVE_KEYS = (
     "old_password",
     "new_password",
     "confirm_password",
+    "recovery_code",
+    "reset_code",
     "secret",
     "api_key",
     "apikey",

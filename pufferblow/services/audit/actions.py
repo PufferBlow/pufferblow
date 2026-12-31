@@ -12,6 +12,8 @@ ACTION_GROUPS: dict[str, tuple[str, ...]] = {
         "member_reinstated",
         "user_joined",
         "account_deleted",
+        "account_recovered",
+        "password_reset_code_issued",
         "user_report_submitted",
         "message_report_submitted",
         "report_resolved",

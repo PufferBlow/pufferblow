@@ -984,3 +984,24 @@ class PingStatsResponse(BaseModel):
     acked_count: int
     timeout_count: int
     avg_latency_ms: float | None = None
+
+
+class RecoverAccountRequest(BaseModel):
+    """Set a new password with a recovery code or a reset code."""
+
+    username: str = Field(min_length=1)
+    recovery_code: str = Field(min_length=1, max_length=64)
+    new_password: str = Field(min_length=1)
+
+
+class NewRecoveryCodesRequest(BaseModel):
+    """Replace your recovery codes."""
+
+    auth_token: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+
+
+class IssueResetCodeRequest(BaseModel):
+    """The server owner's request for a reset code for someone."""
+
+    auth_token: str = Field(min_length=1)

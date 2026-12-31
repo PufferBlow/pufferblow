@@ -6,12 +6,15 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from loguru import logger
 
-from pufferblow.api.dependencies import get_current_user
+from pufferblow.api.dependencies import get_current_user, require_server_owner
 from pufferblow.api.schemas import (
     AuthTokenQuery,
     DeleteAccountRequest,
     EditProfileRequest,
+    IssueResetCodeRequest,
     JoinServerRequest,
+    NewRecoveryCodesRequest,
+    RecoverAccountRequest,
     ResetTokenRequest,
     SigninQuery,
     SignupRequest,
@@ -41,6 +44,8 @@ from pufferblow.services.appearance.profile_settings import (
     effective_profile_settings,
     merge_profile_settings,
 )
+from pufferblow.services.audit.recorder import record
+from pufferblow.services.auth import account_recovery
 from pufferblow.services.instance.join_announce import announce_join_request
 from pufferblow.services.instance.join_policy import ACTIVE, PENDING, JoinPolicy
 from pufferblow.services.notifications.notifications_manager import is_reserved_username
@@ -202,6 +207,10 @@ async def signup_new_user(request: SignupRequest):
     )
 
     logger.info(info.INFO_NEW_USER_SIGNUP_SUCCESSFULLY(user=user_data))
+    # Shown this once: the only way back in without the owner if the password is lost.
+    recovery_codes = account_recovery.new_recovery_codes(
+        api_initializer.database_handler, str(user_data.user_id)
+    )
 
     if admission == PENDING:
         join_request = api_initializer.database_handler.create_join_request(
@@ -218,6 +227,7 @@ async def signup_new_user(request: SignupRequest):
                 "status": "pending",
                 "message": "Your request to join was sent. You can sign in once a moderator approves it.",
                 "request_id": join_request["request_id"],
+                "recovery_codes": recovery_codes,
             },
         )
 
@@ -246,6 +256,7 @@ async def signup_new_user(request: SignupRequest):
     return {
         "status_code": 201,
         "message": "Account created successfully",
+        "recovery_codes": recovery_codes,
         "auth_token": session_tokens["access_token"],
         "refresh_token": session_tokens["refresh_token"],
         "token_type": session_tokens["token_type"],
@@ -882,3 +893,122 @@ async def delete_account_route(request: DeleteAccountRequest) -> dict:
         )
     )
     return {"status_code": 200, "deleted": True}
+
+
+@router.post("/recover", status_code=200)
+async def recover_account_route(request: RecoverAccountRequest) -> dict:
+    """Set a new password with a recovery code, or with a reset code from the server owner. No sign-in is needed.
+
+    Every device is signed out: refresh tokens and node sessions are revoked, and access tokens already handed out
+    run out within minutes. After a reset code the answer carries a new set of recovery codes.
+    """
+    _validate_password_strength(request.new_password)
+    database = api_initializer.database_handler
+    users = api_initializer.user_manager
+    user = (
+        database.get_user(username=request.username)
+        if users.check_username(request.username)
+        else None
+    )
+    recovered = None
+    if account_recovery.can_recover(user, api_initializer.config):
+        recovered = await run_in_threadpool(
+            account_recovery.recover,
+            users,
+            str(user.user_id),
+            request.recovery_code,
+            request.new_password,
+        )
+    if recovered is None:
+        raise ApiError(
+            ErrorCode.AUTH_RECOVERY_FAILED,
+            message=f"Account recovery refused for {request.username!r}",
+        )
+    await api_initializer.websockets_manager.disconnect_user(str(user.user_id))
+    record(
+        database,
+        "account_recovered",
+        user.user_id,
+        f"{user.username} set a new password with a "
+        + ("reset code" if recovered.kind == "reset" else "recovery code"),
+        target_user_id=str(user.user_id),
+        target_username=user.username,
+    )
+    response = {
+        "status_code": 200,
+        "message": "Password updated. Sign in with the new one.",
+        "recovery_codes_left": recovered.codes_left,
+    }
+    if recovered.recovery_codes:
+        response["recovery_codes"] = recovered.recovery_codes
+    return response
+
+
+@router.get("/recovery-codes", status_code=200)
+def recovery_codes_status_route(auth_token: str) -> dict:
+    """How many of your recovery codes are unused. The codes themselves cannot be shown again."""
+    user_id = get_current_user(auth_token)
+    left, made = api_initializer.database_handler.count_recovery_codes(user_id)
+    return {
+        "status_code": 200,
+        "recovery_codes_left": left,
+        "created_at": made.isoformat() if made else None,
+    }
+
+
+@router.post("/recovery-codes", status_code=201)
+async def new_recovery_codes_route(request: NewRecoveryCodesRequest) -> dict:
+    """Replace your recovery codes. Your password is needed, so a stolen session cannot do this."""
+    user_id = await run_in_threadpool(get_current_user, request.auth_token)
+    if not await run_in_threadpool(
+        api_initializer.user_manager.check_user_password,
+        user_id=user_id,
+        password=request.password,
+    ):
+        raise ApiError(ErrorCode.AUTH_RESET_PASSWORD_WRONG)
+    codes = account_recovery.new_recovery_codes(
+        api_initializer.database_handler, user_id
+    )
+    return {"status_code": 201, "recovery_codes": codes}
+
+
+@router.post("/{target_user_id}/reset-code", status_code=201)
+def issue_reset_code_route(target_user_id: str, request: IssueResetCodeRequest) -> dict:
+    """Server owner only: a code, good once and for a day, with which this person can set a new password.
+
+    Hand it to them yourself; the server cannot send it. It is written to the audit log, and they get a
+    notification. It does not change their password, and stops working if they set one first.
+    """
+    owner_id = require_server_owner(request.auth_token)
+    database = api_initializer.database_handler
+    users = api_initializer.user_manager
+    user = (
+        database.get_user(user_id=target_user_id)
+        if users.check_user(user_id=target_user_id)
+        else None
+    )
+    if not account_recovery.can_recover(user, api_initializer.config):
+        raise exceptions.HTTPException(
+            status_code=404, detail="No account here with a password has that id."
+        )
+    if users.is_server_owner(user_id=target_user_id):
+        raise exceptions.HTTPException(
+            status_code=403,
+            detail="An owner's password is reset from the server: pufferblow recover <username>.",
+        )
+    code, expires_at = account_recovery.issue_reset_code(
+        database, target_user_id, issued_by=owner_id
+    )
+    record(
+        database,
+        "password_reset_code_issued",
+        owner_id,
+        f"Reset code issued for {user.username}",
+        target_user_id=str(user.user_id),
+        target_username=user.username,
+    )
+    return {
+        "status_code": 201,
+        "reset_code": code,
+        "expires_at": expires_at.isoformat(),
+    }

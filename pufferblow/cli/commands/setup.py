@@ -226,17 +226,28 @@ def _run_full_setup(
         security_config=security_config,
     )
 
-    auth_token = api_initializer.user_manager.sign_up(
+    from pufferblow.services.auth import account_recovery
+
+    owner_account = api_initializer.user_manager.sign_up(
         username=owner.username,
         password=owner.password,
         is_owner=True,
-    ).raw_auth_token
+    )
+    auth_token = owner_account.raw_auth_token
+    recovery_codes = account_recovery.new_recovery_codes(
+        api_initializer.database_handler, str(owner_account.user_id)
+    )
 
     logger.success("Setup complete.")
     logger.warning("Store this owner auth token safely — it will not be shown again:")
     # Printed, not logged: this is the one place a secret is meant to be seen, and it must
     # never pass through the log pipeline (which redacts tokens) or reach a log file.
     print(f"  auth_token={auth_token}")
+    logger.warning(
+        "Keep these recovery codes. Each sets a new password once, if you lose yours:"
+    )
+    for code in recovery_codes:
+        print(f"  {code}")
     logger.info(
         "RTC bootstrap secret (saved to ~/.pufferblow/config.toml):",
     )

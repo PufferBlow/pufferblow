@@ -117,6 +117,7 @@ class ErrorCode:
     # form where they JUST entered their old password).
     AUTH_RESET_COOLDOWN = "auth.reset_cooldown"
     AUTH_RESET_PASSWORD_WRONG = "auth.reset_password_wrong"
+    AUTH_RECOVERY_FAILED = "auth.recovery_failed"
 
     # ── Validation (400 / 422) ──────────────────────────────────
     VALIDATION_FIELD_REQUIRED = "validation.field_required"
@@ -377,6 +378,13 @@ ERROR_REGISTRY: dict[str, ErrorSpec] = {
         "form the user just typed their current password and "
         "deserves a specific 'that's wrong' message, not the "
         "enumeration-safe generic one.",
+    ),
+    ErrorCode.AUTH_RECOVERY_FAILED: ErrorSpec(
+        ErrorCode.AUTH_RECOVERY_FAILED,
+        401,
+        "That username and code don't match.",
+        description="Account recovery with an unknown username, or a code that is wrong, used or expired. "
+        "All look the same, so this cannot be used to find out who has an account.",
     ),
     # ── Validation ──────────────────────────────────────────────
     ErrorCode.VALIDATION_FIELD_REQUIRED: ErrorSpec(

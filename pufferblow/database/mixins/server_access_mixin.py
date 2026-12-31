@@ -258,6 +258,7 @@ class DatabaseServerAccessMixin:
         """Blank an account out and drop what only made sense with it (friends, blocks, signing keys, sessions)."""
         from sqlalchemy.exc import OperationalError, ProgrammingError
 
+        from pufferblow.database.tables.account_recovery import AccountRecoveryCodes
         from pufferblow.database.tables.community import CommunityFollowers
         from pufferblow.database.tables.follow_approval import FollowApproval
         from pufferblow.database.tables.friend_request_blocks import (
@@ -317,6 +318,9 @@ class DatabaseServerAccessMixin:
             )
             session.execute(
                 delete(IdentityKeys).where(IdentityKeys.user_id == str(uid))
+            )
+            session.execute(
+                delete(AccountRecoveryCodes).where(AccountRecoveryCodes.user_id == uid)
             )
             # The keys that sealed their password and sign-in (not the ones for messages: those stay readable).
             session.execute(

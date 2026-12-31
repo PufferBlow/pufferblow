@@ -1,0 +1,71 @@
+"""Storing account recovery codes."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import delete, func, or_, select, update
+
+from pufferblow.database.tables.account_recovery import AccountRecoveryCodes as Codes
+
+
+class DatabaseRecoveryMixin:
+    def replace_recovery_codes(
+        self,
+        user_id: str,
+        code_hashes: list[str],
+        *,
+        kind: str,
+        expires_at: datetime | None = None,
+    ) -> None:
+        """Make ``code_hashes`` the only codes of this ``kind`` a person has."""
+        uid = uuid.UUID(str(user_id))
+        with self.database_session() as session:
+            session.execute(
+                delete(Codes).where(Codes.user_id == uid, Codes.kind == kind)
+            )
+            session.add_all(
+                Codes(code_hash=h, user_id=uid, kind=kind, expires_at=expires_at)
+                for h in code_hashes
+            )
+            session.commit()
+
+    def consume_recovery_code(self, user_id: str, code_hash: str) -> str | None:
+        """Mark a code used and return its kind, or ``None``. One statement, so a code works once."""
+        now = datetime.now(UTC)
+        with self.database_session() as session:
+            kind = session.execute(
+                update(Codes)
+                .where(
+                    Codes.code_hash == code_hash,
+                    Codes.user_id == uuid.UUID(str(user_id)),
+                    Codes.used_at.is_(None),
+                    or_(Codes.expires_at.is_(None), Codes.expires_at > now),
+                )
+                .values(used_at=now)
+                .returning(Codes.kind)
+            ).scalar_one_or_none()
+            session.commit()
+        return kind
+
+    def delete_recovery_codes(self, user_id: str, *, kind: str | None = None) -> None:
+        stmt = delete(Codes).where(Codes.user_id == uuid.UUID(str(user_id)))
+        if kind:
+            stmt = stmt.where(Codes.kind == kind)
+        with self.database_session() as session:
+            session.execute(stmt)
+            session.commit()
+
+    def count_recovery_codes(self, user_id: str) -> tuple[int, datetime | None]:
+        """How many of a person's recovery codes are unused, and when the set was made."""
+        with self.database_session() as session:
+            left, made = session.execute(
+                select(
+                    func.count().filter(Codes.used_at.is_(None)),
+                    func.min(Codes.created_at),
+                ).where(
+                    Codes.user_id == uuid.UUID(str(user_id)), Codes.kind == "recovery"
+                )
+            ).one()
+        return int(left), made

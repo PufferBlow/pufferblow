@@ -1249,6 +1249,8 @@ class UserManager:
         self.database_handler.update_user_password(
             user_id=user_id, password_digest=digest
         )
+        # A reset code handed out before this password was chosen must not undo it.
+        self.database_handler.delete_recovery_codes(user_id, kind="reset")
 
         logger.info(
             info.INFO_UPDATE_USER_PASSWORD(user_id=user_id, hashed_new_password=digest)
