@@ -39,6 +39,16 @@ def _mount_static_routes() -> None:
     return
 
 
+#: Where the installed desktop app's page is served from. Only that app has this origin, never a website, so it is let
+#: in whichever origins are listed: naming the web client's address must not lock the desktop app out.
+DESKTOP_APP_ORIGIN = "app://pufferblow"
+
+
+def allowed_origins(listed: list[str]) -> list[str]:
+    """The origins the operator listed, and the desktop app's."""
+    return [*listed, DESKTOP_APP_ORIGIN]
+
+
 def _load_cors_settings() -> tuple[list[str], str | None, bool, list[str], list[str]]:
     """Load CORS middleware settings from the shared config.toml."""
     config = ConfigHandler().build_bootstrap_config()
@@ -135,7 +145,7 @@ api.add_middleware(RateLimitingMiddleware)
 if cors_origins or cors_origin_regex:
     api.add_middleware(
         CORSMiddleware,
-        allow_origins=cors_origins,
+        allow_origins=allowed_origins(cors_origins),
         allow_origin_regex=cors_origin_regex,
         allow_credentials=cors_allow_credentials,
         allow_methods=cors_allow_methods,

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from pufferblow.core.bootstrap import api_initializer
 
@@ -218,3 +220,31 @@ def test_ban_blocks_profile_and_signin_until_unbanned(client: TestClient):
         json={"auth_token": banned_user_token},
     )
     assert profile_allowed.status_code == 200
+
+
+def test_a_ban_ends_open_connections_and_cannot_be_refreshed_away(
+    client: TestClient, make_account
+):
+    _, owner_token = _create_session_user(
+        "ban_live_owner", "owner-password", is_owner=True
+    )
+    member = make_account("ban_live")
+
+    with client.websocket_connect(
+        f"/ws?protocol=1&auth_token={member.auth_token}"
+    ) as socket:
+        socket.receive_json()  # hello
+        banned = client.post(
+            f"/api/v1/moderation/users/{member.user_id}/ban",
+            json={"auth_token": owner_token, "reason": "spam"},
+        )
+        assert banned.status_code == 201
+        with pytest.raises(WebSocketDisconnect):
+            while True:  # whatever was already on its way, then the close
+                socket.receive_json()
+
+    refreshed = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": member.refresh_token}
+    )
+    assert refreshed.status_code == 403
+    assert "auth.user_banned" in refreshed.text

@@ -130,6 +130,7 @@ class DirectMessageMixin:
         attachments: list[str] | None = None,
         reply_to_message_id: str | None = None,
         forwarded_from_message_id: str | None = None,
+        nonce: str | None = None,
     ) -> dict:
         """
         Send a direct message to local or remote peer. Remote delivery uses ActivityPub Create(Note).
@@ -139,6 +140,9 @@ class DirectMessageMixin:
         resolves to an addressable object id (see `_object_uri_for_message`)
         — always true for a reply to anything previously sent or received
         through this same mechanism, so in practice this just works.
+
+        The sender's own devices get the message live as well. ``nonce`` is given back to them (only) in that
+        frame, so the device that sent it recognises its own message.
         """
         # Allow attachment-only / sticker-only DMs: the route layer
         # already enforces "at least one of body OR attachments OR
@@ -178,32 +182,36 @@ class DirectMessageMixin:
             conversation_id, [str(local_user_id), peer_info.user_id]
         )
 
+        frame = {
+            "type": "message",
+            "conversation_id": conversation_id,
+            "message_id": str(local_message.message_id),
+            "sender_user_id": str(local_user_id),
+            "message": message,
+            "sent_at": (
+                local_message.sent_at.isoformat() if local_message.sent_at else None
+            ),
+            "attachments": attachments or [],
+            "reply_to_message_id": reply_to_message_id,
+            "reply_to": (
+                self.messages_manager.reply_preview(reply_to_message_id)
+                if reply_to_message_id
+                else None
+            ),
+            "forwarded_from_message_id": forwarded_from_message_id,
+            "federated": False,
+            **self._sender_fields(local_user_id),
+        }
+        await self.websockets_manager.broadcast_to_user(
+            user_id=str(local_user_id),
+            message={**frame, **({"nonce": nonce} if nonce else {})},
+        )
+
         if peer_info.is_local and peer_info.user_id:
-            await self.websockets_manager.broadcast_to_user(
-                user_id=peer_info.user_id,
-                message={
-                    "type": "message",
-                    "conversation_id": conversation_id,
-                    "message_id": str(local_message.message_id),
-                    "sender_user_id": str(local_user_id),
-                    "message": message,
-                    "sent_at": (
-                        local_message.sent_at.isoformat()
-                        if local_message.sent_at
-                        else None
-                    ),
-                    "attachments": attachments or [],
-                    "reply_to_message_id": reply_to_message_id,
-                    "reply_to": (
-                        self.messages_manager.reply_preview(reply_to_message_id)
-                        if reply_to_message_id
-                        else None
-                    ),
-                    "forwarded_from_message_id": forwarded_from_message_id,
-                    "federated": False,
-                    **self._sender_fields(local_user_id),
-                },
-            )
+            if str(peer_info.user_id) != str(local_user_id):
+                await self.websockets_manager.broadcast_to_user(
+                    user_id=peer_info.user_id, message=frame
+                )
             return {
                 "conversation_id": conversation_id,
                 "message_id": str(local_message.message_id),
@@ -242,15 +250,10 @@ class DirectMessageMixin:
     ) -> ActivityPubPeer | None:
         """Resolve the other participant in a DM conversation.
 
-        Same approach `list_dm_conversations` already uses. Returns `None`
-        for an outgoing-only conversation (no reply yet) — same known
-        limitation noted there: recovering the peer without a
-        conversation_members table isn't possible when the viewer is the
-        only sender so far.
+        Works before the peer has replied too. Returns `None` only for a
+        conversation from before members were recorded that was never answered.
         """
-        peer_user_id = self.database_handler.get_conversation_other_sender(
-            conversation_id=conversation_id, viewer_user_id=viewer_user_id
-        )
+        peer_user_id = self._other_dm_member(conversation_id, viewer_user_id)
         if peer_user_id is None:
             return None
 

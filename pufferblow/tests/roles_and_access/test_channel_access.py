@@ -228,6 +228,7 @@ def test_a_privilege_change_moves_open_sessions_both_ways():
     demoted = _connect(
         manager, _user("cy", "view_private_channels"), "general", "staff"
     )
+    bystander = _connect(manager, _user("di"), "general")
     # The role edit: bo gains view_private_channels, cy loses it.
     manager.active_connections[promoted]["context"].revalidate = lambda: _user(
         "bo", "view_private_channels"
@@ -241,5 +242,12 @@ def test_a_privilege_change_moves_open_sessions_both_ways():
         "staff",
     }
     assert promoted.sent[-1]["data"] == {"channel_id": "staff", "access": "granted"}
+    told = [
+        [frame["name"] for frame in socket.sent].count("user.privileges_changed")
+        for socket in (promoted, demoted, bystander)
+    ]
+    assert told == [1, 1, 0]
     assert manager.active_connections[demoted]["context"].subscriptions == {"general"}
-    assert demoted.sent[-1]["data"] == {"channel_id": "staff", "access": "revoked"}
+    assert {"channel_id": "staff", "access": "revoked"} in [
+        frame["data"] for frame in demoted.sent
+    ]

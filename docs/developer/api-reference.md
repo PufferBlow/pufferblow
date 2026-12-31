@@ -993,6 +993,11 @@ The default is one day; `null` keeps them for good. Only the two people in the c
 (anyone else gets `404`), and a change applies to messages sent after it. Both are told with a `dm.settings.updated`
 event carrying the `conversation_id`.
 
+### Privilege events
+
+When someone's roles are changed, or a role they hold is edited, their open connections get `user.privileges_changed`
+(no data). Read the profile again: `resolved_privileges` has what they may do now.
+
 ### Friend events
 
 When a friend request is sent, accepted, declined, cancelled, or a friendship ends, both people get a
@@ -2240,9 +2245,15 @@ are wrapped in an ActivityPub Note.
   "peer": "alice",                           // local user_id, username, OR remote handle/URI
   "message": "hello",
   "sent_at": "2026-05-21T08:30:00Z",
-  "attachments": ["/storage/<hash>"]
+  "attachments": ["/storage/<hash>"],
+  "nonce": "<any id of yours>"               // optional, at most 128 characters
 }
 ```
+
+The message is announced (`dm.message.created`) to the recipient and to every open connection of the sender, so their
+other devices show it too. The sender's copy carries the `nonce`, which tells the device that sent it that this is its
+own message. Edits, deletions, reactions and pins are announced to both people the same way, whether or not the
+recipient has written back yet.
 
 `attachments` names files uploaded beforehand with `POST /api/v1/storage/upload`: URLs, or objects with a `url` and
 an optional `filename`. A request is refused (400) if a file was not uploaded by the sender, is an outside address, if

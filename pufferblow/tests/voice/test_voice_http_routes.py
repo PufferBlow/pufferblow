@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
@@ -89,6 +91,23 @@ def test_a_second_person_joins_the_same_session(client: TestClient, account):
         second.json()["session_id"] == first["session_id"]
         and second.json()["participant_count"] == 2
     )
+
+
+def test_people_joining_an_empty_channel_together_share_one_session(
+    client: TestClient, make_account
+):
+    channel_id = _voice_channel(client, _owner())
+    people = [make_account("together").user_id for _ in range(6)]
+    start = threading.Barrier(len(people))
+
+    def join(user_id: str) -> str:
+        start.wait()
+        return api_initializer.voice_session_manager.create_or_join_session(
+            user_id=user_id, channel_id=channel_id
+        )["session_id"]
+
+    with ThreadPoolExecutor(len(people)) as pool:
+        assert len(set(pool.map(join, people))) == 1
 
 
 def test_an_unknown_quality_profile_is_refused(client: TestClient):

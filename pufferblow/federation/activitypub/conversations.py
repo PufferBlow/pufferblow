@@ -52,17 +52,20 @@ class ConversationMixin:
             return None
         return self._conversation_id(actors[0].actor_uri, actors[1].actor_uri)
 
+    def _other_dm_member(self, conversation_id: str, viewer_user_id: str) -> str | None:
+        """The other person in a DM: whoever else wrote in it, or who it was sent to when they have not answered."""
+        return self.database_handler.get_conversation_other_sender(
+            conversation_id=conversation_id, viewer_user_id=viewer_user_id
+        ) or self.database_handler.get_dm_other_member(conversation_id, viewer_user_id)
+
     def local_dm_peer(self, conversation_id: str, viewer_user_id: str) -> str | None:
         """The other participant of a DM, if ``viewer_user_id`` is in it and the peer is local.
 
         A conversation id is derived from both participants' actor URIs, so recomputing it
         proves the viewer belongs to the conversation without trusting the caller. Returns
-        ``None`` for a conversation the viewer is not in, a remote peer, or one the peer has
-        not answered yet (the peer is only known from their messages).
+        ``None`` for a conversation the viewer is not in, or a remote peer.
         """
-        peer_user_id = self.database_handler.get_conversation_other_sender(
-            conversation_id=conversation_id, viewer_user_id=viewer_user_id
-        )
+        peer_user_id = self._other_dm_member(conversation_id, viewer_user_id)
         if peer_user_id is None:
             return None
         viewer = self.database_handler.get_activitypub_actor_by_user_id(
@@ -80,9 +83,9 @@ class ConversationMixin:
     async def notify_local_dm_peer(
         self, local_user_id: str, message_id: str, payload: dict, base_url: str
     ) -> None:
-        """Tell the other side of a DM about an edit or delete when they are on this
-        instance (a remote peer hears through federation instead). Best effort: the
-        change itself has already happened."""
+        """Tell this person's other devices about an edit, delete or pin, and the other side of
+        the DM when they are on this instance (a remote peer hears through federation instead).
+        Best effort: the change itself has already happened."""
         try:
             row = self.database_handler.get_message_by_id(message_id=message_id)
             if row is None or not row.conversation_id:
@@ -92,16 +95,18 @@ class ConversationMixin:
                 viewer_user_id=local_user_id,
                 base_url=base_url,
             )
-            if peer is None or not peer.is_local or not peer.user_id:
-                return
-            await self.websockets_manager.broadcast_to_user(
-                user_id=peer.user_id,
-                message={
-                    **payload,
-                    "conversation_id": row.conversation_id,
-                    "message_id": str(message_id),
-                },
-            )
+            to = {str(local_user_id)}
+            if peer is not None and peer.is_local and peer.user_id:
+                to.add(str(peer.user_id))
+            for user_id in to:
+                await self.websockets_manager.broadcast_to_user(
+                    user_id=user_id,
+                    message={
+                        **payload,
+                        "conversation_id": row.conversation_id,
+                        "message_id": str(message_id),
+                    },
+                )
         except Exception as exc:
             logger.warning(f"Local DM peer notification failed: {exc}")
 
@@ -244,16 +249,9 @@ class ConversationMixin:
             # implementation we skip these since we can't recover
             # the peer's identity without a conversation_members
             # table.
-            peer_user_id = self.database_handler.get_conversation_other_sender(
-                conversation_id=conv_id, viewer_user_id=viewer_user_id
-            )
+            peer_user_id = self._other_dm_member(conv_id, viewer_user_id)
             if peer_user_id is None:
-                # Outgoing-only so far: the messages name only the viewer. The members table has the
-                # other person for anything sent since it was added; older ones are matched by hash.
-                peer_user_id = self.database_handler.get_dm_other_member(
-                    conv_id, viewer_user_id
-                )
-            if peer_user_id is None:
+                # Sent before members were recorded, and never answered: matched by hash.
                 peer_user_id = self._recover_dm_peer(
                     conv_id, viewer_user_id, viewer_actor_uri, base_url
                 )

@@ -214,7 +214,14 @@ def check_channel_access(user_id: str, channel_id: str) -> None:
 
     # Check if channel is private
     if api_initializer.channels_manager.is_private(channel_id=channel_id):
-        has_private_access = api_initializer.user_manager.has_privilege(
+        # The same rule as Authorizer.channel_reader: the role privilege, or being on the channel's member list.
+        channel = api_initializer.channels_manager.get_channel(channel_id=channel_id)
+        members = {
+            str(member) for member in getattr(channel, "allowed_users", None) or []
+        }
+        has_private_access = str(
+            user_id
+        ) in members or api_initializer.user_manager.has_privilege(
             user_id=user_id, privilege_id="view_private_channels"
         )
 

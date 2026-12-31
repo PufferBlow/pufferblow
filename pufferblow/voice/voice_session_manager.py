@@ -11,7 +11,7 @@ import uuid
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from sqlalchemy import and_, desc, func, select, update
+from sqlalchemy import and_, desc, func, select, text, update
 
 from pufferblow.core.config.config_model import instance_id_of
 from pufferblow.core.errors import ApiError, ErrorCode
@@ -27,6 +27,9 @@ from pufferblow.realtime.websocket_manager import WebSocketsManager
 from pufferblow.services.auth.auth_token_manager import AuthTokenManager
 from pufferblow.services.channels.channels_manager import ChannelsManager
 from pufferblow.services.principals.principal import Principal
+
+#: First half of the lock taken while someone joins a voice channel (the other half is the channel).
+_JOIN_LOCK_KEY = 727_002
 
 
 class VoiceSessionManager:
@@ -701,6 +704,13 @@ class VoiceSessionManager:
             server_id = "unknown"
 
         with self.database_handler.database_session() as db_session:
+            # One at a time per channel, across workers: two people joining an empty channel together must end up
+            # in the same call, so the second waits here and then finds the first one's session.
+            if db_session.get_bind().dialect.name == "postgresql":
+                db_session.execute(
+                    text("SELECT pg_advisory_xact_lock(:k, hashtext(:channel))"),
+                    {"k": _JOIN_LOCK_KEY, "channel": str(channel_id)},
+                )
             session_row = self._active_session_by_channel(db_session, channel_id)
             if session_row is None:
                 session_row = self._new_session(

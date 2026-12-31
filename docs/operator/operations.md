@@ -158,6 +158,7 @@ database = "pufferblow"
 [security]
 cors_origins           = ["http://localhost:5173"]
 cors_allow_credentials = true
+# The desktop app (app://pufferblow) is always let in when cors_origins or cors_origin_regex is set.
 
 [media-sfu]
 bootstrap_secret     = "change-this"

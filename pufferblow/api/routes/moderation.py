@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, exceptions
+from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.dependencies import (
     check_channel_access,
@@ -148,8 +149,14 @@ def report_user_route(request: UserReportRequest) -> dict:
 
 
 @router.post("/users/{target_user_id}/ban", status_code=201)
-def ban_user_route(target_user_id: str, request: UserBanRequest) -> dict:
-    """Ban a user from the current home instance."""
+async def ban_user_route(target_user_id: str, request: UserBanRequest) -> dict:
+    """Ban a user from the current home instance, and end the connections they have open."""
+    answer = await run_in_threadpool(_ban_user, target_user_id, request)
+    await api_initializer.websockets_manager.disconnect_user(target_user_id)
+    return answer
+
+
+def _ban_user(target_user_id: str, request: UserBanRequest) -> dict:
     actor_user_id = require_privilege(request.auth_token, "ban_users")
     _ensure_target_user_is_actionable(actor_user_id, target_user_id)
 
