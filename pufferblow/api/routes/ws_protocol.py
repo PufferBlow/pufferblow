@@ -119,7 +119,6 @@ async def run_protocol_session(
         ip=ip,
     )
     metrics.incr("connections_opened")
-    await _note_bot(principal, datetime.now(UTC))
     logger.info(
         f"Protocol session opened | session={session_id} principal_kind={principal.kind} channels={len(subscriptions)}"
     )
@@ -128,6 +127,7 @@ async def run_protocol_session(
     publisher = api_initializer.event_publisher
 
     try:
+        await _note_bot(principal, datetime.now(UTC))
         await websocket.send_json(
             build_hello(session_id=session_id, epoch=publisher.epoch)
         )
@@ -161,20 +161,24 @@ async def run_protocol_session(
         logger.exception(f"Protocol session crashed | session={session_id}")
     finally:
         dispatcher._connection_limiter.forget(session_id)
+        # Before anything that waits: a connection being torn down can be cancelled at its next wait, and the
+        # bot would be left marked as connected.
+        if principal.is_bot and manager._count_connections_for_user(principal.id) <= 1:
+            _set_bot_seen(principal, None)
         await manager.disconnect(websocket)
         metrics.incr("connections_closed")
-        if not manager._count_connections_for_user(principal.id):
-            await _note_bot(principal, None)
 
 
 async def _note_bot(principal, seen_at: datetime | None) -> None:
     """Keep track of whether a bot is connected, so people are told when its commands cannot reach it."""
     if principal.is_bot:
-        await asyncio.to_thread(
-            api_initializer.database_handler.set_bot_seen,
-            principal.id.split(":", 1)[1],
-            seen_at,
-        )
+        await asyncio.to_thread(_set_bot_seen, principal, seen_at)
+
+
+def _set_bot_seen(principal, seen_at: datetime | None) -> None:
+    api_initializer.database_handler.set_bot_seen(
+        principal.id.split(":", 1)[1], seen_at
+    )
 
 
 async def _handle_housekeeping(

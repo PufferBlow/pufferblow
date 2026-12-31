@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -226,7 +227,16 @@ async def test_a_revoked_bot_has_no_commands(world):
     assert _error_code(await world.invoke()) == "NOT_FOUND"
 
 
-def test_a_connected_bot_is_marked_and_unmarked(client: TestClient):
+def test_a_connected_bot_is_marked_and_unmarked(client: TestClient, monkeypatch):
+    # The closing of a connection can be cut short while the rest of the clean-up is still waiting.
+    manager = api_initializer.websockets_manager
+    disconnect = manager.disconnect
+
+    async def slow_disconnect(websocket):
+        await asyncio.sleep(1)
+        await disconnect(websocket)
+
+    monkeypatch.setattr(manager, "disconnect", slow_disconnect)
     owner = _signup(client)
     created = api_initializer.bot_manager.create_bot(
         extract_user_id(owner), "presence", ["send_messages"]
