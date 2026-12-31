@@ -19,6 +19,25 @@ _THUMBS_UP = "\U0001f44d"
 _PEOPLE = ("Person", "Service", "Group", "Application", "Organization")
 
 
+def files_in(attachment) -> list[events.File]:
+    """The files of a note: each an address alone, or a document saying what it is."""
+    items = attachment if isinstance(attachment, list) else [attachment]
+    files = []
+    for item in items:
+        if isinstance(item, str):
+            item = {"url": item}
+        if not isinstance(item, dict) or not (item.get("href") or item.get("url")):
+            continue
+        files.append(
+            events.File(
+                url=str(item.get("href") or item.get("url")),
+                media_type=str(item.get("mediaType") or ""),
+                name=str(item["name"]) if item.get("name") else None,
+            )
+        )
+    return files
+
+
 class StandardDialect:
     """Reading goes by the shape of an activity, so it does not matter who sent it."""
 
@@ -181,13 +200,7 @@ class StandardDialect:
             elif isinstance(value, list):
                 recipients.extend(str(item) for item in value)
 
-        files = obj.get("attachment") or []
-        attachments: list[str] = []
-        for item in files if isinstance(files, list) else [files]:
-            if isinstance(item, str):
-                attachments.append(item)
-            elif isinstance(item, dict) and (item.get("href") or item.get("url")):
-                attachments.append(str(item.get("href") or item.get("url")))
+        attachments = files_in(obj.get("attachment"))
 
         return events.PostMessage(
             author=author,

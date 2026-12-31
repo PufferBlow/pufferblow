@@ -97,6 +97,7 @@ async def public_request(
     same_host_redirects: bool = True,
     read: bool = True,
     signer: Signer | None = None,
+    max_bytes: int = MAX_BYTES,
 ) -> tuple[httpx.Response, bytes]:
     """One request to an address somebody else chose, without being able to be pointed anywhere else.
 
@@ -174,7 +175,7 @@ async def public_request(
                     if read:
                         async for chunk in response.aiter_bytes():
                             size += len(chunk)
-                            if size > MAX_BYTES:
+                            if size > max_bytes:
                                 raise ValueError("The answer is too large.")
                             chunks.append(chunk)
                     return response, b"".join(chunks)

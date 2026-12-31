@@ -62,14 +62,19 @@ def run(reporter: Reporter) -> None:
         "bob received the attachment-bearing DM", sent is not None, str(bob_messages)
     )
     if sent is not None:
-        urls = [
-            a if isinstance(a, str) else a.get("url")
-            for a in (sent.get("attachments") or [])
-        ]
+        [attachment] = sent.get("attachments") or [{}]
+        url = attachment.get("url", "")
         reporter.check(
-            "bob got the file's address on alice's server",
-            f"{ALICE.base_url}{attachment_url}" in urls,
-            str(urls),
+            "bob is given an address on their own server",
+            url.startswith("/api/v1/remote-file?"),
+            url,
+        )
+        fetched = httpx.get(f"{BOB.base_url}{url}", timeout=30.0)
+        original = httpx.get(f"{ALICE.base_url}{attachment_url}", timeout=15.0)
+        reporter.check(
+            "bob's server fetches the picture from alice's",
+            fetched.status_code == 200 and fetched.content == original.content,
+            f"{fetched.status_code} {fetched.text[:200]}",
         )
 
     httpx.request(

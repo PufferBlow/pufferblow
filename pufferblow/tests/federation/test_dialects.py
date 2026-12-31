@@ -37,7 +37,7 @@ def test_a_message_reads_back_as_it_was_written():
         attributed_to=ALICE,
         recipients=[BOB],
         text=MESSAGE.text,
-        attachments=["https://here.example/cat.png"],
+        attachments=list(MESSAGE.files),
         published=WHEN.isoformat(),
         reply_to=MESSAGE.reply_to,
         forwarded_from="",

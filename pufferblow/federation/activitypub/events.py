@@ -127,7 +127,7 @@ class PostMessage(Inbound):
     attributed_to: str
     recipients: list[str]
     text: str
-    attachments: list[str]
+    attachments: list[File]
     published: str
     reply_to: str
     forwarded_from: str
