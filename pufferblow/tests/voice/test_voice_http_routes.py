@@ -8,6 +8,7 @@ import json
 import time
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 
 from pufferblow.core.bootstrap import api_initializer
@@ -461,3 +462,94 @@ def test_a_heartbeat_registers_the_instance_and_a_bad_one_is_refused(
 
     assert good.status_code == 202, good.text
     assert bad.status_code == 400
+
+
+# ── dropping people who lost access ───────────────────────────────
+
+
+def _in_voice(client: TestClient, *, private: bool = False):
+    """An owner, a voice channel and a member who has joined it."""
+    owner = _owner()
+    channel_id = _voice_channel(client, owner, private=private)
+    member = api_initializer.user_manager.sign_up(
+        username=f"member_{uuid.uuid4().hex[:6]}", password="12345678"
+    )
+    user_id = str(member.user_id)
+    token = api_initializer.auth_token_manager.issue_session_tokens(
+        user_id=user_id, origin_server=member.origin_server
+    )["access_token"]
+    if private:
+        api_initializer.database_handler.add_user_to_channel(user_id, channel_id)
+    session = api_initializer.voice_session_manager.create_or_join_session(
+        user_id=user_id, channel_id=channel_id
+    )
+    return user_id, token, channel_id, session
+
+
+def _check(client: TestClient, session_id: str, *user_ids: str) -> list[dict]:
+    held = [{"session_id": session_id, "user_id": u} for u in user_ids]
+    reply = _signed(client, "/participants/check", {"participants": held})
+    assert reply.status_code == 200, reply.text
+    return reply.json()["remove"]
+
+
+def _ban(user_id: str) -> None:
+    """As the moderation route does it."""
+    api_initializer.database_handler.set_ban(user_id, by=user_id, reason=None)
+    api_initializer.user_manager.invalidate_user_moderation_state(user_id)
+
+
+def _block_home(user_id: str, channel_id: str) -> None:
+    database = api_initializer.database_handler
+    database.update_user_origin_server(user_id=user_id, origin_server="bad.example")
+    database.upsert_peer("bad.example", "blocked")
+
+
+@pytest.mark.parametrize(
+    "lose, private",
+    [
+        (lambda u, c: _ban(u), False),
+        (
+            lambda u, c: api_initializer.database_handler.set_membership_status(
+                u, "kicked"
+            ),
+            False,
+        ),
+        (_block_home, False),
+        (
+            lambda u, c: api_initializer.database_handler.remove_user_from_channel(
+                u, c
+            ),
+            True,
+        ),
+        (lambda u, c: api_initializer.database_handler.delete_channel(c), False),
+    ],
+    ids=["banned", "kicked", "home-blocked", "off-the-list", "channel-deleted"],
+)
+def test_someone_who_loses_access_is_dropped(client: TestClient, lose, private):
+    user_id, _, channel_id, session = _in_voice(client, private=private)
+    session_id = session["session_id"]
+    assert _check(client, session_id, user_id) == []
+
+    lose(user_id, channel_id)
+
+    [dropped] = _check(client, session_id, user_id)
+    assert (dropped["user_id"], dropped["session_id"]) == (user_id, session_id)
+    status = api_initializer.voice_session_manager.get_session_status(session_id)
+    assert not any(p["is_connected"] for p in status["participants"])
+
+
+def test_a_token_issued_before_a_ban_is_refused(client: TestClient):
+    user_id, _, _, session = _in_voice(client)
+    _ban(user_id)
+
+    reply = _signed(
+        client, "/consume-join-token", {"join_token": session["join_token"]}
+    )
+
+    assert reply.status_code == 401, reply.text
+
+
+def test_checking_participants_needs_the_signature(client: TestClient):
+    reply = client.post(f"{INTERNAL}/participants/check", json={"participants": []})
+    assert reply.status_code == 401

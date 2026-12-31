@@ -307,6 +307,19 @@ class DmCallFallbackRequest(BaseModel):
     quality_profile: str = Field(default="balanced", pattern="^(low|balanced|high)$")
 
 
+class InternalVoiceParticipant(BaseModel):
+    """One person a media-sfu instance is holding in a room."""
+
+    session_id: str = Field(min_length=1, max_length=64)
+    user_id: str = Field(min_length=1, max_length=64)
+
+
+class InternalVoiceCheckRequest(BaseModel):
+    """Signed question from media-sfu: which of these people have to be dropped?"""
+
+    participants: list[InternalVoiceParticipant] = Field(max_length=5000)
+
+
 class InternalVoiceHeartbeatRequest(BaseModel):
     """Periodic signed heartbeat from one media-sfu instance into the registry."""
 

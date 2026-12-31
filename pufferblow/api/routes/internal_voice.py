@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.schemas import (
     InternalVoiceBootstrapRequest,
+    InternalVoiceCheckRequest,
     InternalVoiceEventRequest,
     InternalVoiceHeartbeatRequest,
     VoiceJoinTokenConsumeRequest,
@@ -96,6 +98,25 @@ async def ingest_voice_event(request: Request):
         "message": "Voice event processed",
         "result": result,
     }
+
+
+@router.post("/participants/check", status_code=200)
+async def check_voice_participants(request: Request):
+    """Which of the people a media-sfu instance holds may no longer be in their room."""
+    body = await request.body()
+    signature = request.headers.get("X-Pufferblow-Signature")
+    _verify_signature_or_fail(body=body, signature=signature)
+
+    try:
+        payload = InternalVoiceCheckRequest.model_validate_json(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid request payload") from exc
+
+    remove = await run_in_threadpool(
+        api_initializer.voice_session_manager.participants_to_remove,
+        [(p.session_id, p.user_id) for p in payload.participants],
+    )
+    return {"status_code": 200, "remove": remove}
 
 
 @router.post("/bootstrap-config", status_code=200)

@@ -286,9 +286,9 @@ today: attachments from a peer with it off are dropped on the way in.
 reverse-proxy rules remain a valid extra layer.
 
 Blocking also cuts off the members who joined from that instance, at once: their open connections are closed and they
-are refused until the block is lifted. Their accounts and messages are kept, so unblocking restores them. Someone
-already in a voice room keeps hearing it until they disconnect, because the media server cannot yet drop a person
-(the same is true of removing or banning a member).
+are refused until the block is lifted. Their accounts and messages are kept, so unblocking restores them. They are
+also dropped from voice rooms within a few seconds: `media-sfu` asks the server who may stay (the same goes for
+removing or banning a member). Nobody is dropped while `media-sfu` cannot reach the server.
 
 ### Files and pictures from other servers
 
