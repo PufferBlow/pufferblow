@@ -2226,6 +2226,11 @@ are wrapped in an ActivityPub Note.
 }
 ```
 
+`attachments` names files uploaded beforehand with `POST /api/v1/storage/upload`: URLs, or objects with a `url` and
+an optional `filename`. A request is refused (400) if a file was not uploaded by the sender, is an outside address, if
+there are more than 10, or if together they exceed `max_total_attachment_size`. Files received from other servers are
+not checked this way: they stay as addresses on the sender's server.
+
 ### `GET /api/v1/dms/messages`
 
 Load the DM conversation with a peer.

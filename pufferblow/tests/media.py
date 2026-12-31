@@ -1,9 +1,11 @@
 """Small real media files for tests."""
 
+import io
 import subprocess
 from pathlib import Path
 
 import imageio_ffmpeg
+from PIL import Image
 
 
 def tiny_mp4(folder: Path) -> bytes:
@@ -19,3 +21,10 @@ def tiny_mp4(folder: Path) -> bytes:
         capture_output=True,
     )
     return path.read_bytes()
+
+
+def tiny_png(colour: str = "red") -> bytes:
+    """A small picture; a different colour gives a different file."""
+    buffer = io.BytesIO()
+    Image.new("RGB", (16, 16), colour).save(buffer, "PNG")
+    return buffer.getvalue()
