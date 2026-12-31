@@ -8,6 +8,7 @@ they are applied to what the search finds, not to the whole history.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
@@ -25,8 +26,8 @@ _LINK = re.compile(r"https?://\S+", re.IGNORECASE)
 @dataclass(frozen=True)
 class SearchFilters:
     from_user_id: str | None = None
-    #: A username (as written after `@`), compared ignoring case.
-    mentions: str | None = None
+    #: The names (as written after `@`, lowercase) that mention the person asked for.
+    mentions: frozenset[str] = frozenset()
     has: tuple[str, ...] = ()
     #: Messages sent strictly before / after these moments (UTC).
     before: datetime | None = None
@@ -71,8 +72,12 @@ def build_filters(
     before: str | None = None,
     after: str | None = None,
     author_type: str | None = None,
+    mention_names: Callable[[str], frozenset[str]] | None = None,
 ) -> SearchFilters:
-    """Check what a client sent and turn it into filters. Raises ``ValueError`` with a message for a bad value."""
+    """Check what a client sent and turn it into filters. Raises ``ValueError`` with a message for a bad value.
+
+    ``mention_names`` gives every way the person in ``mentions`` can be mentioned; without it only that name counts.
+    """
     kinds: list[str] = []
     for item in (has or "").split(","):
         item = item.strip().lower()
@@ -96,9 +101,14 @@ def build_filters(
         )  # after that day ended
     if before_at and after_at and after_at > before_at:
         raise ValueError("`after` is later than `before`, so nothing can match.")
+    mentioned = (mentions or "").strip().lstrip("@").lower()
     return SearchFilters(
         from_user_id=(from_user_id or "").strip() or None,
-        mentions=(mentions or "").strip().lstrip("@").lower() or None,
+        mentions=(
+            frozenset()
+            if not mentioned
+            else mention_names(mentioned) if mention_names else frozenset({mentioned})
+        ),
         has=tuple(kinds),
         before=before_at,
         after=after_at,
@@ -151,9 +161,9 @@ def matches(message: dict, filters: SearchFilters) -> bool:
         if filters.after and not sent >= filters.after:
             return False
     text = str(message.get("message") or "")
-    if filters.mentions and filters.mentions not in {
-        name.lower() for name in extract_mention_usernames(text)
-    }:
+    if filters.mentions and not any(
+        name.lower() in filters.mentions for name in extract_mention_usernames(text)
+    ):
         return False
     if filters.has:
         attachments = [

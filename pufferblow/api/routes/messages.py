@@ -266,6 +266,7 @@ def channel_search_messages(
             before=before,
             after=after,
             author_type=author_type,
+            mention_names=api_initializer.notifications_manager.mention_names,
         )
     except ValueError as exc:
         raise exceptions.HTTPException(detail=str(exc), status_code=400)

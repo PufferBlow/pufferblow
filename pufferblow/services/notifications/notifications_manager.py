@@ -27,7 +27,14 @@ from pufferblow.database.tables.notifications import Notifications
 # (user@example.com) and other inline @-suffixes (`#@`, `>@`, etc.) that
 # aren't intended as mentions. Usernames are bounded to 32 chars and limited
 # to ascii alnum + . _ - which matches the existing username constraints.
-_MENTION_PATTERN = re.compile(r"(?:^|(?<=\s))@([A-Za-z0-9._-]{1,32})")
+#
+# Someone from another server is mentioned by address, ``@ada@reef.example``: a plain ``@ada`` is the
+# person called that here.
+_MENTION_PATTERN = re.compile(
+    r"(?:^|(?<=\s))@"
+    r"([A-Za-z0-9._-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d{1,5})?"
+    r"|[A-Za-z0-9._-]{1,32})"
+)
 
 
 #: Mentions that are not people. ``@everyone`` pings the whole channel and is only honoured for
@@ -53,7 +60,8 @@ def extract_mention_usernames(
 ) -> list[str]:
     """Return distinct usernames mentioned in ``content``, preserving order.
 
-    The matcher is conservative (32 chars max, lowercase ascii + . _ -). It
+    Someone from another server comes out as ``name@host``. The matcher is
+    conservative (ascii letters, digits and ``. _ -``). It
     intentionally does NOT resolve usernames against the DB — that's the
     manager's job.
     """
@@ -88,6 +96,30 @@ class NotificationsManager:
     def _user_id_value(self, user_id):
         """A user id in the form the notifications table binds: a UUID."""
         return user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(str(user_id))
+
+    def _mentioned(self, name: str):
+        """The person a mention names: a username here, or ``name@host``."""
+        username, at, host = name.partition("@")
+        if at:
+            return self.database_handler.get_user_by_address(username, host)
+        return self.database_handler.get_user(username=username)
+
+    def mention_names(self, name: str) -> frozenset[str]:
+        """Every way to mention the person ``name`` mentions, lowercase; just ``name`` when nobody here has it.
+
+        Someone from another server can be written as an address or as the name kept for them here.
+        """
+        wanted = name.strip().lstrip("@").lower()
+        user = self._mentioned(wanted) if wanted else None
+        if user is None:
+            return frozenset({wanted} if wanted else ())
+        username = str(user.username)
+        actor = self.database_handler.get_dm_actor(str(user.user_id))
+        there = (
+            username if actor is None or actor.is_local else actor.preferred_username
+        )
+        address = f"{there}@{user.origin_server}"
+        return frozenset({wanted, username.lower(), address.lower()})
 
     def record_everyone_for_message(
         self,
@@ -161,7 +193,7 @@ class NotificationsManager:
         seen_user_ids: set[str] = set()
         for username in usernames:
             try:
-                user = self.database_handler.get_user(username=username)
+                user = self._mentioned(username)
             except Exception:
                 logger.exception(
                     "Failed to resolve mention @{username} on channel "

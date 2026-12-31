@@ -543,6 +543,12 @@ class FriendsManager:
             )
             return False
 
+    def either_blocked(self, user_a: str, user_b: str) -> bool:
+        """Has one of the two blocked the other? Then neither can write to or call the other."""
+        return self.is_viewer_blocked_by(
+            viewer_id=user_a, target_id=user_b
+        ) or self.is_viewer_blocked_by(viewer_id=user_b, target_id=user_a)
+
     def list_blocks(self, *, blocker_id: str) -> list[dict]:
         """Return every user the actor has blocked from sending requests.
 

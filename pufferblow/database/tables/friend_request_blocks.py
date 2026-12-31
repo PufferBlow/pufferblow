@@ -1,9 +1,9 @@
-"""Friend-request block list — a narrower form of blocking.
+"""Who has blocked whom.
 
-This is intentionally NOT a full "block this user" feature (which
-would also need to hide their messages, suppress mentions, prevent
-DM creation, etc — much bigger surface). It's scoped exactly to
-the friend-request graph:
+A block stops direct messages and calls between the two people, both
+ways, and hides the blocker's profile from the blocked person. It does
+not hide their messages in channels or stop them mentioning each other.
+On the friend graph:
 
   * If A blocks B, B's `POST /friends/requests` targeting A returns
     403, and any existing pending request from B → A is deleted.

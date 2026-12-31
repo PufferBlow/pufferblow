@@ -311,6 +311,9 @@ class _Handlers:
         )
         if peer is None:
             return HandlerOutput(result={"delivered": False})
+        await asyncio.to_thread(
+            self.authorizer.require_not_timed_out, ctx.principal, "send messages"
+        )
         event = DomainEvent(
             name=TYPING_STARTED,
             data={"conversation_id": data.conversation_id, **typing},

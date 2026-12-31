@@ -191,6 +191,7 @@ def _local_dm_peer(database, conversation_id: str, viewer: str):
     manager._other_dm_member = lambda *who: ActivityPubManager._other_dm_member(
         manager, *who
     )
+    manager._is_blocked_between = lambda *_: False
     return ActivityPubManager.local_dm_peer(manager, conversation_id, viewer)
 
 

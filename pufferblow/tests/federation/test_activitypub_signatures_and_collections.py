@@ -557,7 +557,12 @@ def test_handle_delete_reports_not_found_when_unresolvable():
 
 def test_handle_update_note_resolves_and_edits():
     manager, handler = _make_manager_with_fake_follow_db()
-    row = SimpleNamespace(message_id="msg1", channel_id=None, sender_id="alice-user-id")
+    row = SimpleNamespace(
+        message_id="msg1",
+        channel_id=None,
+        conversation_id="dm-1",
+        sender_id="alice-user-id",
+    )
     handler.message_by_remote_uri["https://remote.test/objects/123"] = row
     handler.actor_by_uri["https://remote.test/users/alice"] = SimpleNamespace(
         user_id="alice-user-id", is_local=False

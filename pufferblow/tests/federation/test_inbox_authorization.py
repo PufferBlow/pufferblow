@@ -328,3 +328,49 @@ def test_nobody_else_can_react_through_an_authors_message(world):
     result = world.deliver(world.carol, "Like", note["id"], content="+1")
 
     assert result["action"] == "message_not_found"
+
+
+def test_nothing_new_arrives_from_someone_who_was_blocked(world):
+    first = world.note(world.mallory, 1, "before")
+    world.deliver(world.mallory, "Create", first)
+    conversation = world.conversation(world.alice.actor_uri, world.mallory)
+    shadow = world.db.get_activitypub_actor_by_uri(actor_uri=world.mallory).user_id
+    api_initializer.friends_manager.block_user(
+        blocker_id=str(world.alice.user_id), blocked_id=str(shadow)
+    )
+
+    world.deliver(world.mallory, "Create", world.note(world.mallory, 2, "after"))
+    world.deliver(world.mallory, "Update", {**first, "content": "rewritten"})
+    world.deliver(world.mallory, "Like", first["id"])
+
+    assert world.texts(conversation) == ["before"]
+    [row] = world.db.get_messages_by_remote_object_uri(first["id"])
+    assert not api_initializer.messages_manager.get_reaction_summary(
+        message_id=row.message_id, viewer_user_id=str(world.alice.user_id)
+    )
+
+
+def test_someone_from_another_server_is_mentioned_by_their_address(world, monkeypatch):
+    """``@evil@evil.example`` is them, not whoever is called ``evil`` here, and search finds both ways to write it."""
+    world._local("evil")
+    world.deliver(world.mallory, "Create", world.note(world.mallory, 1, "hello"))
+    shadow = world.db.get_activitypub_actor_by_uri(actor_uri=world.mallory).user_id
+    kept = world.db.get_user(user_id=str(shadow)).username
+    notifications = api_initializer.notifications_manager
+    monkeypatch.setattr(  # there is no such channel or message, only who is named matters
+        world.db, "create_notifications_bulk", lambda rows: None
+    )
+
+    rows = notifications.record_mentions_for_message(
+        content="hi @Evil@evil.example, and @nobody@evil.example",
+        sender_user_id=str(world.alice.user_id),
+        channel_id="c1",
+        message_id="m1",
+        may_read=lambda _: True,
+    )
+
+    assert [str(r.user_id) for r in rows] == [str(shadow)]
+    names = {kept, "evil@evil.example"}
+    assert notifications.mention_names(kept) == names
+    assert notifications.mention_names("@evil@evil.example") == names
+    assert kept not in notifications.mention_names("evil")

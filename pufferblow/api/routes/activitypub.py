@@ -13,7 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from loguru import logger
 
-from pufferblow.api.dependencies import get_current_user
+from pufferblow.api.dependencies import ensure_user_not_timed_out, get_current_user
 from pufferblow.api.routes.messages import (
     SEARCH_DEFAULT_LIMIT,
     SEARCH_DEFAULT_SCAN_LIMIT,
@@ -606,6 +606,7 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
     At least one of the three must be non-empty.
     """
     user_id = await run_in_threadpool(get_current_user, request_body.auth_token)
+    await run_in_threadpool(ensure_user_not_timed_out, user_id, "send messages")
     base_url = _request_base_url(request)
 
     # Validate "at least one of body / attachments / stickers".
@@ -668,6 +669,8 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
             reply_to_message_id=request_body.reply_to_message_id,
             nonce=request_body.nonce,
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except httpx.HTTPError as exc:
         raise _their_server_failed(exc) from exc
     except Exception as exc:
@@ -696,6 +699,7 @@ async def forward_message(
     reaction/edit check in `ActivityPubManager.user_can_access_dm_message`).
     """
     user_id = await run_in_threadpool(get_current_user, request_body.auth_token)
+    await run_in_threadpool(ensure_user_not_timed_out, user_id, "send messages")
     base_url = _request_base_url(request)
 
     row = api_initializer.database_handler.get_message_by_id(message_id=message_id)
@@ -759,6 +763,8 @@ async def forward_message(
             peer=request_body.peer,
             base_url=base_url,
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except httpx.HTTPError as exc:
         raise _their_server_failed(exc) from exc
     except Exception as exc:
@@ -780,6 +786,7 @@ async def add_dm_message_reaction(
     the same emoji is a no-op (200, `already_present: true`).
     """
     user_id = await run_in_threadpool(get_current_user, request_body.auth_token)
+    await run_in_threadpool(ensure_user_not_timed_out, user_id, "react to messages")
     base_url = _request_base_url(request)
     try:
         result = await api_initializer.activitypub_manager.add_dm_reaction(
@@ -881,7 +888,16 @@ async def edit_direct_message(
     if not cleaned:
         raise HTTPException(status_code=400, detail="Edited message cannot be empty.")
     user_id = await run_in_threadpool(get_current_user, auth_token)
+    await run_in_threadpool(ensure_user_not_timed_out, user_id, "edit messages")
+    row = await run_in_threadpool(
+        api_initializer.database_handler.get_message_by_id, message_id
+    )
+    if row is None or not row.conversation_id:
+        raise HTTPException(status_code=404, detail="Message not found.")
     try:
+        api_initializer.activitypub_manager.require_may_write(
+            row.conversation_id, user_id
+        )
         result = api_initializer.messages_manager.edit_message(
             message_id=message_id,
             editor_user_id=user_id,
@@ -1113,6 +1129,7 @@ def search_direct_messages(
             before=before,
             after=after,
             author_type=author_type,
+            mention_names=api_initializer.notifications_manager.mention_names,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -1193,6 +1210,10 @@ async def pin_direct_message(
         raise HTTPException(
             status_code=404, detail="That message is not in this conversation."
         )
+    try:
+        api_initializer.activitypub_manager.require_may_write(conversation_id, user_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     outcome = api_initializer.database_handler.pin_message(
         conversation_id, message_id, str(user_id)
     )

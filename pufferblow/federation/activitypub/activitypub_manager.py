@@ -42,6 +42,7 @@ from pufferblow.services.messages.messages_manager import MessagesManager
 from pufferblow.services.users.user_manager import UserManager
 
 if TYPE_CHECKING:
+    from pufferblow.services.friends.friends_manager import FriendsManager
     from pufferblow.services.pings.ping_manager import PingManager
 
 from pufferblow.federation.activitypub.actors import ActorMixin
@@ -93,6 +94,7 @@ class ActivityPubManager(
         self.websockets_manager = websockets_manager
         # Injected after bootstrap to avoid circular construction
         self.ping_manager: PingManager | None = None
+        self.friends_manager: FriendsManager | None = None
         # Who may federate with this instance (mode, blocked and pending hosts, per-peer switches).
         self._background_tasks: set[asyncio.Task] = set()
         self.delivery = DeliveryQueue(self)

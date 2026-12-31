@@ -28,6 +28,10 @@ from pufferblow.services.notifications.notifications_manager import (
         ("nested @@alice should not match", []),
         ("@", []),
         ("", []),
+        ("ask @ada@reef.example.", ["ada@reef.example"]),
+        ("(dev) @ada@localhost:7575, hi", ["ada@localhost:7575"]),
+        ("@ada and @ada@reef.example", ["ada", "ada@reef.example"]),
+        ("@ada@ hm", ["ada"]),
     ],
 )
 def test_extract_mention_usernames(content, expected):

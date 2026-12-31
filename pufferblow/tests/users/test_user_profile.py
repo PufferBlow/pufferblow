@@ -1,5 +1,7 @@
 """Reading a profile."""
 
+from datetime import datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -77,3 +79,13 @@ def test_empty_auth_token(client: TestClient):
 
     assert response.status_code == 400
     assert response.json()["error_code"].startswith("validation.")
+
+
+def test_when_someone_was_last_here_says_it_is_utc(client, make_account):
+    """Without a zone a client reads it as its own local time, which can lie hours in the future."""
+    ada = make_account("ada")
+    listed = client.get(
+        "/api/v1/users/list", params={"auth_token": ada.auth_token}
+    ).json()["users"]
+    [seen] = [u["last_seen"] for u in listed if u["user_id"] == ada.user_id]
+    assert datetime.fromisoformat(seen).utcoffset() == timedelta(0)

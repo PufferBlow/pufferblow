@@ -433,6 +433,32 @@ def test_an_assertion_works_once_only(client: TestClient, remote: _Remote):
     )
 
 
+@pytest.mark.parametrize(
+    "ours, scheme, audience, status",
+    [
+        ("here.example", "https", "here.example:443", 200),
+        ("here.example:443", "https", "here.example", 200),
+        ("here.example", "http", "here.example:80", 200),
+        ("here.example", "https", "here.example:80", 401),
+        ("here.example", "https", "here.example:7575", 401),
+    ],
+)
+def test_the_port_that_a_scheme_implies_can_be_written_or_left_out(
+    client: TestClient, remote: _Remote, monkeypatch, ours, scheme, audience, status
+):
+    monkeypatch.setattr(api_initializer.config, "PUBLIC_HOST", ours)
+    monkeypatch.setattr(
+        api_initializer.activitypub_manager,
+        "canonical_base_url",
+        lambda: f"{scheme}://{ours}",
+    )
+    response = client.post(
+        "/api/v1/federation/join",
+        json={"assertion": remote.assertion(audience=audience)},
+    )
+    assert response.status_code == status, response.text
+
+
 def test_an_assertion_for_another_server_is_refused(
     client: TestClient, remote: _Remote
 ):

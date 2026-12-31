@@ -280,11 +280,7 @@ class DmCallManager:
         if str(caller_id) == str(callee_id):
             raise ValueError("Cannot call yourself")
 
-        if self.friends_manager.is_viewer_blocked_by(
-            viewer_id=caller_id, target_id=callee_id
-        ) or self.friends_manager.is_viewer_blocked_by(
-            viewer_id=callee_id, target_id=caller_id
-        ):
+        if self.friends_manager.either_blocked(caller_id, callee_id):
             # Deliberately the same generic error a blocked DM send would
             # give — no signal to the caller about which side blocked whom.
             raise ValueError("Cannot call this user")
