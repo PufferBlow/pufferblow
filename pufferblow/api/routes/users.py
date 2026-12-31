@@ -193,7 +193,9 @@ async def signup_new_user(request: SignupRequest):
     # The server decides who comes in (open / invite code / request), the same way for everyone: this may raise.
     admission = JoinPolicy(api_initializer.database_handler).admit(request.invite_code)
 
-    user_data = api_initializer.user_manager.sign_up(
+    # Hashing the password takes a moment on purpose: off the event loop.
+    user_data = await run_in_threadpool(
+        api_initializer.user_manager.sign_up,
         username=request.username,
         password=request.password,
         membership_status=ACTIVE if admission == ACTIVE else PENDING,
@@ -419,19 +421,20 @@ async def edit_users_profile_route(request: EditProfileRequest):
     if request.new_password is not None:
         # The current password is what stands between a stolen session token and a taken-over
         # account, so it is checked, not just required to be present.
-        if (
-            not request.old_password
-            or not api_initializer.user_manager.check_user_password(
-                user_id=user_id, password=request.old_password
-            )
+        if not request.old_password or not await run_in_threadpool(
+            api_initializer.user_manager.check_user_password,
+            user_id=user_id,
+            password=request.old_password,
         ):
             raise ApiError(
                 ErrorCode.AUTH_RESET_PASSWORD_WRONG,
                 message=f"Password change for {user_id} refused: current password missing or wrong",
                 details={"field": "old_password"},
             )
-        api_initializer.user_manager.update_user_password(
-            user_id=user_id, new_password=request.new_password
+        await run_in_threadpool(
+            api_initializer.user_manager.update_user_password,
+            user_id=user_id,
+            new_password=request.new_password,
         )
         return {"status_code": 200, "message": "Password updated successfully"}
 
@@ -859,7 +862,9 @@ async def delete_account_route(request: DeleteAccountRequest) -> dict:
     users = api_initializer.user_manager
     if users.is_server_owner(user_id=user_id):
         raise ApiError(ErrorCode.ACCOUNT_OWNER_CANNOT_DELETE)
-    if not users.check_user_password(user_id=user_id, password=request.password):
+    if not await run_in_threadpool(
+        users.check_user_password, user_id=user_id, password=request.password
+    ):
         raise ApiError(ErrorCode.AUTH_INVALID_CREDENTIALS)
     username = api_initializer.database_handler.get_user(user_id=user_id).username
     farewell = api_initializer.activitypub_manager.farewell(user_id)

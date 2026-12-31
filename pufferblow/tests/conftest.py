@@ -43,6 +43,13 @@ def _no_background_health_sampling(monkeypatch):
     monkeypatch.setattr("pufferblow.api.api.delivery_worker", _idle)
 
 
+@pytest.fixture(autouse=True)
+def _cheap_password_hashing(monkeypatch):
+    """Tests sign up many people; a digest carries its own cost, so a low one verifies like any other."""
+    monkeypatch.setattr("pufferblow.core.security.password_digest._N", 2**10)
+    monkeypatch.setattr("pufferblow.core.security.password_digest._P", 1)
+
+
 @pytest.fixture(scope="session")
 def test_database():
     """Create a temporary database for tests that gets cleaned up after all tests."""
