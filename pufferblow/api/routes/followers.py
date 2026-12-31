@@ -6,6 +6,8 @@ the people waiting.
 
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 from fastapi import APIRouter, Body
 
 from pufferblow.api.dependencies import get_current_user
@@ -15,13 +17,25 @@ from pufferblow.core.errors import ApiError, ErrorCode
 router = APIRouter(prefix="/api/v1/federation/followers")
 
 
+def _handle(actor_uri: str) -> str | None:
+    """``name@host`` for someone we have met. Their address alone often holds an id, not a name."""
+    known = api_initializer.database_handler.get_activitypub_actor_by_uri(actor_uri)
+    if known is None:
+        return None
+    return f"{known.preferred_username}@{urlsplit(actor_uri).netloc}"
+
+
 def _waiting(user_id: str) -> list[dict]:
     database = api_initializer.database_handler
     actor = database.get_activitypub_actor_by_user_id(user_id=user_id)
     if actor is None:
         return []
     return [
-        {"actor": row.remote_actor_uri, "asked_at": row.created_at.isoformat()}
+        {
+            "actor": row.remote_actor_uri,
+            "handle": _handle(row.remote_actor_uri),
+            "asked_at": row.created_at.isoformat(),
+        }
         for row in database.list_activitypub_followers(
             local_actor_uri=actor.actor_uri, accepted_only=False
         )

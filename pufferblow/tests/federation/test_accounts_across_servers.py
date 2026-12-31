@@ -110,6 +110,8 @@ async def test_followers_wait_when_the_person_decides(server):
         f"/api/v1/federation/followers/requests?auth_token={token}"
     ).json()
     assert [item["actor"] for item in waiting["requests"]] == [BOB]
+    [asked] = waiting["requests"]
+    assert asked["handle"].startswith("bob@")
 
     answer = {"auth_token": token, "actor": BOB, "approve": True}
     assert (
