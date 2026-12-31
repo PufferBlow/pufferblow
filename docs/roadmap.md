@@ -14,11 +14,11 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 
 ### Accounts and access
 
-- Username and password accounts. Passwords are stored as salted scrypt digests. Sign-in is by username; there
-  is no email sign-in.
+- Username and password accounts. Passwords are stored as salted scrypt digests. Sign-in is by username
+  or verified email address.
 - Account recovery: recovery codes given at sign-up, a reset code from the server owner, and `pufferblow recover`.
-- Optional email (the operator's SMTP server): verified addresses, password reset by email, and a setting that
-  requires verification for new accounts.
+- Email through the operator's SMTP server. Once set up, registering needs a unique, verified address; there are
+  allowed and blocked domain lists, and password reset by email.
 - Access and refresh tokens, token reset, and node sessions for bots and servers (challenge, signed response,
   session token, introspection, revocation).
 - Three built-in roles, `owner`, `moderator` and `user`, over 31 privileges granted server-wide, plus custom roles

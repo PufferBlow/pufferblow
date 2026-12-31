@@ -221,7 +221,8 @@ Response on success (201):
 ```
 
 `recovery_codes` are ten single-use codes, shown only here: tell the person to keep them (see
-[Account recovery](#account-recovery)). The body may carry an `email`; see [Email](#email).
+[Account recovery](#account-recovery)). On a server with mail set up the body must carry an `email`; see
+[Email](#email).
 
 - 409 — username already exists.
 - 503 — operator hasn't run `pufferblow setup` yet.
@@ -238,6 +239,8 @@ never lands in a URL, a proxy log or browser history.
 ```javascript
 { "username": "alice", "password": "..." }
 ```
+
+`username` may also be the account's verified email address.
 
 Response matches signup. Failure modes:
 
@@ -276,12 +279,17 @@ Only on servers where the operator set up [email](../operator/operations.md#emai
 | Route | Body | Does |
 |---|---|---|
 | `POST /api/v1/users/email` | `username`, `password`, `email` (optional) | Sets or changes your address and sends a code. Without `email`, sends it again (once a minute). |
-| `POST /api/v1/users/email/verify` | `username`, `verification_code` | Verifies the address. `409 auth.email_taken` if another account verified it. |
+| `POST /api/v1/users/email/verify` | `username`, `verification_code` | Verifies the address. |
 | `GET /api/v1/users/email?auth_token=` | | Your verified and pending address. |
 
-When the server requires verification, sign-up needs an `email` and answers
-`202 { "status": "verify_email", "recovery_codes": [...] }` without tokens. Accounts made before that are not
-affected. A new address replaces the old one only once it is verified.
+On such a server sign-up needs an `email`. Unless the operator turned verification off it answers
+`202 { "status": "verify_email", "recovery_codes": [...] }` without tokens, and sign-in gives
+`403 auth.email_unverified` until the code is entered. Accounts made before are not affected. A new address
+replaces the old one only once it is verified.
+
+Registering or changing an address can give `400 auth.email_invalid`, `400 auth.email_domain_refused` (the
+operator's domain rules) or `409 auth.email_taken` (another account has it, or claimed it within a day). The
+`username` of sign-in and of the recovery and email routes may be a verified address.
 
 ### `POST /api/v1/users/profile`
 

@@ -121,6 +121,7 @@ class ErrorCode:
     AUTH_EMAIL_INVALID = "auth.email_invalid"
     AUTH_EMAIL_UNVERIFIED = "auth.email_unverified"
     AUTH_EMAIL_TAKEN = "auth.email_taken"
+    AUTH_EMAIL_DOMAIN_REFUSED = "auth.email_domain_refused"
     AUTH_EMAIL_NOT_CONFIGURED = "auth.email_not_configured"
 
     # ── Validation (400 / 422) ──────────────────────────────────
@@ -399,7 +400,13 @@ ERROR_REGISTRY: dict[str, ErrorSpec] = {
         ErrorCode.AUTH_EMAIL_TAKEN,
         409,
         "That address is already used by another account.",
-        description="Said only to someone who proved they receive mail at the address.",
+        description="Registering or changing to an address that another account has, or claimed within a day.",
+    ),
+    ErrorCode.AUTH_EMAIL_DOMAIN_REFUSED: ErrorSpec(
+        ErrorCode.AUTH_EMAIL_DOMAIN_REFUSED,
+        400,
+        "Addresses at that domain are not accepted here.",
+        description="The operator's allowed or blocked domain rules refuse the address.",
     ),
     ErrorCode.AUTH_EMAIL_NOT_CONFIGURED: ErrorSpec(
         ErrorCode.AUTH_EMAIL_NOT_CONFIGURED,

@@ -6,11 +6,12 @@ import email
 import re
 import socketserver
 import threading
+from datetime import UTC, datetime, timedelta
 from email import policy
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.database.tables.account_email import AccountEmails
@@ -60,6 +61,7 @@ def inbox(client: TestClient, monkeypatch):
     monkeypatch.setattr(config, "SMTP_PORT", server.server_address[1])
     monkeypatch.setattr(config, "SMTP_FROM", "server@example.org")
     monkeypatch.setattr(config, "SMTP_SECURITY", "none")
+    monkeypatch.setattr(config, "EMAIL_REQUIRE_VERIFICATION", False)
     yield server.inbox
     server.shutdown()
     server.server_close()
@@ -138,12 +140,63 @@ def test_resending_waits_a_minute(client: TestClient, required):
     assert len(required) == 1
 
 
-def test_one_address_is_verified_on_one_account_only(client: TestClient, required):
+def test_an_address_belongs_to_one_account(client: TestClient, required):
     _signup(client, "dan", "shared@example.org")
-    assert _verify(client, "dan", _code(required)).status_code == 200
-    # Signing up with it says nothing; only someone who reads the mailbox learns it is taken.
-    assert _signup(client, "eve", "SHARED@example.org").status_code == 202
-    assert _verify(client, "eve", _code(required)).status_code == 409
+    refused = _signup(client, "eve", "SHARED@example.org")
+    assert refused.json()["error_code"] == "auth.email_taken"
+    # Refused before anything was made: the name is still free.
+    assert _signup(client, "eve", "eve@example.org").status_code == 202
+    assert _verify(client, "eve", _code(required)).status_code == 200
+    change = {"username": "dan", "password": "old-password", "email": "eve@example.org"}
+    assert client.post("/api/v1/users/email", json=change).status_code == 409
+
+
+def test_an_unverified_claim_lapses_without_letting_its_account_in(
+    client: TestClient, required
+):
+    _signup(client, "squatter", "real@example.org")
+    with api_initializer.database_handler.database_session() as session:
+        session.execute(
+            update(AccountEmails).values(
+                created_at=datetime.now(UTC) - timedelta(hours=25)
+            )
+        )
+        session.commit()
+    assert _signup(client, "owner_of_it", "real@example.org").status_code == 202
+    assert _signin(client, "squatter").json()["error_code"] == "auth.email_unverified"
+
+
+def test_signing_in_with_a_verified_address(client: TestClient, required):
+    _signup(client, "kim", "kim@example.org")
+    assert _signin(client, "kim@example.org").status_code == 401  # not proved yet
+    assert _verify(client, "kim", _code(required)).status_code == 200
+    reply = _signin(client, "KIM@example.org")
+    assert reply.status_code == 200, reply.text
+    assert _signin(client, "kim").status_code == 200
+    assert _signin(client, "kim@example.org", "wrong-one").status_code == 401
+    assert _signin(client, "nobody@example.org").status_code == 401
+    entries = api_initializer.database_handler.list_activity_audit_entries(limit=50)
+    assert "kim@example.org" not in str([(e.title, e.metadata_json) for e in entries])
+
+
+def test_domain_rules(client: TestClient, inbox, monkeypatch, tmp_path):
+    config = api_initializer.config
+    listed = tmp_path / "blocked.txt"
+    listed.write_text("# throwaway\nmailinator.com\n")
+    monkeypatch.setattr(config, "EMAIL_BLOCKED_DOMAINS_FILE", str(listed))
+    monkeypatch.setattr(config, "EMAIL_BLOCKED_DOMAINS", ("bad.example",))
+    for address in ("a@mailinator.com", "a@x.MAILINATOR.com", "a@bad.example"):
+        reply = _signup(client, "lee", address)
+        assert reply.json()["error_code"] == "auth.email_domain_refused", address
+    monkeypatch.setattr(config, "EMAIL_ALLOWED_DOMAINS", ("example.org",))
+    assert _signup(client, "lee", "a@elsewhere.net").status_code == 400
+    assert _signup(client, "lee", "a@notexample.org").status_code == 400
+    assert _signup(client, "lee", "a@team.example.org").status_code == 201
+
+
+def test_registering_needs_an_address_once_mail_is_set_up(client: TestClient, inbox):
+    assert _signup(client, "max").json()["error_code"] == "auth.email_invalid"
+    assert _signup(client, "max", "max@example.org").status_code == 201
 
 
 def test_addresses_are_not_stored_in_the_clear(client: TestClient, inbox):
@@ -209,7 +262,7 @@ def test_without_mail_there_are_no_addresses_and_nobody_is_locked_out(
 def test_accounts_without_an_address_keep_working_when_it_becomes_required(
     client: TestClient, inbox, monkeypatch
 ):
-    assert _signup(client, "ivy").status_code == 201
+    api_initializer.user_manager.sign_up(username="ivy", password="old-password")
     monkeypatch.setattr(api_initializer.config, "EMAIL_REQUIRE_VERIFICATION", True)
     assert _signin(client, "ivy").status_code == 200
 
@@ -230,6 +283,8 @@ def test_settings_come_from_config_or_the_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("PUFFERBLOW_EMAIL_REQUIRE_VERIFICATION", "true")
     config = handler.build_bootstrap_config()
     assert config.SMTP_HOST == "from-env" and config.EMAIL_REQUIRE_VERIFICATION
+    monkeypatch.delenv("PUFFERBLOW_EMAIL_REQUIRE_VERIFICATION")
+    assert handler.build_bootstrap_config().EMAIL_REQUIRE_VERIFICATION  # the default
     handler.config_toml_path.write_text(
         '[email]\nsmtp_host = "from-file"\nsmtp_port = 465\nsmtp_security = "tls"\n'
         "require_verification = false\n"

@@ -34,7 +34,11 @@ class Config:
     SMTP_FROM: str | None = None
     # ``starttls`` (port 587), ``tls`` (port 465) or ``none`` (a relay on the same machine).
     SMTP_SECURITY: str = "starttls"
-    EMAIL_REQUIRE_VERIFICATION: bool = False
+    EMAIL_REQUIRE_VERIFICATION: bool = True
+    # Only these domains may be used (any, when empty), and never the blocked ones. A domain covers its subdomains.
+    EMAIL_ALLOWED_DOMAINS: tuple[str, ...] = ()
+    EMAIL_BLOCKED_DOMAINS: tuple[str, ...] = ()
+    EMAIL_BLOCKED_DOMAINS_FILE: str | None = None
     CORS_ALLOWED_ORIGINS: tuple[str, ...] = ()
     CORS_ALLOWED_ORIGIN_REGEX: str | None = None
     CORS_ALLOWED_METHODS: tuple[str, ...] = (
