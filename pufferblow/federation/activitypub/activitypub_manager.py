@@ -5,6 +5,7 @@
 - ``remote``: Other servers' actors: finding them, fetching them, checking their signatures.
 - ``inbox``: Receiving activities: handling each once, and handing it to the module for its type.
 - ``follows``: Follow, Accept, Reject and Undo.
+- ``community``: The server's ``Group`` actor, and who may join, leave or be removed.
 - ``direct_messages``: Direct messages: sending, editing, deleting, forwarding and receiving them.
 - ``published``: What was sent, served back at its ID to those it was sent to.
 - ``content``: Message text as HTML and back.
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
 from pufferblow.federation.activitypub.actors import ActorMixin
 from pufferblow.federation.activitypub.addresses import AddressMixin
 from pufferblow.federation.activitypub.calls import CallMixin
+from pufferblow.federation.activitypub.community import CommunityMixin
 from pufferblow.federation.activitypub.conversations import ConversationMixin
 from pufferblow.federation.activitypub.dialects import Dialect, dialect_for_software
 from pufferblow.federation.activitypub.direct_messages import DirectMessageMixin
@@ -68,6 +70,7 @@ class ActivityPubManager(
     ReactionMixin,
     CallMixin,
     PingMixin,
+    CommunityMixin,
 ):
     """ActivityPub manager for cross-instance identity and direct messaging."""
 

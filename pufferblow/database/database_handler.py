@@ -20,6 +20,7 @@ from pufferblow.core.security.encrypt import Encrypt
 from pufferblow.core.utils.current_date import date_in_gmt
 from pufferblow.database.mixins.audit_mixin import DatabaseAuditMixin
 from pufferblow.database.mixins.channel_org_mixin import DatabaseChannelOrgMixin
+from pufferblow.database.mixins.community_mixin import DatabaseCommunityMixin
 from pufferblow.database.mixins.delivery_mixin import DatabaseDeliveryMixin
 from pufferblow.database.mixins.dm_members_mixin import DatabaseDmMembersMixin
 from pufferblow.database.mixins.federation_mixin import DatabaseFederationMixin
@@ -140,6 +141,7 @@ class DatabaseHandler(
     DatabasePayloadMixin,
     DatabaseDmMembersMixin,
     DatabaseServerAccessMixin,
+    DatabaseCommunityMixin,
     DatabaseMembersMixin,
 ):
     """Database handler for PufferBlow's API"""

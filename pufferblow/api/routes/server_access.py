@@ -89,7 +89,10 @@ async def kick_member_route(
             message="The server owner cannot be removed.",
         )
     # Only someone who is a member right now can be removed (not a person waiting, declined, already removed or erased).
-    if (getattr(target, "membership_status", "active") or "active") != "active":
+    if (getattr(target, "membership_status", "active") or "active") not in (
+        "active",
+        "federated",
+    ):
         raise ApiError(ErrorCode.RESOURCE_NOT_FOUND)
     # Members are removed by staff; staff (anyone who can themselves remove or ban people, whatever their role is
     # called) are removed only by the owner.
@@ -100,6 +103,7 @@ async def kick_member_route(
             ErrorCode.AUTH_PRIVILEGE_DENIED,
             message="Only the owner can remove a moderator.",
         )
+    api_initializer.activitypub_manager.remove_community_member(user_id)
     database.set_membership_status(user_id, "kicked")
     await api_initializer.websockets_manager.disconnect_user(user_id)
     record(
@@ -123,7 +127,13 @@ def reinstate_member_route(user_id: str, auth_token: str = Body(..., embed=True)
     target = database.get_user(user_id=user_id)
     if target is None or getattr(target, "membership_status", "active") != "kicked":
         raise ApiError(ErrorCode.RESOURCE_NOT_FOUND)
-    database.set_membership_status(user_id, "active")
+    # Someone who was here only by following gets no membership back by this; they may follow again.
+    follower = database.community_follower_of(user_id)
+    if follower and follower["state"] == "removed":
+        database.delete_community_follower(follower["actor_uri"])
+        database.set_membership_status(user_id, "remote")
+    else:
+        database.set_membership_status(user_id, "active")
     record(
         api_initializer.database_handler,
         "member_reinstated",
@@ -240,6 +250,12 @@ async def _decide(auth_token: str, request_id: str, status: str) -> dict:
         # The account was made when they asked; this is what lets them sign in (or keeps them out).
         database.set_membership_status(
             decided["user_id"], "active" if status == "approved" else "denied"
+        )
+    if decided["kind"] == "follow":
+        await run_in_threadpool(
+            api_initializer.activitypub_manager.decide_community_follow,
+            decided,
+            approved=status == "approved",
         )
     record(
         database,

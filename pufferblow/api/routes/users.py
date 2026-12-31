@@ -182,7 +182,9 @@ async def signup_new_user(request: SignupRequest):
     _validate_username_format(request.username)
     _validate_password_strength(request.password)
 
-    if api_initializer.user_manager.check_username(request.username):
+    if api_initializer.user_manager.check_username(
+        request.username
+    ) or api_initializer.activitypub_manager.is_community_name(request.username):
         raise ApiError(
             ErrorCode.AUTH_USERNAME_TAKEN,
             details={"field": "username", "username": request.username},
@@ -381,7 +383,11 @@ async def edit_users_profile_route(request: EditProfileRequest):
         # Format check before uniqueness query — same cost-saving
         # ordering as the signup route.
         _validate_username_format(request.new_username)
-        if api_initializer.user_manager.check_username(username=request.new_username):
+        if api_initializer.user_manager.check_username(
+            username=request.new_username
+        ) or api_initializer.activitypub_manager.is_community_name(
+            request.new_username
+        ):
             raise ApiError(
                 ErrorCode.AUTH_USERNAME_TAKEN,
                 details={"field": "new_username", "username": request.new_username},

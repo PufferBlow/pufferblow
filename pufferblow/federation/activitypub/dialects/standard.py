@@ -101,6 +101,8 @@ class StandardDialect:
                 return [activity("Undo", follow)]
             case events.FollowAccepted():
                 return [activity("Accept", event.follow)]
+            case events.FollowRejected():
+                return [activity("Reject", event.follow)]
             case events.Pinged():
                 ping = activity(
                     "Ping",
@@ -234,7 +236,7 @@ class StandardDialect:
     def _follow(self, activity: dict, author: str) -> events.Inbound:
         return events.Follow(
             author=author,
-            followed=str(activity.get("object") or "").strip(),
+            followed=self._id_of(activity.get("object")),
             follow_id=str(activity.get("id") or ""),
             activity=activity,
         )

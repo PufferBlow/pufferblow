@@ -86,6 +86,13 @@ class FollowAccepted(Outbound):
 
 
 @dataclass(frozen=True, kw_only=True)
+class FollowRejected(Outbound):
+    """A follow refused, or one that had been accepted and is now ended."""
+
+    follow: dict
+
+
+@dataclass(frozen=True, kw_only=True)
 class Pinged(Outbound):
     ping_id: str
     text: str

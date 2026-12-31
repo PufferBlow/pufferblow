@@ -102,6 +102,8 @@ class FollowMixin:
         object_actor_uri = request.followed or str(target_actor_uri or "").strip()
         if not object_actor_uri:
             raise ValueError("Follow activity missing local target actor")
+        if self.is_community_uri(object_actor_uri):
+            return await self._join_community(request)
 
         local_actor = self.database_handler.get_activitypub_actor_by_uri(
             object_actor_uri
@@ -162,6 +164,8 @@ class FollowMixin:
 
     def _handle_undo(self, request: Unfollow) -> dict:
         """An unfollow."""
+        if self.is_community_uri(request.followed):
+            return self._leave_community(request.author)
         removed = self.database_handler.delete_activitypub_follow(
             local_actor_uri=request.followed, remote_actor_uri=request.author
         )

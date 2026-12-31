@@ -57,7 +57,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 
 ### Federation
 
-- ActivityPub for cross-instance DMs, follows and accepts. Federation moves messages, not logins.
+- ActivityPub for cross-instance DMs, follows and accepts. A community other software can follow to become a member (off by default; channels are not federated). Federation moves messages, not logins.
 - HTTP Signatures: outbound activities are signed and inbound activities must be, unless
   `[activitypub] require_http_signatures = false`.
 - Peer policy: a federation mode (`open`, `allowlist`, `closed`) and per-peer status (`federating`, `pending`,

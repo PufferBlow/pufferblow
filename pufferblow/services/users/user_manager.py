@@ -659,7 +659,7 @@ class UserManager:
         )
         if status == "pending":
             return ErrorCode.AUTH_MEMBERSHIP_PENDING
-        if status in ("denied", "remote"):
+        if status in ("denied", "remote", "federated"):
             return ErrorCode.AUTH_MEMBERSHIP_DENIED
         if status == "kicked":
             return ErrorCode.AUTH_MEMBERSHIP_REMOVED
