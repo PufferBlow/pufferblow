@@ -34,13 +34,11 @@ class PublishedMixin:
             message_id=row.message_id,
             encrypted_message=base64.b64decode(row.hashed_message),
         )
-        note = self._build_note(
-            row=row,
-            author_uri=created.actor_uri,
-            recipient_uri=recipients[0],
-            text=text,
-            base_url=base_url,
+        message = self._message_of(
+            row=row, recipient_uri=recipients[0], text=text, base_url=base_url
         )
+        dialect = self.dialect_for(recipients[0])
+        note = dialect.note(message, created.actor_uri, recipients[0])
         return note, {created.actor_uri, *recipients}
 
     def published_activity(

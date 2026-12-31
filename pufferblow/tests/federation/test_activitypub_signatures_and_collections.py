@@ -397,17 +397,20 @@ def _make_manager_with_fake_follow_db() -> (
 
 def test_handle_undo_follow_removes_the_follow_row():
     manager, handler = _make_manager_with_fake_follow_db()
-    result = manager._handle_undo(
-        activity={
-            "type": "Undo",
-            "actor": "https://remote.test/users/alice",
-            "object": {
-                "type": "Follow",
+    result = asyncio.run(
+        manager._dispatch(
+            {
+                "type": "Undo",
                 "actor": "https://remote.test/users/alice",
-                "object": "https://local.test/ap/users/1",
+                "object": {
+                    "type": "Follow",
+                    "actor": "https://remote.test/users/alice",
+                    "object": "https://local.test/ap/users/1",
+                },
             },
-        },
-        base_url="https://local.test",
+            "https://local.test",
+            None,
+        )
     )
     assert result["action"] == "follow_removed"
     assert handler.deleted == [
@@ -417,13 +420,16 @@ def test_handle_undo_follow_removes_the_follow_row():
 
 def test_handle_undo_ignores_non_follow_non_like_objects():
     manager, handler = _make_manager_with_fake_follow_db()
-    result = manager._handle_undo(
-        activity={
-            "type": "Undo",
-            "actor": "https://remote.test/users/alice",
-            "object": {"type": "Announce"},
-        },
-        base_url="https://local.test",
+    result = asyncio.run(
+        manager._dispatch(
+            {
+                "type": "Undo",
+                "actor": "https://remote.test/users/alice",
+                "object": {"type": "Announce"},
+            },
+            "https://local.test",
+            None,
+        )
     )
     assert result["action"] == "stored_only"
     assert handler.deleted == []
@@ -456,8 +462,8 @@ def test_handle_undo_like_removes_the_reaction():
     )
 
     result = asyncio.run(
-        manager._handle_unlike(
-            activity={
+        manager._dispatch(
+            {
                 "type": "Undo",
                 "actor": "https://remote.test/users/alice",
                 "object": {
@@ -466,7 +472,8 @@ def test_handle_undo_like_removes_the_reaction():
                     "object": "https://local.test/ap/objects/msg1",
                 },
             },
-            base_url="https://local.test",
+            "https://local.test",
+            None,
         )
     )
     assert result["action"] == "reaction_removed"
@@ -475,16 +482,20 @@ def test_handle_undo_like_removes_the_reaction():
 
 def test_handle_reject_follow_removes_the_outgoing_follow_row():
     manager, handler = _make_manager_with_fake_follow_db()
-    result = manager._handle_reject(
-        activity={
-            "type": "Reject",
-            "actor": "https://remote.test/users/bob",  # the one rejecting us
-            "object": {
-                "type": "Follow",
-                "actor": "https://local.test/ap/users/1",  # us, the original follower
-                "object": "https://remote.test/users/bob",
+    result = asyncio.run(
+        manager._dispatch(
+            {
+                "type": "Reject",
+                "actor": "https://remote.test/users/bob",  # the one rejecting us
+                "object": {
+                    "type": "Follow",
+                    "actor": "https://local.test/ap/users/1",  # us, the original follower
+                    "object": "https://remote.test/users/bob",
+                },
             },
-        }
+            "https://local.test",
+            None,
+        )
     )
     assert result["action"] == "follow_removed"
     assert handler.deleted == [
@@ -495,16 +506,20 @@ def test_handle_reject_follow_removes_the_outgoing_follow_row():
 def test_handle_reject_reports_not_found_when_no_row_existed():
     manager, handler = _make_manager_with_fake_follow_db()
     handler.delete_returns = False
-    result = manager._handle_reject(
-        activity={
-            "type": "Reject",
-            "actor": "https://remote.test/users/bob",
-            "object": {
-                "type": "Follow",
-                "actor": "https://local.test/ap/users/1",
-                "object": "https://remote.test/users/bob",
+    result = asyncio.run(
+        manager._dispatch(
+            {
+                "type": "Reject",
+                "actor": "https://remote.test/users/bob",
+                "object": {
+                    "type": "Follow",
+                    "actor": "https://local.test/ap/users/1",
+                    "object": "https://remote.test/users/bob",
+                },
             },
-        }
+            "https://local.test",
+            None,
+        )
     )
     assert result["action"] == "follow_not_found"
 
@@ -517,12 +532,16 @@ def test_handle_delete_resolves_via_remote_object_uri_and_deletes():
     )
     handler.message_by_remote_uri["https://remote.test/objects/123"] = row
 
-    result = manager._handle_delete(
-        activity={
-            "type": "Delete",
-            "actor": "https://remote.test/users/alice",
-            "object": "https://remote.test/objects/123",
-        }
+    result = asyncio.run(
+        manager._dispatch(
+            {
+                "type": "Delete",
+                "actor": "https://remote.test/users/alice",
+                "object": "https://remote.test/objects/123",
+            },
+            "https://local.test",
+            None,
+        )
     )
     assert result["action"] == "message_deleted"
     assert handler.deleted_messages == [("msg1", None)]
@@ -530,8 +549,12 @@ def test_handle_delete_resolves_via_remote_object_uri_and_deletes():
 
 def test_handle_delete_reports_not_found_when_unresolvable():
     manager, _handler = _make_manager_with_fake_follow_db()
-    result = manager._handle_delete(
-        activity={"type": "Delete", "object": "https://remote.test/objects/unknown"}
+    result = asyncio.run(
+        manager._dispatch(
+            {"type": "Delete", "object": "https://remote.test/objects/unknown"},
+            "https://local.test",
+            None,
+        )
     )
     assert result["action"] == "message_not_found"
 
@@ -544,16 +567,20 @@ def test_handle_update_note_resolves_and_edits():
         user_id="alice-user-id", is_local=False
     )
 
-    result = manager._handle_update(
-        activity={
-            "type": "Update",
-            "actor": "https://remote.test/users/alice",
-            "object": {
-                "type": "Note",
-                "id": "https://remote.test/objects/123",
-                "content": "edited",
+    result = asyncio.run(
+        manager._dispatch(
+            {
+                "type": "Update",
+                "actor": "https://remote.test/users/alice",
+                "object": {
+                    "type": "Note",
+                    "id": "https://remote.test/objects/123",
+                    "content": "edited",
+                },
             },
-        }
+            "https://local.test",
+            None,
+        )
     )
     assert result["action"] == "message_updated"
     assert handler.edited == [("msg1", "alice-user-id", "edited")]
@@ -561,8 +588,10 @@ def test_handle_update_note_resolves_and_edits():
 
 def test_handle_update_ignores_non_note_objects():
     manager, _ = _make_manager_with_fake_follow_db()
-    result = manager._handle_update(
-        activity={"type": "Update", "object": {"type": "Person"}}
+    result = asyncio.run(
+        manager._dispatch(
+            {"type": "Update", "object": {"type": "Person"}}, "https://local.test", None
+        )
     )
     assert result["action"] == "stored_only"
 
@@ -613,14 +642,15 @@ def test_handle_like_adds_a_reaction_to_our_own_message():
     manager._ensure_remote_shadow_user = lambda remote_actor: "shadow-user-id"
 
     result = asyncio.run(
-        manager._handle_like(
-            activity={
+        manager._dispatch(
+            {
                 "type": "Like",
                 "actor": "https://remote.test/users/alice",
                 "content": "\U0001f389",
                 "object": {"id": "https://local.test/ap/objects/msg1", "type": "Note"},
             },
-            base_url="https://local.test",
+            "https://local.test",
+            None,
         )
     )
     assert result["action"] == "reaction_added"
@@ -636,8 +666,8 @@ def test_handle_like_reports_not_found_for_unresolvable_object():
     manager.fetch_remote_actor = fake_fetch_remote_actor
 
     result = asyncio.run(
-        manager._handle_like(
-            activity={
+        manager._dispatch(
+            {
                 "type": "Like",
                 "actor": "https://remote.test/users/alice",
                 "object": {
@@ -645,7 +675,8 @@ def test_handle_like_reports_not_found_for_unresolvable_object():
                     "type": "Note",
                 },
             },
-            base_url="https://local.test",
+            "https://local.test",
+            None,
         )
     )
     assert result["action"] == "message_not_found"
