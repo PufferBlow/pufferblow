@@ -56,16 +56,23 @@ def _peer_dict(row: PeerInstances) -> dict:
         "block_reasons": list(row.block_reasons or []),
         "block_note": row.block_note,
         "blocked_at": _iso(row.blocked_at),
+        "adopted_from": row.adopted_from,
     }
 
 
-def _record_block(row: PeerInstances, reasons: list | None, note: str | None) -> None:
+def _record_block(
+    row: PeerInstances,
+    reasons: list | None,
+    note: str | None,
+    adopted_from: str | None = None,
+) -> None:
     """Keep why and since when while a peer is blocked, and nothing once it is not."""
     if row.status != "blocked":
-        row.block_reasons = row.block_note = row.blocked_at = None
+        row.block_reasons = row.block_note = row.blocked_at = row.adopted_from = None
         return
     if reasons:
         row.block_reasons, row.block_note = reasons, note
+        row.adopted_from = adopted_from
     row.blocked_at = row.blocked_at or datetime.now(UTC)
 
 
@@ -204,6 +211,29 @@ class DatabaseFederationMixin:
             _record_block(row, reasons, note)
             session.commit()
             return _peer_dict(row)
+
+    def adopt_block(
+        self,
+        host: str,
+        reasons: list[str],
+        note: str | None,
+        adopted_from: str,
+        added_by: str,
+    ) -> bool:
+        """Block ``host`` on another instance's say-so. False, changing nothing, if it is already blocked."""
+        with self.database_session() as session:
+            row = session.get(PeerInstances, host)
+            if row is not None and row.status == "blocked":
+                return False
+            if row is None:
+                row = PeerInstances(
+                    host=host, first_seen=datetime.now(UTC), added_by=added_by
+                )
+                session.add(row)
+            row.status = "blocked"
+            _record_block(row, reasons, note, adopted_from)
+            session.commit()
+        return True
 
     def set_peer_policy(self, host: str, changes: dict) -> dict | None:
         """Set some of the switches by hand. Resetting one to the status's own value drops the override."""
