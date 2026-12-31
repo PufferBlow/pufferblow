@@ -13,6 +13,7 @@ from pufferblow.database.database_handler import DatabaseHandler
 from pufferblow.database.schema import search_index
 from pufferblow.database.schema.upgrade import run_migrations
 from pufferblow.federation.activitypub import ActivityPubManager
+from pufferblow.federation.rehome import rehome_outside_files
 from pufferblow.realtime.commands.dispatcher import CommandDispatcher
 from pufferblow.realtime.commands.handlers import build_registry
 from pufferblow.realtime.commands.ratelimit import MemcacheRateLimiter
@@ -271,8 +272,23 @@ class APIInitializer:
         self.websockets_manager.activitypub_manager = self.activitypub_manager
 
         self._wire_command_protocol()
+        self._rehome_outside_files()
 
         self.is_loaded = True
+
+    def _rehome_outside_files(self) -> None:
+        """Move addresses stored by earlier releases onto this instance (see ``federation/rehome.py``)."""
+        try:
+            changed = rehome_outside_files(
+                self.database_handler,
+                base_url=self.activitypub_manager.canonical_base_url(),
+                secret=self.config.JWT_SECRET,
+            )
+        except Exception as exc:
+            logger.warning("Could not rewrite stored outside addresses: {}", exc)
+        else:
+            if changed:
+                logger.info("Gave {} stored outside addresses one here", changed)
 
     def _wire_command_protocol(self) -> None:
         """Build the transport-independent application layer used by /ws commands and HTTP routes."""
