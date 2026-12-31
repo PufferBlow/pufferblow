@@ -318,7 +318,7 @@ number. The instance only relays and stores public keys. See
 `StorageManager` supports local + S3 backends with optional
 server-side encryption (SSE).
 
-- Envelope format — magic prefix `PBSE1`.
+- Envelope format — magic prefix `PBSE2`: sealed in 64 KiB pieces so files are read and written without holding them in memory; `PBSE1` files from earlier releases are still read.
 - Cipher — AES-256-GCM.
 - Key — sourced from config or env and normalized to 32 bytes.
 

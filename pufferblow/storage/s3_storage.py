@@ -4,10 +4,14 @@ AWS S3 Storage Backend for Pufferblow
 Provides AWS S3 cloud storage backend with signed URLs and bucket management.
 """
 
+import asyncio
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import boto3
 import botocore.exceptions
+from boto3.exceptions import S3UploadFailedError
 from fastapi import HTTPException
 
 from .path_utils import normalize_storage_relative_path
@@ -105,6 +109,34 @@ class S3StorageBackend(StorageBackend):
                 status_code=500,
                 detail=f"S3 download failed: {e.response['Error']['Message']}",
             )
+
+    async def upload_path(self, source: Path, path: str) -> None:
+        key = normalize_storage_relative_path(path)
+        try:
+            # boto3 sends a large file in parts, reading it as it goes.
+            await asyncio.to_thread(
+                self.s3_client.upload_file, str(source), self.bucket_name, key
+            )
+        except (botocore.exceptions.ClientError, S3UploadFailedError) as e:
+            raise HTTPException(status_code=500, detail=f"S3 upload failed: {e}")
+
+    async def size(self, path: str) -> int:
+        key = normalize_storage_relative_path(path)
+        try:
+            head = self.s3_client.head_object(Bucket=self.bucket_name, Key=key)
+        except botocore.exceptions.ClientError:
+            raise HTTPException(status_code=404, detail="File not found")
+        return head["ContentLength"]
+
+    def iter_range(self, path: str, start: int, end: int) -> Iterator[bytes]:
+        if end <= start:
+            return
+        response = self.s3_client.get_object(
+            Bucket=self.bucket_name,
+            Key=normalize_storage_relative_path(path),
+            Range=f"bytes={start}-{end - 1}",
+        )
+        yield from response["Body"].iter_chunks(64 * 1024)
 
     async def delete_file(self, path: str) -> bool:
         """Delete file from S3"""
