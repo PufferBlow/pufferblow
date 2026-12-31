@@ -176,33 +176,23 @@ class TestStorageUploads:
             404,
         ]  # 404 if not served in test environment
 
-    def test_upload_banner_image_too_large_dimensions(self, client: TestClient):
-        """Test image dimensions too large error"""
-        # Create an image larger than the 2048x2048 limit
-        # Note: PIL won't actually create extremely large images in memory,
-        # but this tests the logic path
-        try:
-            test_image = Image.new("RGB", (3000, 3000), color="black")
-            image_buffer = io.BytesIO()
-            test_image.save(image_buffer, format="PNG")
-            image_buffer.seek(0)
+    def test_a_large_picture_is_scaled_down_rather_than_refused(
+        self, client: TestClient
+    ):
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (3000, 1500), color="black").save(image_buffer, format="PNG")
+        image_buffer.seek(0)
 
-            data = {"auth_token": self.auth_token}
-            files = {"file": ("large_dim.png", image_buffer, "image/png")}
+        response = client.post(
+            "/api/v1/users/profile/banner",
+            data={"auth_token": self.auth_token},
+            files={"file": ("large_dim.png", image_buffer, "image/png")},
+        )
 
-            response = client.post(
-                "/api/v1/users/profile/banner", data=data, files=files
-            )
-
-            # If the dimension check triggers, there will be an error
-            if response.status_code == 400:
-                assert "dimensions too large" in _says(
-                    response
-                ) or "invalid image" in _says(response)
-
-        except MemoryError:
-            # PIL might fail to create very large images - that's expected
-            pass
+        assert response.status_code == 201, response.text
+        served = client.get(response.json()["banner_url"])
+        with Image.open(io.BytesIO(served.content)) as stored:
+            assert stored.size == (2048, 1024)
 
     def test_server_settings_integration(self, client: TestClient):
         """Test that storage manager respects server settings."""

@@ -4,6 +4,7 @@ Storage Manager for Pufferblow
 Manages different storage backends and provides unified file operations.
 """
 
+import asyncio
 import base64
 import hashlib
 import io
@@ -21,6 +22,7 @@ from sqlalchemy import update
 from pufferblow.database.database_handler import DatabaseHandler
 from pufferblow.database.tables.file_objects import FileObjects
 
+from .images import UnusableImage, prepare_image, with_extension
 from .local_storage import LocalStorageBackend
 from .mime import create_mime_detector
 from .path_utils import normalize_storage_relative_path
@@ -443,23 +445,23 @@ class StorageManager:
         if category in ("avatars", "banners") and not mime_type.startswith("image/"):
             raise HTTPException(status_code=400, detail="The file is not an image.")
 
-        # Validate image integrity using in-memory buffer (avoids corrupting file handle)
-        if mime_type.startswith("image/") and extension in self.IMAGE_EXTENSIONS:
+        if mime_type.startswith("image/"):
+            # Metadata is stripped and large pictures scaled down before anything is hashed or stored.
             try:
-                img = Image.open(io.BytesIO(content))
-                img.verify()
-                # Re-open after verify() since verify() closes the PIL image
-                img = Image.open(io.BytesIO(content))
-                max_dimension = 2048
-                if img.width > max_dimension or img.height > max_dimension:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Image dimensions too large. Max allowed: {max_dimension}x{max_dimension}",
-                    )
-            except HTTPException:
-                raise
-            except Exception:
-                raise HTTPException(status_code=400, detail="Invalid image file")
+                content, new_extension = await asyncio.to_thread(
+                    prepare_image,
+                    content,
+                    prefer_avif=category in ("images", "avatars", "banners"),
+                )
+            except UnusableImage as exc:
+                # A file under a picture's name has to be one; other image types may be kept as files.
+                if extension in self.IMAGE_EXTENSIONS:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                new_extension = None
+            if new_extension:
+                extension, mime_type = new_extension, f"image/{new_extension}"
+                filename = with_extension(filename, new_extension)
+            file_size = len(content)
 
         # Deduplication check
         file_hash = self.compute_file_hash(content)
@@ -529,30 +531,6 @@ class StorageManager:
                     # retry. Don't crash the upload over a missing
                     # placeholder pointer.
                     logger.warning(f"Failed to record LQIP path for {file_hash}: {exc}")
-
-        # Trigger async image optimization for avatars, banners, and images
-        if category in ("avatars", "banners", "images") and mime_type.startswith(
-            "image/"
-        ):
-            try:
-                from pufferblow.core.bootstrap import api_initializer
-
-                if (
-                    hasattr(api_initializer, "background_tasks_manager")
-                    and api_initializer.background_tasks_manager
-                ):
-                    await api_initializer.background_tasks_manager.run_task(
-                        f"optimize_image_{file_id}",
-                        task_func=api_initializer.background_tasks_manager.optimize_image,
-                        file_path=storage_path,
-                        file_hash=file_hash,
-                        mime_type=mime_type,
-                        category=category,
-                    )
-            except Exception as exc:
-                logger.warning(
-                    f"Failed to trigger image optimization for {storage_path}: {exc}"
-                )
 
         storage_base_url = str(self.config.get("base_url", "/storage")).rstrip("/")
         public_url = f"{storage_base_url}/{file_hash}"

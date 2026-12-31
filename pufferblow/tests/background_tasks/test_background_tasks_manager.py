@@ -1,4 +1,4 @@
-"""BackgroundTasksManager: the storage and token sweeps, image optimisation, backups and the lifespan hook."""
+"""BackgroundTasksManager: the storage and token sweeps, backups and the lifespan hook."""
 
 from __future__ import annotations
 
@@ -252,92 +252,6 @@ def image(path: Path, *, mode: str = "RGB", size=(256, 256), fmt: str = "PNG") -
     Image.new(mode, size, (200, 30, 30) if mode == "RGB" else (200, 30, 30, 255)).save(
         path, format=fmt
     )
-
-
-def test_unsupported_and_animated_inputs_are_left_alone(env):
-    manager, storage, _, root = env
-    manager.database_handler = RecordingDB()
-
-    manager.optimize_image("files/a.gif", "h", "image/gif", "files")
-    manager.optimize_image("files/a.pdf", "h", "application/pdf", "files")
-    manager.optimize_image("files/missing.png", "h", "image/png", "files")
-    manager.storage_manager = None
-    manager.optimize_image("files/a.png", "h", "image/png", "files")
-
-    anim = root / "files" / "anim.webp"
-    anim.parent.mkdir(parents=True, exist_ok=True)
-    frames = [Image.new("RGB", (64, 64), c) for c in ((255, 0, 0), (0, 255, 0))]
-    frames[0].save(
-        anim, format="WEBP", save_all=True, append_images=frames[1:], duration=50
-    )
-    manager.storage_manager = storage
-    manager.optimize_image("files/anim.webp", "h", "image/webp", "files")
-
-    assert anim.exists() and manager.database_handler.calls == []
-
-
-def test_a_storage_backend_without_a_local_path_is_skipped(env):
-    manager, *_ = env
-    manager.storage_manager = SimpleNamespace(backend=SimpleNamespace())
-    manager.optimize_image("files/a.png", "h", "image/png", "files")  # must not raise
-
-
-@pytest.mark.parametrize("mode", ["RGB", "RGBA"])
-def test_a_png_becomes_avif_and_the_database_follows(env, mode):
-    manager, storage, _, root = env
-    recorder = manager.database_handler = RecordingDB()
-    image(root / "files" / "pic.png", mode=mode, size=(512, 512))
-    old_lqip = put(root, "lqip/oldhash.webp", data=b"lqip")
-
-    manager.optimize_image("files/pic.png", "oldhash", "image/png", "files")
-
-    assert not (root / "files/pic.png").exists() and (root / "files/pic.avif").exists()
-    kinds = [kind for kind, _ in recorder.calls]
-    assert kinds[:2] == ["object", "references"] and "lqip" in kinds
-    object_call = recorder.calls[0][1]
-    assert (
-        object_call["new_mime_type"] == "image/avif"
-        and object_call["new_file_path"] == "files/pic.avif"
-    )
-    assert not old_lqip.exists()  # the placeholder moved to the new hash
-    assert (root / "lqip" / f"{object_call['new_file_hash']}.webp").exists()
-
-
-def test_a_palette_image_is_flattened_before_conversion(env):
-    manager, _, _, root = env
-    manager.database_handler = RecordingDB()
-    path = root / "files" / "pal.png"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    noise = Image.effect_noise((512, 512), 60).convert("RGB")
-    noise.quantize(64).save(
-        path, format="PNG"
-    )  # a palette image big enough that AVIF is clearly smaller
-
-    manager.optimize_image("files/pal.png", "h", "image/png", "files")
-
-    assert (root / "files/pal.avif").exists() and not path.exists()
-
-
-def test_a_failed_database_update_restores_the_original(env):
-    manager, _, _, root = env
-    manager.database_handler = RecordingDB(fail=True)
-    path = root / "files" / "pic.png"
-    image(path, size=(512, 512))
-    original = path.read_bytes()
-
-    with pytest.raises(RuntimeError, match="db write failed"):
-        manager.optimize_image("files/pic.png", "oldhash", "image/png", "files")
-
-    assert path.read_bytes() == original and not (root / "files/pic.avif").exists()
-
-
-def test_a_corrupt_image_is_reported(env):
-    manager, _, _, root = env
-    manager.database_handler = RecordingDB()
-    put(root, "files/bad.png", data=b"not an image")
-
-    with pytest.raises(Exception):
-        manager.optimize_image("files/bad.png", "h", "image/png", "files")
 
 
 # ── backups ───────────────────────────────────────────────────────

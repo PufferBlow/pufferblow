@@ -388,11 +388,12 @@ Response (201):
 }
 ```
 
-The image is deduped by content hash, validated, a 32 px WebP
-LQIP is generated synchronously, and AVIF optimization is queued
-for the background. Size + extension limits come from the
-instance's `max_image_size_mb` / `allowed_images_extensions`
-settings.
+Pictures are rewritten before they are stored, here and everywhere else a file is uploaded: camera and editor
+metadata (including GPS position) is removed, anything over 2048 px on a side is scaled down, and the result is
+saved as AVIF where that is clearly smaller, so the served type and the file name may differ from what was sent.
+Animations are stored as they are. The stored file is deduped by content hash and gets a 32 px WebP LQIP. Size and
+extension limits apply to what was uploaded and come from the instance's `max_image_size_mb` /
+`allowed_images_extensions` settings.
 
 ### `POST /api/v1/users/profile/banner`
 
@@ -1951,7 +1952,7 @@ run, success count). Requires `manage_background_tasks`.
 Run a background task on demand. Requires `manage_background_tasks`.
 
 ```json
-{ "auth_token": "<token>", "task_id": "optimize_unprocessed_images" }
+{ "auth_token": "<token>", "task_id": "storage_cleanup" }
 ```
 
 ### `POST /api/v1/background-tasks/toggle`
