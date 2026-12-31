@@ -459,6 +459,28 @@ async def _serve_published(request: Request, lookup, kind: str, item_id: str):
     raise HTTPException(status_code=404, detail="Not found")
 
 
+@router.get("/ap/blocklist", status_code=200)
+async def get_blocklist(request: Request):
+    """The instances blocked here and why, for whoever the owner shares it with.
+
+    Anyone else gets the same answer as from an instance that shares nothing.
+    """
+    database = api_initializer.database_handler
+    sharing = await run_in_threadpool(database.get_blocklist_sharing)
+    if sharing == "federating":
+        query = f"?{request.url.query}" if request.url.query else ""
+        try:
+            await api_initializer.activitypub_manager.verify_peer_signature(
+                path=f"{request.url.path}{query}", headers=request.headers
+            )
+        except ValueError as exc:
+            logger.debug(f"Refused to show the block list: {exc}")
+            sharing = "private"
+    if sharing == "private":
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"blocks": await run_in_threadpool(database.shared_blocklist)}
+
+
 @router.get("/ap/objects/{object_id}", status_code=200)
 async def get_object(object_id: str, request: Request):
     lookup = api_initializer.activitypub_manager.published_object

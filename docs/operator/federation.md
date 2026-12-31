@@ -269,6 +269,7 @@ The instance owner manages federation policy under
 | --- | --- |
 | `GET /peers` | List known peers and their status |
 | `PUT /mode` | `open`, `allowlist` or `closed` |
+| `PUT /blocklist-sharing` | Who may read your block list: `private`, `federating` or `public` |
 | `POST /peers` | Add a peer |
 | `PUT /peers/{host}/status` | `federating`, `pending`, `limited` or `blocked` |
 | `PUT /peers/{host}/policy` | Set the `media`, `voice`, `discover` switches |
@@ -278,6 +279,10 @@ The instance owner manages federation policy under
 Blocking (by status, adding or importing) needs `reasons`, at least one of: `spam`, `harassment`, `hate_speech`,
 `illegal_content`, `malware_or_phishing`, `impersonation`, `ban_evasion`, `suspicious_activity`, `other`. An optional
 `note` of up to 500 characters is for the owner only; `other` requires one. Blocks made before this show no reason.
+
+Your block list is private until you share it. Shared, it is served at `GET /ap/blocklist` with each host, its reasons
+and the date, never your notes. `federating` answers only requests signed by an instance you federate with (`federating`
+or `limited`); `public` answers anyone, including those you block.
 
 A `blocked` peer (or any peer in `closed` mode, or an unapproved one in
 `allowlist` mode) is refused. Only the `media` switch changes behaviour
