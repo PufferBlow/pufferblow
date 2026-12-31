@@ -392,9 +392,9 @@ Pictures are rewritten before they are stored, here and everywhere else a file i
 metadata (including GPS position) is removed, anything over 2048 px on a side is scaled down, and the result is
 saved as AVIF where that is clearly smaller, so the served type and the file name may differ from what was sent.
 Animations keep their frames as sent and only lose
-the metadata. Videos (mp4, mov, webm, avi) are copied without theirs, with no re-encoding. The stored file is deduped by content hash and gets a 32 px WebP LQIP. Size and
-extension limits apply to what was uploaded and come from the instance's `max_image_size_mb` /
-`allowed_images_extensions` settings.
+the metadata. Videos (mp4, mov, webm, avi) are copied without theirs, with no re-encoding. The stored file is
+deduped by content hash and gets a 32 px WebP LQIP. Size and extension limits apply to what was uploaded and come
+from the instance's `max_image_size` / `allowed_images_extensions` settings.
 
 ### `POST /api/v1/users/profile/banner`
 
@@ -1415,9 +1415,12 @@ Returns:
   "online_members": 17,
   "max_message_length": 50000,
   "max_image_size": 15,
-  "max_video_size": 50,
-  "max_sticker_size": 5,
-  "max_gif_size": 10,
+  "max_video_size": 150,
+  "max_sticker_size": 15,
+  "max_gif_size": 30,
+  "max_file_size": 50,
+  "max_audio_size": 50,
+  "max_total_attachment_size": 200,
   "allowed_image_types": ["png", "jpg", ...],
   "allowed_video_types": [...],
   "allowed_file_types": [...],
@@ -1447,6 +1450,10 @@ greeting new members get.
   ...
 }
 ```
+
+Upload limits are in MB: `max_image_size`, `max_video_size`, `max_gif_size`, `max_sticker_size`,
+`max_document_size` (reported as `max_file_size`), `max_audio_size`, and `max_total_attachment_size` for all the
+files of one message.
 
 Only the fields you send are touched. Omit a field to leave it
 alone.

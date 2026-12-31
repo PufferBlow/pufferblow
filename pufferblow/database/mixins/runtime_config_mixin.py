@@ -35,10 +35,6 @@ class DatabaseRuntimeConfigMixin:
                     server_settings_id="global_settings",
                     is_private=False,
                     max_message_length=50000,
-                    max_image_size=15,  # MB; phone photos are often over 5
-                    max_video_size=50,  # 50MB
-                    max_sticker_size=5,  # 5MB
-                    max_gif_size=10,  # 10MB for animated GIFs
                     allowed_images_extensions=["png", "jpg", "jpeg", "gif", "webp"],
                     allowed_stickers_extensions=[
                         "png",

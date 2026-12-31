@@ -719,6 +719,9 @@ class ServerSettingsRequest(BaseModel):
     max_video_size: int | None = Field(default=None, ge=1)
     max_sticker_size: int | None = Field(default=None, ge=1)
     max_gif_size: int | None = Field(default=None, ge=1)
+    max_document_size: int | None = Field(default=None, ge=1)
+    max_audio_size: int | None = Field(default=None, ge=1)
+    max_total_attachment_size: int | None = Field(default=None, ge=1)
     allowed_image_types: list[str] | None = None
     allowed_video_types: list[str] | None = None
     allowed_file_types: list[str] | None = None

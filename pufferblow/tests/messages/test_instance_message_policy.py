@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.messages.policy import message_policy
 
 
 def _create_session_user(
@@ -48,6 +49,9 @@ def _policy_settings(**overrides):
         "max_video_size": 50,
         "max_sticker_size": 5,
         "max_gif_size": 10,
+        "max_document_size": 50,
+        "max_audio_size": 50,
+        "max_total_attachment_size": 200,
         "allowed_images_extensions": ["png", "jpg", "jpeg", "gif", "webp"],
         "allowed_videos_extensions": ["mp4", "webm"],
         "allowed_doc_extensions": ["pdf", "doc", "docx", "txt", "zip"],
@@ -172,3 +176,41 @@ def test_send_message_with_an_allowed_attachment_succeeds(client: TestClient):
     attachments = response.json()["attachments"]
     assert len(attachments) == 1
     assert attachments[0]["size"] == 5
+
+
+def test_upload_limits_are_settings_of_their_own(client: TestClient):
+    _, owner_token = _create_session_user(
+        "limits_owner", "owner-password", is_owner=True
+    )
+
+    def info() -> dict:
+        return client.get("/api/v1/system/server-info").json()["server_info"]
+
+    before = info()
+    assert before["max_video_size"] == 150
+    assert before["max_file_size"] == before["max_audio_size"] == 50
+    assert before["max_total_attachment_size"] == 200
+
+    reply = client.put(
+        "/api/v1/system/server-info",
+        json={
+            "auth_token": owner_token,
+            "max_message_length": 2000,
+            "max_document_size": 7,
+            "max_audio_size": 9,
+            "max_total_attachment_size": 12,
+        },
+    )
+    assert reply.status_code == 200, reply.text
+
+    after = info()
+    assert (after["max_file_size"], after["max_audio_size"]) == (7, 9)
+    assert after["max_total_attachment_size"] == 12
+    # Both the uploader and the per-message limit follow, without a restart.
+    policy = message_policy(
+        api_initializer.database_handler,
+        api_initializer.storage_manager,
+        api_initializer.config,
+    )
+    assert policy() == (2000, 12)
+    assert api_initializer.storage_manager.MAX_DOCUMENT_SIZE_MB == 7

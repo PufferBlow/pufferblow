@@ -26,6 +26,21 @@ from pufferblow.database.schema import (
 class DatabaseBootUpgradesMixin:
     """Upgrade steps run by ``DatabaseHandler.setup_tables``."""
 
+    def _add_upload_limit_columns(self) -> None:
+        """Runs before anything reads the settings row, unlike the steps below."""
+        with self.database_engine.begin() as conn:
+            for column, megabytes in (
+                ("max_document_size", 50),
+                ("max_audio_size", 50),
+                ("max_total_attachment_size", 200),
+            ):
+                conn.execute(
+                    text(
+                        f"ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS {column} "
+                        f"INTEGER NOT NULL DEFAULT {megabytes}"
+                    )
+                )
+
     def _upgrade_older_database(self) -> None:
         # (what it is, the step, whether the server may start if it fails)
         steps = (
