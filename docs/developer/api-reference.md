@@ -2229,7 +2229,10 @@ are wrapped in an ActivityPub Note.
 `attachments` names files uploaded beforehand with `POST /api/v1/storage/upload`: URLs, or objects with a `url` and
 an optional `filename`. A request is refused (400) if a file was not uploaded by the sender, is an outside address, if
 there are more than 10, or if together they exceed `max_total_attachment_size`. Files received from other servers are
-not checked this way: they stay as addresses on the sender's server.
+not checked this way. They stay on the sender's server, and the recipient gets an address on their own instance,
+`GET /api/v1/remote-file`, which fetches the file for them, so the sender's server never sees the reader's IP
+address. Only addresses the instance signed are fetched, private network addresses are refused, and anything that is
+not a common picture, video or audio type is served as a download.
 
 ### `GET /api/v1/dms/messages`
 

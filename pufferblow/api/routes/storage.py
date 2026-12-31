@@ -24,6 +24,7 @@ from pufferblow.database.tables.channels import Channels
 from pufferblow.database.tables.file_objects import FileObjects, FileReferences
 from pufferblow.database.tables.messages import Messages
 from pufferblow.database.tables.users import Users
+from pufferblow.federation import remote_files
 from pufferblow.services.audit.recorder import record
 from pufferblow.storage.path_utils import (
     DERIVED_DIRECTORIES,
@@ -718,6 +719,49 @@ async def cleanup_orphaned_storage_files_route(
         "subdirectory": request.subdirectory,
         "deleted_count": deleted_count,
     }
+
+
+@router.get(remote_files.ROUTE, status_code=200)
+async def serve_remote_file(url: str, sig: str, request: Request) -> responses.Response:
+    """A file another server holds, fetched here so that server never sees who is reading it.
+
+    Only addresses this instance signed are fetched (see ``federation/remote_files.py``). ``Range`` is passed
+    on, so that video and audio can be played from the middle.
+    """
+    if not remote_files.is_signed(url, sig, api_initializer.config.JWT_SECRET):
+        raise exceptions.HTTPException(status_code=404, detail="File not found")
+
+    storage = api_initializer.storage_manager
+    largest_mb = max(storage.MAX_VIDEO_SIZE_MB, storage.MAX_IMAGE_SIZE_MB)
+    try:
+        remote, content = await remote_files.fetch(
+            url,
+            range_header=request.headers.get("range"),
+            max_bytes=largest_mb * 1024 * 1024,
+        )
+    except Exception as exc:  # whatever is wrong with their server is one answer here
+        logger.info(f"Could not fetch a remote file: {exc}")
+        raise exceptions.HTTPException(
+            status_code=502, detail="The file could not be fetched from its server."
+        ) from exc
+
+    media_type = remote.headers.get("content-type", "").split(";")[0].strip().lower()
+    inline = media_type in remote_files.INLINE_TYPES
+    headers = {
+        "Content-Disposition": "inline" if inline else "attachment",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "private, max-age=86400",
+        "Accept-Ranges": "bytes",
+    }
+    if "content-range" in remote.headers:
+        headers["Content-Range"] = remote.headers["content-range"]
+    return responses.Response(
+        content=content,
+        status_code=206 if remote.status_code == 206 else 200,
+        media_type=media_type if inline else "application/octet-stream",
+        headers=headers,
+    )
 
 
 @router.get("/storage/{file_hash}", status_code=200)
