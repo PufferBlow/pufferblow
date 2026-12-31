@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -733,31 +734,57 @@ async def serve_remote_file(url: str, sig: str, request: Request) -> responses.R
 
     storage = api_initializer.storage_manager
     largest_mb = max(storage.MAX_VIDEO_SIZE_MB, storage.MAX_IMAGE_SIZE_MB)
+    max_bytes = largest_mb * 1024 * 1024
+
+    connection = remote_files.open_remote(
+        url, range_header=request.headers.get("range")
+    )
     try:
-        remote, content = await remote_files.fetch(
-            url,
-            range_header=request.headers.get("range"),
-            max_bytes=largest_mb * 1024 * 1024,
-        )
+        remote = await connection.__aenter__()
     except Exception as exc:  # whatever is wrong with their server is one answer here
         logger.info(f"Could not fetch a remote file: {exc}")
         raise exceptions.HTTPException(
             status_code=502, detail="The file could not be fetched from its server."
         ) from exc
 
+    async def close() -> None:
+        await connection.__aexit__(None, None, None)
+
+    length = remote.headers.get("content-length", "")
+    if length.isdigit() and int(length) > max_bytes:
+        await close()
+        raise exceptions.HTTPException(
+            status_code=502, detail="The file is too large to be fetched."
+        )
+
+    async def body() -> AsyncIterator[bytes]:
+        received = 0
+        try:
+            async for chunk in remote.aiter_bytes():
+                received += len(chunk)
+                if received > max_bytes:
+                    # The status has gone out already: breaking off is what tells the reader it is incomplete.
+                    raise ValueError("The remote file is larger than allowed.")
+                yield chunk
+        finally:
+            await close()
+
     media_type = remote.headers.get("content-type", "").split(";")[0].strip().lower()
     inline = media_type in remote_files.INLINE_TYPES
     headers = {
         "Content-Disposition": "inline" if inline else "attachment",
         "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
         "Cache-Control": "private, max-age=86400",
         "Accept-Ranges": "bytes",
     }
-    if "content-range" in remote.headers:
-        headers["Content-Range"] = remote.headers["content-range"]
-    return responses.Response(
-        content=content,
+    # Their length and range describe the bytes as sent, so they only hold if nothing was compressed.
+    if "content-encoding" not in remote.headers:
+        for name in ("Content-Length", "Content-Range"):
+            if name.lower() in remote.headers:
+                headers[name] = remote.headers[name.lower()]
+    return responses.StreamingResponse(
+        body(),
         status_code=206 if remote.status_code == 206 else 200,
         media_type=media_type if inline else "application/octet-stream",
         headers=headers,
