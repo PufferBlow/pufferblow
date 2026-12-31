@@ -104,10 +104,14 @@ def webfinger(resource: str, request: Request):
     if "@" not in value:
         raise HTTPException(status_code=400, detail="Invalid acct resource")
 
-    username, _domain = value.split("@", 1)
+    username, domain = value.split("@", 1)
     base_url = _request_base_url(request)
     manager = api_initializer.activitypub_manager
     server_host = manager.canonical_base_url().split("://", 1)[-1]
+    # Ours by name, or the address the question was sent to; never a lookup for someone else's.
+    asked = domain.lower()
+    if asked != request.url.netloc.lower() and not manager._is_local_host(asked):
+        raise HTTPException(status_code=404, detail="Local actor not found")
     if manager.is_community_name(username):
         return manager.build_webfinger_response(
             username=username.lower(),
@@ -403,6 +407,12 @@ async def _verify_and_parse_inbox_request(request: Request) -> dict:
             headers=request.headers,
             raw_body=raw_body,
             claimed_actor_uri=claimed_actor_uri,
+            self_delete=payload.get("type") == "Delete"
+            and claimed_actor_uri
+            in (
+                payload.get("object"),
+                getattr(payload.get("object"), "get", lambda _: None)("id"),
+            ),
         )
     except ValueError as exc:
         logger.warning(f"ActivityPub inbox signature rejected: {exc}")

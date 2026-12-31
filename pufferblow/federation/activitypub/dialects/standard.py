@@ -16,6 +16,9 @@ from pufferblow.federation.activitypub.vocabulary import (
 _THUMBS_UP = "\U0001f44d"
 
 
+_PEOPLE = ("Person", "Service", "Group", "Application", "Organization")
+
+
 class StandardDialect:
     """Reading goes by the shape of an activity, so it does not matter who sent it."""
 
@@ -89,6 +92,10 @@ class StandardDialect:
                 target = {"id": event.object_id, "type": "Note"}
                 like = {"type": "Like", "content": event.emoji, "object": target}
                 return [activity("Undo", like)]
+            case events.ProfileChanged():
+                return [activity("Update", event.document, to=[event.to])]
+            case events.ProfileRemoved():
+                return [activity("Delete", event.actor, to=[event.to])]
             case events.Followed():
                 return [activity("Follow", event.to)]
             case events.Unfollowed():
@@ -196,6 +203,12 @@ class StandardDialect:
 
     def _update(self, activity: dict, author: str) -> events.Inbound:
         obj = activity.get("object", {})
+        if (
+            isinstance(obj, dict)
+            and str(obj.get("type", "")) in _PEOPLE
+            and str(obj.get("id") or "") == author
+        ):
+            return events.UpdateProfile(author=author, document=obj)
         if isinstance(obj, dict) and str(obj.get("type", "")) == "Note":
             object_id = str(obj.get("id") or "").strip()
             if object_id:
@@ -208,6 +221,8 @@ class StandardDialect:
         object_id = self._id_of(activity.get("object"))
         if not object_id:
             return events.Ignored(author=author, action="stored_only")
+        if object_id == author:
+            return events.DeleteActor(author=author)
         return events.DeleteMessage(author=author, object_id=object_id)
 
     def _like(self, activity: dict, author: str) -> events.Inbound:

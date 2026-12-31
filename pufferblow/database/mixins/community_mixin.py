@@ -1,12 +1,16 @@
-"""The community's settings, followers (``tables/community.py``) and members."""
+"""The community's settings, followers (``tables/community.py``) and members; and who approves their followers."""
 
 from __future__ import annotations
 
-from sqlalchemy import select
+import uuid
 
-from pufferblow.database.tables.activitypub import ActivityPubActor
+from sqlalchemy import delete, select
+
+from pufferblow.database.tables.activitypub import ActivityPubActor, ActivityPubFollow
 from pufferblow.database.tables.community import CommunityFollowers, CommunitySettings
+from pufferblow.database.tables.follow_approval import FollowApproval
 from pufferblow.database.tables.member_restrictions import MemberRestrictions
+from pufferblow.database.tables.messages import Messages
 from pufferblow.database.tables.users import Users
 
 DEFAULT_COMMUNITY_NAME = "community"
@@ -106,3 +110,73 @@ class DatabaseCommunityMixin:
                 .order_by(CommunityFollowers.created_at, CommunityFollowers.actor_uri)
             ).scalars()
             return [_follower(row) for row in rows]
+
+    def approves_followers(self, user_id) -> bool:
+        with self.database_session() as session:
+            return session.get(FollowApproval, str(user_id)) is not None
+
+    def set_approves_followers(self, user_id, required: bool) -> None:
+        with self.database_session() as session:
+            row = session.get(FollowApproval, str(user_id))
+            if required and row is None:
+                session.add(FollowApproval(user_id=str(user_id)))
+            elif not required and row is not None:
+                session.delete(row)
+            session.commit()
+
+    def update_remote_profile(
+        self, user_id: str, *, about: str | None, avatar_url: str
+    ) -> bool:
+        """What someone's own server says about them. Never touches a member who signs in here."""
+        with self.database_session() as session:
+            user = session.get(Users, uuid.UUID(str(user_id)))
+            if user is None or user.membership_status in ("active", "deleted"):
+                return False
+            user.about, user.avatar_url, user.avatar_kind = about, avatar_url, "image"
+            session.commit()
+        self._invalidate_user_cache(user_id)
+        return True
+
+    def actors_who_know(self, actor_uri: str) -> list[str]:
+        """Follows either way, and whoever this actor's conversations are with."""
+        with self.database_session() as session:
+            known = set(
+                session.execute(
+                    select(ActivityPubFollow.remote_actor_uri).where(
+                        ActivityPubFollow.local_actor_uri == actor_uri
+                    )
+                ).scalars()
+            )
+            me = session.execute(
+                select(ActivityPubActor.user_id).where(
+                    ActivityPubActor.actor_uri == actor_uri
+                )
+            ).scalar()
+            if me is not None:
+                mine = select(Messages.conversation_id).where(
+                    Messages.sender_id == str(me), Messages.conversation_id.is_not(None)
+                )
+                others = session.execute(
+                    select(Messages.sender_id)
+                    .where(Messages.conversation_id.in_(mine))
+                    .distinct()
+                ).scalars()
+                for user_id in others:
+                    known.update(
+                        session.execute(
+                            select(ActivityPubActor.actor_uri).where(
+                                ActivityPubActor.user_id == uuid.UUID(str(user_id)),
+                                ActivityPubActor.is_local.is_(False),
+                            )
+                        ).scalars()
+                    )
+        return sorted(known)
+
+    def delete_follows_with(self, remote_actor_uri: str) -> None:
+        with self.database_session() as session:
+            session.execute(
+                delete(ActivityPubFollow).where(
+                    ActivityPubFollow.remote_actor_uri == remote_actor_uri
+                )
+            )
+            session.commit()

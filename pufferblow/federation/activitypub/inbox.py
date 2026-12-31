@@ -185,6 +185,10 @@ class InboxMixin:
                 return await self._handle_ping(request, base_url, target_actor_uri)
             case events.PingAck() as request:
                 return await self._handle_ping_ack(request, base_url)
+            case events.UpdateProfile() as request:
+                return self._handle_profile_update(request)
+            case events.DeleteActor() as request:
+                return self._handle_actor_delete(request)
             case events.Ignored() as request:
                 action = request.action
         return {
