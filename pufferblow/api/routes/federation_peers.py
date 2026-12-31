@@ -11,8 +11,10 @@ from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
 from pufferblow.api.dependencies import require_server_owner
+from pufferblow.api.schemas import AdoptedBlock
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.errors import ApiError, ErrorCode
+from pufferblow.federation.blocklists import fetch_blocklist
 from pufferblow.federation.nodeinfo import UnsafeHost, fetch_peer_info
 from pufferblow.federation.peers import (
     BLOCK_REASONS,
@@ -387,3 +389,84 @@ async def import_peers_route(
         f"Federation import by {user_id}: added={len(added)} skipped={len(skipped)} invalid={len(invalid)}"
     )
     return {"status_code": 200, "added": added, "skipped": skipped, "invalid": invalid}
+
+
+@router.get("/peers/{host}/blocklist", status_code=200)
+async def view_blocklist_route(host: str, auth_token: str):
+    """Whom another instance blocks, if it shows us, and which of those are blocked here already.
+
+    Nothing is taken from it: see ``/peers/adopt``.
+    """
+    await run_in_threadpool(require_server_owner, auth_token)
+    clean = _host(host)
+    activitypub = api_initializer.activitypub_manager
+    try:
+        blocks = await fetch_blocklist(
+            clean,
+            is_local=activitypub.peer_policy.is_local,
+            signer=activitypub._fetch_signer(),
+        )
+    except UnsafeHost as exc:
+        raise ApiError(
+            ErrorCode.VALIDATION_FIELD_RANGE,
+            message=str(exc),
+            details={"field": "host"},
+        ) from exc
+    if blocks is None:
+        raise ApiError(
+            ErrorCode.RESOURCE_NOT_FOUND,
+            message=f"{clean} does not show its block list.",
+            details={"host": clean},
+        )
+    peers = await run_in_threadpool(api_initializer.database_handler.list_peers)
+    blocked = {peer["host"] for peer in peers if peer["status"] == "blocked"}
+    for block in blocks:
+        block["blocked_here"] = block["host"] in blocked
+    return {"status_code": 200, "host": clean, "blocks": blocks}
+
+
+@router.post("/peers/adopt", status_code=200)
+async def adopt_blocks_route(
+    auth_token: str = Body(..., embed=True),
+    source: str = Body(..., embed=True),
+    blocks: list[AdoptedBlock] = Body(..., embed=True, max_length=MAX_IMPORT),
+):
+    """Block the chosen hosts from ``source``'s list, known here or not. Those already blocked are left as they are.
+
+    Each needs reasons, usually theirs. A note is not shared between instances, so ``other`` gets one saying where
+    it came from. Everything is checked before anything is blocked.
+    """
+    user_id = await run_in_threadpool(require_server_owner, auth_token)
+    origin = _host(source)
+    is_local = api_initializer.activitypub_manager.peer_policy.is_local
+    chosen: dict[str, dict] = {}
+    for block in blocks:
+        host = _host(block.host)
+        if is_local(host):
+            raise _bad(PeerError("That is this instance."))
+        note = block.note or (
+            f"Adopted from {origin}" if "other" in block.reasons else None
+        )
+        chosen[host] = _block_details("blocked", block.reasons, note)
+
+    database = api_initializer.database_handler
+    added: list[str] = []
+    skipped: list[str] = []
+    for host, why in chosen.items():
+        if database.adopt_block(
+            host, **why, adopted_from=origin, added_by=str(user_id)
+        ):
+            added.append(host)
+            await _cut_off(host)
+        else:
+            skipped.append(host)
+    if added:
+        _audit(
+            "blocks_adopted",
+            user_id,
+            f"{len(added)} blocks adopted from {origin}",
+            f"Blocked {', '.join(added[:20])} from the list of {origin}.",
+            source=origin,
+            count=len(added),
+        )
+    return {"status_code": 200, "added": added, "skipped": skipped}

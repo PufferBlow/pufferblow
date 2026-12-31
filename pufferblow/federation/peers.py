@@ -260,6 +260,10 @@ class PeerPolicy:
             ):  # learning about a host must never decide whether its activity is accepted
                 pass
 
+    def is_local(self, host: str) -> bool:
+        """Whether ``host`` is this instance itself."""
+        return self._is_local(host)
+
     def policy_for(self, host: str) -> dict[str, bool]:
         """The switches for ``host``. A host not known (or a local one) gets the most open set."""
         if not self.available or not host or self._is_local(host):

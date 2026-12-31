@@ -63,6 +63,7 @@ ACTION_GROUPS: dict[str, tuple[str, ...]] = {
     "federation": (
         "federation_mode_changed",
         "blocklist_sharing_changed",
+        "blocks_adopted",
         "community_changed",
         "peer_added",
         "peer_status_changed",

@@ -275,6 +275,8 @@ The instance owner manages federation policy under
 | `PUT /peers/{host}/policy` | Set the `media`, `voice`, `discover` switches |
 | `DELETE /peers/{host}` | Forget a peer (not while it is blocked) |
 | `POST /peers/import` | Import a list of hosts with one status (up to 500) |
+| `GET /peers/{host}/blocklist` | Whom another instance blocks, if it shares that with you |
+| `POST /peers/adopt` | Block entries you picked from another instance's list |
 
 Blocking (by status, adding or importing) needs `reasons`, at least one of: `spam`, `harassment`, `hate_speech`,
 `illegal_content`, `malware_or_phishing`, `impersonation`, `ban_evasion`, `suspicious_activity`, `other`. An optional
@@ -283,6 +285,11 @@ Blocking (by status, adding or importing) needs `reasons`, at least one of: `spa
 Your block list is private until you share it. Shared, it is served at `GET /ap/blocklist` with each host, its reasons
 and the date, never your notes. `federating` answers only requests signed by an instance you federate with (`federating`
 or `limited`); `public` answers anyone, including those you block.
+
+To take blocks from someone else's list, view it, then send the entries you picked to `POST /peers/adopt` as
+`{source, blocks: [{host, reasons, note?}]}`. They are blocked like any other block, members included, and remember
+where they came from. Hosts you already block keep your own reasons. Nothing is fetched or applied by itself, and a
+list is only one instance's opinion: check what you pick.
 
 A `blocked` peer (or any peer in `closed` mode, or an unapproved one in
 `allowlist` mode) is refused. Only the `media` switch changes behaviour
