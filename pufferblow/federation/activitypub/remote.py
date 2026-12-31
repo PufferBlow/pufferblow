@@ -125,7 +125,7 @@ class RemoteActorMixin:
         now = datetime.datetime.now(datetime.UTC)
         if existing is not None and existing.fetched_at is not None:
             fetched = existing.fetched_at
-            if fetched.tzinfo is None:  # SQLite forgets the zone; it is stored as UTC
+            if fetched.tzinfo is None:  # a time without a zone is UTC
                 fetched = fetched.replace(tzinfo=datetime.UTC)
             age = now - fetched
             if age.total_seconds() < 3600:
@@ -147,7 +147,7 @@ class RemoteActorMixin:
         if not inbox_uri or not outbox_uri or not public_key_pem:
             raise ValueError("Remote actor document missing required fields")
 
-        return await run_in_threadpool(
+        actor = await run_in_threadpool(
             self.database_handler.upsert_activitypub_actor,
             actor_uri=actor_uri,
             preferred_username=preferred_username,
@@ -157,6 +157,11 @@ class RemoteActorMixin:
             public_key_pem=public_key_pem,
             is_local=False,
         )
+        if actor.user_id:
+            await run_in_threadpool(self.copy_profile, str(actor.user_id), actor_doc)
+        else:
+            actor.document = actor_doc  # for the account that may be made for them next
+        return actor
 
     def _remote_shadow_username(self, preferred_username: str, actor_uri: str) -> str:
         """Remote shadow username."""
@@ -201,6 +206,8 @@ class RemoteActorMixin:
             is_local=False,
             user_id=str(user.user_id),
         )
+        if document := getattr(remote_actor, "document", None):
+            self.copy_profile(str(updated_actor.user_id), document)
         return str(updated_actor.user_id)
 
     async def resolve_user_id_for_handle(
@@ -371,6 +378,7 @@ class RemoteActorMixin:
         headers,
         raw_body: bytes,
         claimed_actor_uri: str,
+        self_delete: bool = False,
     ) -> None:
         """Verify an inbound activity's HTTP Signature, or raise `ValueError`.
 
@@ -398,7 +406,14 @@ class RemoteActorMixin:
         try:
             remote_actor = await self.fetch_remote_actor(actor_uri=claimed_actor_uri)
         except Exception as exc:
-            raise ValueError(f"could not resolve signer actor: {exc}") from exc
+            # A deleted account can no longer be fetched: its goodbye is checked against the key we kept.
+            remote_actor = (
+                self.database_handler.get_activitypub_actor_by_uri(claimed_actor_uri)
+                if self_delete
+                else None
+            )
+            if remote_actor is None or remote_actor.is_local:
+                raise ValueError(f"could not resolve signer actor: {exc}") from exc
 
         try:
             verify_request(

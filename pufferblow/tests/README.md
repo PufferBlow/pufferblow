@@ -1,10 +1,18 @@
 # Tests
 
 Run everything with `poetry run pytest`, one area with
-`poetry run pytest pufferblow/tests/messages`, or one file by path. Tests use
-a throwaway SQLite database per test (the `client` fixture in `conftest.py`),
-so they need neither Postgres nor memcached, and they do not depend on each
-other or on run order.
+`poetry run pytest pufferblow/tests/messages`, or one file by path.
+
+The tests need PostgreSQL and memcached. Each test gets a new database (the `client` and `database_uri` fixtures
+in `conftest.py`), so tests do not depend on each other or on run order. To start both with Docker:
+
+```bash
+docker run -d --rm -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:16-alpine
+docker run -d --rm -p 11211:11211 memcached:1.6-alpine
+```
+
+`PUFFERBLOW_TEST_DATABASE_URI` points the tests at another server. Its user must be able to create databases.
+Without memcached the tests still run, but nothing is cached, so they miss stale-cache mistakes.
 
 | Folder | Covers |
 |---|---|

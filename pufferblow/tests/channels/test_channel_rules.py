@@ -254,7 +254,7 @@ def test_an_empty_quality_goes_back_to_the_instances(client: TestClient):
 # ── upgrading ─────────────────────────────────────────────────────
 
 
-def test_the_migration_adds_the_columns_to_an_older_database(tmp_path):
+def test_the_migration_adds_the_columns_to_an_older_database(blank_engine):
     import importlib.util
     from pathlib import Path
 
@@ -269,8 +269,7 @@ def test_the_migration_adds_the_columns_to_an_older_database(tmp_path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    engine = sa.create_engine(f"sqlite:///{tmp_path / 'old.db'}")
-    with engine.begin() as connection:
+    with blank_engine.begin() as connection:
         connection.execute(sa.text("CREATE TABLE channels (channel_id TEXT)"))
         connection.execute(sa.text("INSERT INTO channels VALUES ('c1')"))
         with Operations.context(MigrationContext.configure(connection)):

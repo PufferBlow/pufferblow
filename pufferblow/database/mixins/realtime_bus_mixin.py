@@ -1,4 +1,4 @@
-"""Database side of the cross-worker realtime bus (PostgreSQL only; the SQLite test database keeps the in-process publisher)."""
+"""Database side of the cross-worker realtime bus."""
 
 from __future__ import annotations
 

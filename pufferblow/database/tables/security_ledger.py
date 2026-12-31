@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, BigInteger, DateTime, Integer, String, func
+from sqlalchemy import JSON, BigInteger, DateTime, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.database.tables.declarative_base import Base
@@ -21,7 +21,7 @@ class SecurityLedger(Base):
     __tablename__ = "security_ledger"
 
     ledger_id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer, "sqlite"),
+        BigInteger(),
         primary_key=True,
         autoincrement=True,
     )

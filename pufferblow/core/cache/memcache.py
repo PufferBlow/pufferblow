@@ -30,10 +30,8 @@ Three properties drive the wrapper:
    at zero network cost, with a short TTL (5-10s) so cross-worker
    propagation stays bounded.
 
-The wrapper does NOT have an "off" mode. Callers can't disable the
-cache; the only escape hatch is the `_is_sqlite()` short-circuit
-inside `database_handler` that skips the cache for the SQLite test
-harness (the test runner doesn't spin up a memcached daemon).
+The wrapper does NOT have an "off" mode: callers can't disable the
+cache. If memcached is unreachable, reads miss and go to the database.
 
 Values are pickled before write and unpickled on read. That lets us
 cache ORM rows (Users, Server) without a separate serialization
@@ -139,6 +137,13 @@ class MemcacheCache:
             # corrupt bytes. Treat as a miss; the caller will refill.
             logger.debug("memcache deserialize failed: {err}", err=str(exc))
             return None
+
+    def flush(self) -> None:
+        """Drop every key."""
+        try:
+            self._ensure_client().flush_all(noreply=False)
+        except Exception as exc:
+            logger.debug("memcache flush failed: {err}", err=str(exc))
 
     def set(self, key: str, value: Any, ttl: int | None = None) -> None:
         try:

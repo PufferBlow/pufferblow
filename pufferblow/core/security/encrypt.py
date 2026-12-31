@@ -1,128 +1,94 @@
+"""Encryption of what the database keeps: AES-256-GCM, with a random key for each value.
+
+This protects data at rest; the server holds the keys, so it is not end-to-end encryption.
+
+Values written before GCM were AES-256-CBC and are still read. The two are told apart by the length of what is
+stored as ``iv``: 12 bytes for a GCM nonce, 16 for a CBC initialisation vector.
+"""
+
+from __future__ import annotations
+
 import base64
-from os import urandom
+import os
 
-from cryptography.hazmat.backends import default_backend
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from cryptography.hazmat.primitives.hashes import SHA256
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-# Tables
 from pufferblow.database.tables.keys import Keys
+
+_NONCE_BYTES = 12
 
 
 class Encrypt:
+    """Encrypts and decrypts the values that have a row in ``keys``.
+
+    Example:
+        >>> ciphertext, key = Encrypt().encrypt("hello")
+        >>> Encrypt().decrypt(ciphertext, key.key_value, key.iv)
+        'hello'
     """
-    Encrypt class used to encrypt and decrypt data
-    using the AES algorithm.
-    """
 
-    PADDING: int = 128
-
-    def __init__(self) -> None:
-        """Initialize the instance."""
-        pass
-
-    def encrypt(
-        self, data: str, is_to_check: bool | None = False, key: bytes | None = None
-    ) -> tuple[str, Keys] | str:
-        """
-        Encrypt the data using AES.
+    def encrypt(self, data: str) -> tuple[bytes, Keys]:
+        """Encrypt ``data`` under a new random key.
 
         Args:
-            `data` (str): The `data` to encrypt.
-            `is_to_check` (bool, optional, default: False): If set to `True` then no encryption key object will get created to save in the database.
-            `key` (bytes, optional, default: None): A `key` to encrypt the data (only get passed in when `is_to_check` is set to `True`).
+            data (str): The text to encrypt.
 
         Returns:
-            tuple[str, str]: Containing the encrypted data and the encryption key.
-            str: The encrypted data.
+            tuple[bytes, Keys]: The ciphertext, and an unsaved ``Keys`` row holding the key and nonce. The caller
+            says what the row belongs to and saves it.
         """
-        if key is None:
-            key = self.__generate_key__(data)
-        else:
-            key = base64.b64decode(key)
-
-        iv = urandom(16)
-
-        cipher = Cipher(algorithms.AES(key), modes.CBC(iv), backend=default_backend())
-        encryptor = cipher.encryptor()
-
-        padded_data = self.__add_padding__(data.encode())
-
-        ciphertext = encryptor.update(padded_data) + encryptor.finalize()
-
-        if is_to_check is not True:
-            _key = Keys()
-            _key.key_value = base64.b64encode(key).decode("ascii")
-            _key.iv = base64.b64encode(iv).decode("ascii")
-
-            return (ciphertext, _key)
-        else:
-            return ciphertext.decode()
+        key = AESGCM.generate_key(bit_length=256)
+        nonce = os.urandom(_NONCE_BYTES)
+        ciphertext = AESGCM(key).encrypt(nonce, data.encode("utf-8"), None)
+        row = Keys(
+            key_value=base64.b64encode(key).decode("ascii"),
+            iv=base64.b64encode(nonce).decode("ascii"),
+        )
+        return ciphertext, row
 
     def decrypt(self, ciphertext: bytes, key: str, iv: str) -> str:
-        """
-        Decrypts the encrypted data
+        """Decrypt a stored value, written by this code or by the CBC code before it.
 
         Args:
-            ciphertext (str): The encrypted data to decrypt.
-            key (str): The `key` used to encrypt the data.
+            ciphertext (bytes): The stored value.
+            key (str): ``key_value`` of its ``Keys`` row (base64).
+            iv (str): ``iv`` of its ``Keys`` row (base64).
 
         Returns:
-            str: The decrypted data.
+            str: The text.
+
+        Raises:
+            ValueError: The key is not the one for this value, or the value was altered.
         """
-        key = base64.b64decode(key)
-        iv = base64.b64decode(iv)
+        secret, nonce = base64.b64decode(key), base64.b64decode(iv)
+        if len(nonce) != _NONCE_BYTES:
+            return self._decrypt_cbc(ciphertext, secret, nonce)
+        try:
+            return AESGCM(secret).decrypt(nonce, ciphertext, None).decode("utf-8")
+        except InvalidTag:
+            raise ValueError("The stored value does not match its key") from None
 
-        cipher = Cipher(algorithms.AES(key), modes.CBC(iv), backend=default_backend())
-        decryptor = cipher.decryptor()
-        decrypted_data = decryptor.update(ciphertext) + decryptor.finalize()
+    @staticmethod
+    def _decrypt_cbc(ciphertext: bytes, key: bytes, iv: bytes) -> str:
+        """Decrypt a value from before GCM.
 
-        unpadded_data = self.__remove_padding__(decrypted_data)
+        CBC cannot tell an altered value from a real one; only the padding is checked.
 
-        return unpadded_data.decode()
-
-    def __generate_key__(self, data: str) -> dict:
-        """
-        Generates a key to encrypt data.
-
-        Parameters:
-            data (str): The data that the key will be derived from.
+        Args:
+            ciphertext (bytes): The stored value.
+            key (bytes): The AES key.
+            iv (bytes): The initialisation vector.
 
         Returns:
-            tuple: Contains the drived key.
+            str: The text.
+
+        Raises:
+            ValueError: The padding is wrong.
         """
-        salt = urandom(16)
-
-        kdf = PBKDF2HMAC(
-            algorithm=SHA256(),
-            length=32,
-            salt=salt,
-            iterations=100000,
-        )
-
-        derived_key = kdf.derive(data.encode())
-
-        return derived_key
-
-    def __add_padding__(self, data: bytes) -> bytes:
-        """
-        Add padding to data.
-        """
-        padding_length = 16 - (len(data) % 16)
-        padd = bytes([padding_length] * padding_length)
-
-        return data + padd
-
-    def __remove_padding__(self, data: bytes) -> bytes:
-        """
-        Remove padding from decrypted data.
-        """
-        last_byte = data[-1]
-        if not 1 <= last_byte <= 16:
-            return None
-
-        padding_length = last_byte
-        data = data[:-padding_length]
-
-        return data
+        decryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
+        unpadder = padding.PKCS7(128).unpadder()
+        padded = decryptor.update(ciphertext) + decryptor.finalize()
+        return (unpadder.update(padded) + unpadder.finalize()).decode("utf-8")

@@ -15,8 +15,7 @@ from pufferblow.database.schema.default_categories import (
 )
 
 
-def _engine_with_channels(rows: list[tuple[str, str, str | None]]):
-    engine = sa.create_engine("sqlite://")
+def _add_channels(engine, rows: list[tuple[str, str, str | None]]):
     with engine.begin() as conn:
         conn.execute(
             sa.text(
@@ -36,9 +35,12 @@ def _engine_with_channels(rows: list[tuple[str, str, str | None]]):
     return engine
 
 
-def test_seeding_creates_the_two_categories_and_files_loose_channels_by_type():
-    engine = _engine_with_channels(
-        [("t1", "text", None), ("v1", "voice", None), ("t2", "text", "mine")]
+def test_seeding_creates_the_two_categories_and_files_loose_channels_by_type(
+    blank_engine,
+):
+    engine = _add_channels(
+        blank_engine,
+        [("t1", "text", None), ("v1", "voice", None), ("t2", "text", "mine")],
     )
     with engine.begin() as conn:
         assert seed_default_categories(conn) is True
@@ -66,8 +68,8 @@ def test_seeding_creates_the_two_categories_and_files_loose_channels_by_type():
     assert placed["t2"] == "mine"  # a channel that already had a category stays there
 
 
-def test_seeding_leaves_an_instance_that_already_has_categories_alone_and_is_safe_twice():
-    engine = _engine_with_channels([("t1", "text", None)])
+def test_seeding_leaves_an_instance_that_already_has_categories_alone(blank_engine):
+    engine = _add_channels(blank_engine, [("t1", "text", None)])
     with engine.begin() as conn:
         conn.execute(
             sa.text(
@@ -82,8 +84,10 @@ def test_seeding_leaves_an_instance_that_already_has_categories_alone_and_is_saf
         assert (
             conn.execute(sa.text("SELECT category_id FROM channels")).scalar() is None
         )
-    fresh = _engine_with_channels([])
-    with fresh.begin() as conn:
+
+
+def test_seeding_twice_adds_the_categories_once(blank_engine):
+    with _add_channels(blank_engine, []).begin() as conn:
         assert seed_default_categories(conn) is True
         assert seed_default_categories(conn) is False
         assert (
@@ -92,8 +96,8 @@ def test_seeding_leaves_an_instance_that_already_has_categories_alone_and_is_saf
         )
 
 
-def test_seeding_does_nothing_without_the_tables():
-    with sa.create_engine("sqlite://").begin() as conn:
+def test_seeding_does_nothing_without_the_tables(blank_engine):
+    with blank_engine.begin() as conn:
         assert seed_default_categories(conn) is False
 
 

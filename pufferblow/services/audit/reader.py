@@ -59,7 +59,7 @@ def metadata_of(row: ActivityAudit) -> dict:
 
 
 def _iso(moment: datetime) -> str:
-    # SQLite hands back a time without its zone; every stored time is UTC.
+    # A time without a zone is UTC: every stored time is.
     return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).isoformat()
 
 

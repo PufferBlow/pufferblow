@@ -41,6 +41,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from common import INSTANCE_A, INSTANCE_B, Reporter, wait_for_health  # noqa: E402
 from scenarios import (  # noqa: E402
+    accounts,
+    community,
     dm_attachments,
     dm_basic,
     dm_reactions,
@@ -63,6 +65,8 @@ SCENARIOS = (
     forwarding,
     voice_channel,
     voice_calls_p2p,
+    community,
+    accounts,
 )
 
 

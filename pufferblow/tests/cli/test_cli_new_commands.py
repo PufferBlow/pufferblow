@@ -11,7 +11,7 @@ shapes the user sees:
     instead of bubbling up an obscure FileNotFoundError stack
 
 Anything that requires real DB I/O is covered by the integration
-tests (conftest spins up a sqlite store); we don't duplicate that
+tests (conftest makes a PostgreSQL database); we don't duplicate that
 here.
 """
 
@@ -76,7 +76,7 @@ def _stub_runtime(monkeypatch, *, with_manager: bool = False):
     )
     monkeypatch.setattr(
         "pufferblow.core.config.config_handler.ConfigHandler.resolve_database_uri",
-        lambda self: "sqlite:///tmp/test.db",
+        lambda self: "postgresql://u:p@db.invalid/test",
     )
 
     if with_manager:

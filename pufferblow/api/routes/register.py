@@ -7,10 +7,12 @@ from pufferblow.api.routes.assets import router as assets_router
 from pufferblow.api.routes.auth import router as decentralized_auth_router
 from pufferblow.api.routes.bots import router as bots_router
 from pufferblow.api.routes.channels import router as channels_router
+from pufferblow.api.routes.community import router as community_router
 from pufferblow.api.routes.core import router as core_router
 from pufferblow.api.routes.dm_calls import router as dm_calls_router
 from pufferblow.api.routes.federation_join import router as federation_join_router
 from pufferblow.api.routes.federation_peers import router as federation_peers_router
+from pufferblow.api.routes.followers import router as followers_router
 from pufferblow.api.routes.friends import router as friends_router
 from pufferblow.api.routes.identity_keys import router as identity_keys_router
 from pufferblow.api.routes.internal_voice import router as internal_voice_router
@@ -49,6 +51,8 @@ def register_routers(api: FastAPI) -> None:
     api.include_router(identity_keys_router, tags=["identity-keys"])
     api.include_router(federation_peers_router, tags=["federation"])
     api.include_router(federation_join_router, tags=["federation"])
+    api.include_router(community_router, tags=["federation"])
+    api.include_router(followers_router, tags=["federation"])
     api.include_router(server_access_router, tags=["server-access"])
     api.include_router(stickers_router, tags=["stickers"])
     api.include_router(storage_router, tags=["storage"])

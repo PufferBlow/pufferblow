@@ -53,7 +53,7 @@ class DatabaseServerAccessMixin:
             if settings is not None and bool(getattr(settings, "is_private", False)):
                 mode = "invite"
         except Exception:
-            # No settings table (the SQLite test database): nothing says it was private.
+            # The settings could not be read: nothing says it was private.
             pass
         return mode
 
@@ -258,6 +258,8 @@ class DatabaseServerAccessMixin:
         """Blank an account out and drop what only made sense with it (friends, blocks, signing keys, sessions)."""
         from sqlalchemy.exc import OperationalError, ProgrammingError
 
+        from pufferblow.database.tables.community import CommunityFollowers
+        from pufferblow.database.tables.follow_approval import FollowApproval
         from pufferblow.database.tables.friend_request_blocks import (
             FriendRequestBlocks,
         )
@@ -266,8 +268,7 @@ class DatabaseServerAccessMixin:
         from pufferblow.database.tables.keys import Keys
 
         uid = uuid.UUID(str(user_id))
-        # These tables keep the id as a native UUID on Postgres and as text on SQLite.
-        fid = uid if self.database_engine.dialect.name == "postgresql" else str(uid)
+        fid = uid
         with self.database_session() as session:
             session.execute(
                 update(Users)
@@ -292,6 +293,12 @@ class DatabaseServerAccessMixin:
                     auth_token="",
                     auth_token_expire_time=None,
                 )
+            )
+            session.execute(
+                delete(CommunityFollowers).where(CommunityFollowers.user_id == str(uid))
+            )
+            session.execute(
+                delete(FollowApproval).where(FollowApproval.user_id == str(uid))
             )
             session.execute(
                 delete(Friendships).where(

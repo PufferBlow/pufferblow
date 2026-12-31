@@ -30,10 +30,8 @@ implemented, whatever an older document, screenshot or README said. The desktop 
   ordering. Message replies point at their parent; there is no separate thread channel.
 - Sending, loading, searching and marking messages read over HTTP. Editing, deleting and reactions go through the
   real-time WebSocket protocol (`message.edit`, `message.delete`, `reaction.add`, `reaction.remove`).
-- Search. On Postgres it is ranked full-text search over an indexed token column (`simple` configuration: no
-  stemming, no prefix matching). That index holds message words in plaintext inside the database. Messages written
-  before the index existed need `pufferblow migrate --backfill-search`. SQLite (tests only) falls back to a
-  bounded scan.
+- Search of channels and direct messages: whole words, newest first, no stemming or prefix matching. The index
+  holds keyed hashes of words, with the key outside the database. It does show which messages share a word.
 - 1:1 direct messages with edit, delete, reactions, pins, per-conversation settings and search.
 - Friends: requests, accept, cancel, unfriend and request blocks.
 - Notifications for mentions, with per-channel preferences, mark-as-read and unread counts.
@@ -57,7 +55,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 
 ### Federation
 
-- ActivityPub for cross-instance DMs, follows and accepts. Federation moves messages, not logins.
+- ActivityPub for cross-instance DMs, follows and accepts. A community other software can follow to become a member (off by default; channels are not federated). Federation moves messages, not logins.
 - HTTP Signatures: outbound activities are signed and inbound activities must be, unless
   `[activitypub] require_http_signatures = false`.
 - Peer policy: a federation mode (`open`, `allowlist`, `closed`) and per-peer status (`federating`, `pending`,
@@ -96,7 +94,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
   recorded but nothing acts on them.
 - **Federation delivery.** A delivery that still fails after about three days is marked `failed` and not sent
   again. Chat across instances is slower than local chat.
-- **Federation keys.** No key rotation for actors, and follows are accepted automatically with no approval screen.
+- **Federation keys.** No key rotation for actors, and approving followers has an API but no screen.
 - **Voice adaptation.** The SFU forwards the publisher's single stream. There is no TWCC and no simulcast or SVC,
   so one slow receiver can pull everyone's video bitrate down. Opus does not negotiate REMB, so this is video only.
 - **SFU media testing.** The tests do not carry real RTP media, so a media-forwarding regression would not be
@@ -132,7 +130,7 @@ This is the proposed scope for the first minor release. Edit it as priorities ch
   for channels.
 - Group DMs.
 - TWCC and simulcast or SVC in the SFU.
-- Per-actor key rotation and a follow-approval screen for federation.
+- Per-actor key rotation, and a client screen for approving followers.
 - Public instance discovery.
 - OAuth login.
 - A Helm chart. Docker Compose is the only supported deployment today.

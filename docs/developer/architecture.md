@@ -28,7 +28,7 @@ without locking communities into one platform.
 ### What the data plane actually is
 
 - **Server** — plain Python + FastAPI.
-- **Database** — PostgreSQL via SQLAlchemy (SQLite in tests).
+- **Database** — PostgreSQL via SQLAlchemy.
 - **Cache** — memcached.
 - **Object storage** — local filesystem or any S3-compatible API
   (MinIO, R2, S3).

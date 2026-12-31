@@ -27,7 +27,7 @@ WRITE_METHODS = {
     "bulk_insert_mappings",
     "bulk_update_mappings",
 }
-WRITE_STATEMENTS = {"update", "insert", "delete", "pg_insert", "sqlite_insert"}
+WRITE_STATEMENTS = {"update", "insert", "delete", "pg_insert"}
 
 
 def _root_call(node: ast.AST) -> ast.AST:

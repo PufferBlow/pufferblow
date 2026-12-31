@@ -8,8 +8,7 @@ from pufferblow.database.tables.chart_data import ChartData
 from pufferblow.database.tables.users import Users
 
 
-def _load_test_managers(tmp_path):
-    database_uri = f"sqlite:///{tmp_path / 'analytics.db'}"
+def _load_test_managers(database_uri):
     api_initializer.load_objects(database_uri=database_uri)
     database_handler = api_initializer.database_handler
     ChartData.__table__.create(bind=database_handler.database_engine, checkfirst=True)
@@ -40,8 +39,8 @@ def _create_user(
         session.commit()
 
 
-def test_save_chart_data_entry_updates_existing_metric(tmp_path):
-    database_handler, _ = _load_test_managers(tmp_path)
+def test_save_chart_data_entry_updates_existing_metric(database_uri):
+    database_handler, _ = _load_test_managers(database_uri)
     snapshot_time = datetime(2026, 3, 15, 7, 34, tzinfo=timezone.utc)
 
     first_entry = ChartData.save_hourly_metric(
@@ -68,8 +67,8 @@ def test_save_chart_data_entry_updates_existing_metric(tmp_path):
     assert rows[0].metrics["count"] == 4
 
 
-def test_update_server_statistics_counts_users_without_name_error(tmp_path):
-    database_handler, background_manager = _load_test_managers(tmp_path)
+def test_update_server_statistics_counts_users_without_name_error(database_uri):
+    database_handler, background_manager = _load_test_managers(database_uri)
     now = datetime.now(timezone.utc)
 
     _create_user(
@@ -96,8 +95,8 @@ def test_update_server_statistics_counts_users_without_name_error(tmp_path):
     assert stats["users"]["recently_active"] == 1
 
 
-def test_update_online_users_chart_uses_real_hourly_snapshots(tmp_path):
-    database_handler, background_manager = _load_test_managers(tmp_path)
+def test_update_online_users_chart_uses_real_hourly_snapshots(database_uri):
+    database_handler, background_manager = _load_test_managers(database_uri)
     now = datetime.now(timezone.utc)
     yesterday_snapshot_time = (now - timedelta(days=1)).replace(
         hour=12, minute=0, second=0, microsecond=0

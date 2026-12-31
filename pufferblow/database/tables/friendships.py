@@ -75,12 +75,12 @@ class Friendships(Base):
     # `addressee_id` is the user it was sent to. Both stay set after
     # acceptance so the provenance ("you sent the request") survives.
     requester_id: Mapped[UUID] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
     )
     addressee_id: Mapped[UUID] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
     )

@@ -14,6 +14,7 @@ Files used by this flow:
 | Service            | Image / build              | Purpose                                                                |
 | ------------------ | -------------------------- | ---------------------------------------------------------------------- |
 | `postgres`         | `postgres:16-alpine`       | Primary datastore.                                                     |
+| `postgres-extensions` | `postgres:16-alpine`    | Enables `pg_stat_statements`, then exits.                              |
 | `memcached`        | `memcached:1.6-alpine`     | In-memory cache for hot read paths (Users, Server). Internal only.     |
 | `pufferblow-server`| `./Dockerfile`             | The Python/FastAPI API. Waits for postgres + memcached, exposes `:7575`. |
 | `media-sfu`        | media-sfu repo (Go SFU)    | WebRTC SFU. Waits for `pufferblow-server` health, exposes `:8787`.     |
@@ -110,6 +111,20 @@ Two named volumes:
 
 Back up both volumes regularly. Re-creating the stack without those
 volumes wipes user accounts, messages, and uploaded media.
+
+## Query statistics
+
+`pg_stat_statements` is on, so Postgres records how often each query runs and how long it takes. To see the ten
+that cost the most in total (use your `POSTGRES_USER` and `POSTGRES_DB` if you changed them):
+
+```bash
+docker compose -f docker-compose.prod.server.yml exec postgres psql -U pufferblow -d pufferblow -c \
+  "SELECT calls, round(total_exec_time) AS total_ms, round(mean_exec_time::numeric, 2) AS mean_ms, left(query, 100) AS query
+   FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 10"
+```
+
+`SELECT pg_stat_statements_reset()` starts the counts again. A stack that was already running needs `up -d` once
+more, which restarts Postgres.
 
 ## Healthchecks
 

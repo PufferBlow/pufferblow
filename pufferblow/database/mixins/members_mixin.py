@@ -25,7 +25,7 @@ def holds_role(role_id: str):
 def _state_conditions(now: datetime) -> dict:
     """What puts someone in each state. ``timed_out`` people are members too, so they are also ``active``."""
     banned = MemberRestrictions.banned_at.is_not(None)
-    active = and_(Users.membership_status == "active", ~banned)
+    active = and_(Users.membership_status.in_(("active", "federated")), ~banned)
     return {
         "active": active,
         "timed_out": and_(active, MemberRestrictions.timeout_until > now),

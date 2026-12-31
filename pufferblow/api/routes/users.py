@@ -182,7 +182,9 @@ async def signup_new_user(request: SignupRequest):
     _validate_username_format(request.username)
     _validate_password_strength(request.password)
 
-    if api_initializer.user_manager.check_username(request.username):
+    if api_initializer.user_manager.check_username(
+        request.username
+    ) or api_initializer.activitypub_manager.is_community_name(request.username):
         raise ApiError(
             ErrorCode.AUTH_USERNAME_TAKEN,
             details={"field": "username", "username": request.username},
@@ -191,7 +193,9 @@ async def signup_new_user(request: SignupRequest):
     # The server decides who comes in (open / invite code / request), the same way for everyone: this may raise.
     admission = JoinPolicy(api_initializer.database_handler).admit(request.invite_code)
 
-    user_data = api_initializer.user_manager.sign_up(
+    # Hashing the password takes a moment on purpose: off the event loop.
+    user_data = await run_in_threadpool(
+        api_initializer.user_manager.sign_up,
         username=request.username,
         password=request.password,
         membership_status=ACTIVE if admission == ACTIVE else PENDING,
@@ -381,7 +385,11 @@ async def edit_users_profile_route(request: EditProfileRequest):
         # Format check before uniqueness query — same cost-saving
         # ordering as the signup route.
         _validate_username_format(request.new_username)
-        if api_initializer.user_manager.check_username(username=request.new_username):
+        if api_initializer.user_manager.check_username(
+            username=request.new_username
+        ) or api_initializer.activitypub_manager.is_community_name(
+            request.new_username
+        ):
             raise ApiError(
                 ErrorCode.AUTH_USERNAME_TAKEN,
                 details={"field": "new_username", "username": request.new_username},
@@ -389,6 +397,7 @@ async def edit_users_profile_route(request: EditProfileRequest):
         api_initializer.user_manager.update_username(
             user_id=user_id, new_username=request.new_username
         )
+        api_initializer.activitypub_manager.announce_profile(user_id)
         return {"status_code": 200, "message": "username updated successfully"}
 
     if request.status is not None:
@@ -412,25 +421,27 @@ async def edit_users_profile_route(request: EditProfileRequest):
     if request.new_password is not None:
         # The current password is what stands between a stolen session token and a taken-over
         # account, so it is checked, not just required to be present.
-        if (
-            not request.old_password
-            or not api_initializer.user_manager.check_user_password(
-                user_id=user_id, password=request.old_password
-            )
+        if not request.old_password or not await run_in_threadpool(
+            api_initializer.user_manager.check_user_password,
+            user_id=user_id,
+            password=request.old_password,
         ):
             raise ApiError(
                 ErrorCode.AUTH_RESET_PASSWORD_WRONG,
                 message=f"Password change for {user_id} refused: current password missing or wrong",
                 details={"field": "old_password"},
             )
-        api_initializer.user_manager.update_user_password(
-            user_id=user_id, new_password=request.new_password
+        await run_in_threadpool(
+            api_initializer.user_manager.update_user_password,
+            user_id=user_id,
+            new_password=request.new_password,
         )
         return {"status_code": 200, "message": "Password updated successfully"}
 
     if request.about is not None:
         about = _checked_text("about", request.about, ABOUT_MAX)
         api_initializer.user_manager.update_user_about(user_id=user_id, new_about=about)
+        api_initializer.activitypub_manager.announce_profile(user_id)
         return {"status_code": 200, "message": "About updated successfully"}
 
     if request.pronouns is not None or request.custom_status is not None:
@@ -486,6 +497,7 @@ async def upload_user_avatar_route(
     avatar_url, is_duplicate = await api_initializer.user_manager.update_user_avatar(
         user_id=user_id, avatar_file=file
     )
+    api_initializer.activitypub_manager.announce_profile(user_id)
     # Return the LQIP URL alongside the full URL so the client can
     # immediately swap to a placeholder-with-blur render of the
     # just-uploaded avatar without a second profile fetch.
@@ -631,6 +643,7 @@ def update_profile_appearance_route(
         banner_url=plan.banner_url,
         profile_settings=new_settings,
     )
+    api_initializer.activitypub_manager.announce_profile(user_id)
     return {
         "status_code": 200,
         "message": "Appearance updated",
@@ -849,10 +862,14 @@ async def delete_account_route(request: DeleteAccountRequest) -> dict:
     users = api_initializer.user_manager
     if users.is_server_owner(user_id=user_id):
         raise ApiError(ErrorCode.ACCOUNT_OWNER_CANNOT_DELETE)
-    if not users.check_user_password(user_id=user_id, password=request.password):
+    if not await run_in_threadpool(
+        users.check_user_password, user_id=user_id, password=request.password
+    ):
         raise ApiError(ErrorCode.AUTH_INVALID_CREDENTIALS)
     username = api_initializer.database_handler.get_user(user_id=user_id).username
+    farewell = api_initializer.activitypub_manager.farewell(user_id)
     users.delete_account(user_id)
+    await farewell
     await api_initializer.websockets_manager.disconnect_user(user_id)
     api_initializer.database_handler.create_activity_audit_entry(
         ActivityAudit(

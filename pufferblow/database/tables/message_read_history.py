@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import ARRAY, JSON, DateTime, ForeignKey, String
+from sqlalchemy import ARRAY, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.database.tables.declarative_base import Base
@@ -16,13 +16,13 @@ class MessageReadHistory(Base):
     __tablename__ = "message_read_history"
 
     user_id: Mapped[UUID] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="CASCADE"),
         primary_key=True,
         nullable=False,
     )
     viewed_messages_ids: Mapped[list[str]] = mapped_column(
-        ARRAY(String).with_variant(JSON(), "sqlite"),
+        ARRAY(String),
         default=list,
         nullable=False,
     )

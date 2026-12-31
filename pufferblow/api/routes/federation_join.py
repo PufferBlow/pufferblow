@@ -332,5 +332,7 @@ def leave_server_route(auth_token: str = Body(..., embed=True)):
             message="This is your home server; there is nothing to leave.",
             details={"field": "auth_token"},
         )
-    database.set_membership_status(user_id, "remote")
+    follower = database.community_follower_of(user_id)
+    still_follows = follower is not None and follower["state"] == "member"
+    database.set_membership_status(user_id, "federated" if still_follows else "remote")
     return {"status_code": 200, "left": True}

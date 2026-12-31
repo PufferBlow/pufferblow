@@ -67,8 +67,12 @@ class ActivityPubFollow(Base):
 
     __tablename__ = "activitypub_follows"
     __table_args__ = (
+        # One row each way: following someone who follows you must not overwrite their follow.
         UniqueConstraint(
-            "local_actor_uri", "remote_actor_uri", name="uq_ap_follow_pair"
+            "local_actor_uri",
+            "remote_actor_uri",
+            "direction",
+            name="uq_ap_follow_direction",
         ),
     )
 

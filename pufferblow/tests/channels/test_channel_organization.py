@@ -55,18 +55,26 @@ def _channels(client: TestClient, token: str) -> dict[str, dict]:
 
 # ── categories ────────────────────────────────────────────────────
 
+#: What a new server starts with.
+DEFAULTS = ["Text Channels", "Voice Channels"]
 
-def test_categories_start_empty_and_are_listed_in_order(client: TestClient):
+
+def _names(client: TestClient, token: str) -> list[str]:
+    reply = client.get(CATS, params={"auth_token": token})
+    return [c["name"] for c in reply.json()["categories"]]
+
+
+def test_new_categories_are_listed_after_the_default_ones(client: TestClient):
     _, token = _user("owner", owner=True)
-    assert client.get(CATS, params={"auth_token": token}).json()["categories"] == []
+    assert _names(client, token) == DEFAULTS
 
     info, talk = _make_category(client, token, "Information"), _make_category(
         client, token, "Talk"
     )
 
     listed = client.get(CATS, params={"auth_token": token}).json()["categories"]
-    assert [c["name"] for c in listed] == ["Information", "Talk"]
-    assert [c["position"] for c in listed] == [0, 1]
+    assert [c["name"] for c in listed] == [*DEFAULTS, "Information", "Talk"]
+    assert [c["position"] for c in listed] == [0, 1, 2, 3]
     assert info["category_id"] != talk["category_id"]
 
 
@@ -101,10 +109,7 @@ def test_any_member_can_read_the_categories_but_only_editors_change_them(
         ).status_code
         == 403
     )
-    assert [
-        c["name"]
-        for c in client.get(CATS, params={"auth_token": owner}).json()["categories"]
-    ] == ["Talk"]
+    assert _names(client, owner) == [*DEFAULTS, "Talk"]
 
 
 def test_a_category_name_is_unique_trimmed_and_bounded(client: TestClient):
@@ -121,10 +126,7 @@ def test_a_category_name_is_unique_trimmed_and_bounded(client: TestClient):
     assert client.post(
         CATS, json={"auth_token": token, "name": "x" * 65}
     ).status_code in (400, 422)
-    assert (
-        client.get(CATS, params={"auth_token": token}).json()["categories"][0]["name"]
-        == "Talk"
-    )
+    assert _names(client, token) == [*DEFAULTS, "Talk"]
 
 
 def test_renaming_a_category_checks_for_clashes_and_missing_ids(client: TestClient):
@@ -161,11 +163,9 @@ def test_reordering_puts_the_named_first_and_keeps_the_rest_after(client: TestCl
     )
 
     assert reply.status_code == 200, reply.text
-    assert [x["name"] for x in reply.json()["categories"]] == ["C", "A", "B"]
-    assert [
-        x["name"]
-        for x in client.get(CATS, params={"auth_token": token}).json()["categories"]
-    ] == ["C", "A", "B"]
+    order = ["C", "A", *DEFAULTS, "B"]
+    assert [x["name"] for x in reply.json()["categories"]] == order
+    assert _names(client, token) == order
     assert b["category_id"]
 
 
@@ -198,12 +198,13 @@ def test_deleting_a_category_keeps_its_channels_uncategorised(client: TestClient
 # ── topic, category and position on a channel ─────────────────────
 
 
-def test_a_new_channel_has_no_category_topic_or_position(client: TestClient):
+def test_a_new_channel_is_in_the_default_category_with_no_topic(client: TestClient):
     owner, token = _user("owner", owner=True)
     created = _channel(owner)
     channel = _channels(client, token)[created]
+    text = client.get(CATS, params={"auth_token": token}).json()["categories"][0]
     assert (
-        channel["category_id"] is None
+        channel["category_id"] == text["category_id"]
         and channel["topic"] is None
         and channel["position"] == 0
     )
@@ -499,7 +500,7 @@ def test_a_pin_is_announced_and_an_unpin_too(client: TestClient):
     ]
 
 
-def test_the_migration_adds_the_columns_to_an_older_channels_table():
+def test_the_migration_adds_the_columns_to_an_older_channels_table(blank_engine):
     import importlib.util
     from pathlib import Path
 
@@ -518,8 +519,7 @@ def test_the_migration_adds_the_columns_to_an_older_channels_table():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    engine = sa.create_engine("sqlite://")
-    with engine.begin() as connection:
+    with blank_engine.begin() as connection:
         connection.execute(
             sa.text(
                 "CREATE TABLE channels (channel_id VARCHAR PRIMARY KEY, channel_name VARCHAR)"

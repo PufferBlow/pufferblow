@@ -17,7 +17,11 @@ from pufferblow.core.logger.msgs import debug, info
 
 # Encrypt manager
 from pufferblow.core.security.encrypt import Encrypt
-from pufferblow.core.security.password_digest import hash_password, verify_password
+from pufferblow.core.security.password_digest import (
+    hash_password,
+    is_digest,
+    verify_password,
+)
 
 # Database handler
 from pufferblow.database.database_handler import DatabaseHandler
@@ -137,7 +141,7 @@ class UserManager:
 
         Args:
             username (str): Unique username for the user account.
-            password (str): Plain text password (will be encrypted).
+            password (str): Plain text password (only its digest is stored).
             is_moderator (bool, optional): Make them a moderator. Defaults to False.
             is_owner (bool, optional): Set server owner privileges. Defaults to False.
 
@@ -173,9 +177,7 @@ class UserManager:
 
         new_user.user_id = uuid.UUID(user_id)  # Convert string UUID to UUID object
         new_user.username = username
-        new_user.password = (
-            password  # Pass plain password to be encrypted in DB handler
-        )
+        new_user.password = password  # Pass plain password to be hashed in DB handler
         new_user.raw_auth_token = auth_token
         new_user.auth_token = (
             auth_token  # Pass plain token to be encrypted in DB handler
@@ -264,19 +266,32 @@ class UserManager:
     def _password_matches(self, user_id, stored: str, given: str) -> bool:
         """Whether ``given`` is the password ``stored`` was made from.
 
-        On Postgres the stored value is encrypted and is decrypted to compare. The SQLite test database
-        has no keys, so it keeps a salted scrypt digest instead (see ``DatabaseHandler.sign_up`` and
-        ``security/password_digest.py``) and the comparison is made against that.
-        """
-        if self._is_sqlite():
-            return verify_password(stored, given)
-        decrypted = self._decrypt_data(
-            user_id=user_id, data=stored, associated_to="password"
-        )
-        return hmac.compare_digest(decrypted.encode(), given.encode())
+        Args:
+            user_id (str): Whose password it is.
+            stored (str): What the database holds.
+            given (str): The password being tried.
 
-    def _is_sqlite(self) -> bool:
-        return str(self.database_handler.database_engine.url).startswith("sqlite://")
+        Returns:
+            bool: True if it is the password.
+        """
+        if is_digest(stored):
+            return verify_password(stored, given)
+        # Only reached if the migration that hashes old passwords did not finish; hashed on the way through.
+        key = self.database_handler.get_keys_if_any(
+            user_id=user_id, associated_to="password"
+        )
+        if not stored or key is None:
+            return False
+        try:
+            decrypted = self.encrypt_manager.decrypt(
+                base64.b64decode(stored), key.key_value, key.iv
+            )
+        except ValueError:
+            return False
+        if not hmac.compare_digest(decrypted.encode(), given.encode()):
+            return False
+        self.update_user_password(user_id=user_id, new_password=given)
+        return True
 
     @staticmethod
     def _normalize_target_domain(target: str) -> str:
@@ -659,7 +674,7 @@ class UserManager:
         )
         if status == "pending":
             return ErrorCode.AUTH_MEMBERSHIP_PENDING
-        if status in ("denied", "remote"):
+        if status in ("denied", "remote", "federated"):
             return ErrorCode.AUTH_MEMBERSHIP_DENIED
         if status == "kicked":
             return ErrorCode.AUTH_MEMBERSHIP_REMOVED
@@ -807,32 +822,29 @@ class UserManager:
         from anything that mutates `users.roles_ids` or the privilege
         list inside one of the user's roles.
         """
-        database_uri = str(self.database_handler.database_engine.url)
-        if not database_uri.startswith("sqlite://"):
-            from pufferblow.core.cache.memcache import get_cache, user_privileges_key
+        from pufferblow.core.cache.memcache import get_cache, user_privileges_key
 
-            cache = get_cache(self.database_handler.config)
-            key = user_privileges_key(str(user_id))
-            cached = cache.get(key)
-            if cached is not None:
-                # Stored as a list (pickle-friendly) — rehydrate to a
-                # set for the caller's contract.
-                return set(cached)
+        cache = get_cache(self.database_handler.config)
+        key = user_privileges_key(str(user_id))
+        cached = cache.get(key)
+        if cached is not None:
+            # Stored as a list (pickle-friendly) — rehydrate to a
+            # set for the caller's contract.
+            return set(cached)
 
         privilege_ids = self._privileges_of(self.get_user_roles(user_id=user_id))
 
-        if not database_uri.startswith("sqlite://"):
-            from pufferblow.core.cache.memcache import (
-                get_cache,
-                jittered_ttl,
-                user_privileges_key,
-            )
+        from pufferblow.core.cache.memcache import (
+            get_cache,
+            jittered_ttl,
+            user_privileges_key,
+        )
 
-            get_cache(self.database_handler.config).set(
-                user_privileges_key(str(user_id)),
-                list(privilege_ids),
-                ttl=jittered_ttl(60),
-            )
+        get_cache(self.database_handler.config).set(
+            user_privileges_key(str(user_id)),
+            list(privilege_ids),
+            ttl=jittered_ttl(60),
+        )
 
         return privilege_ids
 
@@ -847,12 +859,6 @@ class UserManager:
         moderation routes call `invalidate_user_moderation_state(user_id)`, so a ban / unban / timeout / clear takes
         effect on the next request, not after the TTL.
         """
-        # SQLite (test harness) skips the cache — same rationale as
-        # database_handler.get_user.
-        database_uri = str(self.database_handler.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return moderation_state(self.database_handler.get_restriction(user_id))
-
         from pufferblow.core.cache.memcache import (
             get_cache,
             jittered_ttl,
@@ -879,9 +885,6 @@ class UserManager:
         timeout-cleared). Without this the cache would shadow the
         write for up to 60s.
         """
-        database_uri = str(self.database_handler.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return
         from pufferblow.core.cache.memcache import get_cache, moderation_state_key
 
         get_cache(self.database_handler.config).delete(
@@ -1242,27 +1245,13 @@ class UserManager:
         Returns:
             `None`.
         """
-        if self._is_sqlite():
-            # The test database keeps a digest and no keys (see `DatabaseHandler.sign_up`).
-            ciphered_new_password = hash_password(new_password)
-        else:
-            ciphered_new_password, key = self.encrypt_manager.encrypt(data=new_password)
-            ciphered_new_password = base64.b64encode(ciphered_new_password).decode(
-                "ascii"
-            )
-
-            key.user_id = user_id
-            key.associated_to = "password"
-
-            self.database_handler.update_key(key)
+        digest = hash_password(new_password)
         self.database_handler.update_user_password(
-            user_id=user_id, ciphered_new_password=ciphered_new_password
+            user_id=user_id, password_digest=digest
         )
 
         logger.info(
-            info.INFO_UPDATE_USER_PASSWORD(
-                user_id=user_id, hashed_new_password=ciphered_new_password
-            )
+            info.INFO_UPDATE_USER_PASSWORD(user_id=user_id, hashed_new_password=digest)
         )
 
     def _encrypt_data(
@@ -1280,18 +1269,6 @@ class UserManager:
         Returns:
             str: Encrypted version of the given `data`.
         """
-        # For SQLite tests, skip encryption and just return a hashed version
-        # since we don't have the keys table in test setup
-        database_uri = str(self.database_handler.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            import hashlib
-
-            # Return a base64-encoded hash for consistent format
-            hashed_data = hashlib.sha256(data.encode()).digest()
-            ciphered_data = base64.b64encode(hashed_data).decode("ascii")
-            logger.debug(f"DEBUG_{associated_to.upper()}_SIMULATED_ENCRYPTED")
-            return ciphered_data
-
         ciphered_data, key = self.encrypt_manager.encrypt(data)
 
         ciphered_data = base64.b64encode(ciphered_data).decode("ascii")
@@ -1311,12 +1288,6 @@ class UserManager:
                     auth_token=data, hashed_auth_token=ciphered_data, key=key
                 )
             )
-        elif key.associated_to == "password":
-            logger.debug(
-                debug.DEBUG_NEW_PASSWORD_HASHED(
-                    password=data, hashed_password=ciphered_data
-                )
-            )
 
         self.database_handler.save_keys(key=key)
 
@@ -1334,20 +1305,6 @@ class UserManager:
         Returns:
             str: The decrypted version of the `data`.
         """
-        # For SQLite tests, skip decryption and just return a hashed version of the data
-        # to match what we did in encryption, since we don't have keys
-        database_uri = str(self.database_handler.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-
-            # Decode the base64 hash back and return it (for testing purposes)
-            try:
-                base64.b64decode(data)
-                # Since SHA256 was used in encryption, we'll just return this as the "decrypted" form
-                logger.debug(f"DEBUG_{associated_to.upper()}_SIMULATED_DECRYPTED")
-                return data  # Return as-is for simplicity in tests
-            except Exception:
-                return data  # If decode fails, return as-is
-
         key = self.database_handler.get_keys(
             user_id=str(user_id), associated_to=associated_to
         )

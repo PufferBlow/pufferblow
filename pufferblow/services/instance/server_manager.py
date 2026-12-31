@@ -90,10 +90,7 @@ class ServerManager:
         # Initialize instance-scoped authorization data for every environment.
         self.database_handler.initialize_default_roles_and_privileges()
 
-        # Server settings are still skipped for SQLite test databases.
-        database_uri = str(self.database_handler.database_engine.url)
-        if not database_uri.startswith("sqlite://"):
-            self.database_handler.initialize_default_server_settings()
+        self.database_handler.initialize_default_server_settings()
 
     def update_server(
         self,

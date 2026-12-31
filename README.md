@@ -57,7 +57,7 @@ docker compose --env-file .env -f docker-compose.prod.server.yml up -d --build
 ```
 
 [Install your own server](docs/user/install.md) walks through each step, including running from source with Python
-3.11 or later and PostgreSQL 14 or later. The server does not terminate TLS, so put a reverse proxy in front of it.
+3.11.5 or later and PostgreSQL 14 or later. The server does not terminate TLS, so put a reverse proxy in front of it.
 
 ---
 

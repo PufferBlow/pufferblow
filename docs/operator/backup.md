@@ -14,12 +14,13 @@ others.
 | ----------------------------------- | ------------------------------------------------------------------------- | ------------ |
 | Postgres                            | Users, servers, channels, messages, roles, follows, ActivityPub state.    | ❌            |
 | File storage (local FS or S3)       | Uploaded images, video, generic files referenced by `file_objects` rows.  | ❌            |
-| `~/.pufferblow/config.toml`         | JWT/RTC/S3 secrets, encryption keys, instance ID, federation actor keys.  | ❌            |
+| `~/.pufferblow/config.toml`         | JWT/RTC/S3 secrets, file encryption key, instance ID, federation actor keys. | ❌          |
+| `~/.pufferblow/search.key`          | Key of the message search index.                                          | ✅ the index can be rebuilt |
 | Compose `.env`                      | Postgres password, TURN credentials, optional overrides.                  | ⚠️ rebuildable, but secrets-equivalent — back up like a credential file.|
 
-`config.toml` is the part operators most often forget. The message-at-rest
-encryption keys live there. If Postgres is intact but `config.toml` is
-gone, every message in the DB becomes unreadable ciphertext.
+`config.toml` is the part operators most often forget. It holds the key that
+decrypts stored files when `sse_enabled` is on. The keys that decrypt messages
+are in the database, so a database dump can read them: protect it accordingly.
 
 ---
 
@@ -186,7 +187,7 @@ half-restore.
 | ------------------------------------------- | --------------------------------------------------------------------------- |
 | VM destroyed; Postgres dump + config.toml safe | New VM, follow "Restore on a fresh host" above.                          |
 | Postgres corrupt; backups intact            | `docker compose down`, restore from dump per above, `docker compose up`.    |
-| `config.toml` lost; DB intact               | **Message contents permanently unrecoverable.** Issue new keys via setup; existing rows decrypt to garbage. Start over or accept the loss. |
+| `config.toml` lost; DB intact               | Run setup again against the same database. Files encrypted with its `sse_enabled` key cannot be read.     |
 | S3 bucket deleted; bucket versioning on     | Restore objects from previous versions (provider tooling).                  |
 | S3 bucket deleted; no versioning            | Files are gone. Postgres still has the `file_objects` rows pointing at nothing — those rows produce 404s on download. |
 | Single user accidentally deleted by admin   | No undo. Restore the most recent dump to a *staging* DB, dump just that user's rows, copy into prod.            |

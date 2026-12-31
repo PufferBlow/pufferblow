@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlalchemy as sa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import DBAPIError
@@ -46,12 +45,6 @@ def test_any_other_database_error_is_still_a_generic_server_error():
         and reply.json()["error_code"] == "server.internal_error"
     )
     assert "relation" not in reply.text
-
-
-def test_other_databases_are_left_alone():
-    engine = sa.create_engine("sqlite://")
-    with engine.begin() as connection:
-        db_rules.apply(connection)
 
 
 def test_every_rule_says_so_in_words_the_handler_can_find():

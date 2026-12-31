@@ -1,4 +1,3 @@
-from pathlib import Path
 from urllib.parse import quote
 
 import sqlalchemy
@@ -48,40 +47,37 @@ class Database:
             Engine: A database engine object.
         """
         engine_kwargs = {"url": self.database_uri}
-        if self.database_uri and str(self.database_uri).startswith("sqlite://"):
-            engine_kwargs["connect_args"] = {"check_same_thread": False}
-        else:
-            engine_kwargs.update(
-                {
-                    "pool_size": 20,
-                    "max_overflow": 10,
-                    "pool_recycle": 1800,  # recycle every 30 min
-                    "pool_timeout": 27,
-                    "pool_pre_ping": True,  # validate connection on checkout
-                    # TCP keepalives at the OS level. Without these, an idle
-                    # connection sitting between FastAPI and Postgres can be
-                    # silently killed by an intermediate firewall / NAT /
-                    # cloud load balancer after as little as 60s of silence,
-                    # producing "server closed the connection unexpectedly"
-                    # on the next query. pool_pre_ping only validates at
-                    # checkout — it can't help if the connection dies
-                    # mid-query. Keepalives close that gap by keeping the
-                    # TCP path warm.
-                    #
-                    # The values mirror what psycopg / libpq recommend for
-                    # cloud-hosted Postgres:
-                    #   keepalives=1                  enable
-                    #   keepalives_idle=30            send first probe after 30s idle
-                    #   keepalives_interval=10        probe interval
-                    #   keepalives_count=3            give up after 3 missed probes
-                    "connect_args": {
-                        "keepalives": 1,
-                        "keepalives_idle": 30,
-                        "keepalives_interval": 10,
-                        "keepalives_count": 3,
-                    },
-                }
-            )
+        engine_kwargs.update(
+            {
+                "pool_size": 20,
+                "max_overflow": 10,
+                "pool_recycle": 1800,  # recycle every 30 min
+                "pool_timeout": 27,
+                "pool_pre_ping": True,  # validate connection on checkout
+                # TCP keepalives at the OS level. Without these, an idle
+                # connection sitting between FastAPI and Postgres can be
+                # silently killed by an intermediate firewall / NAT /
+                # cloud load balancer after as little as 60s of silence,
+                # producing "server closed the connection unexpectedly"
+                # on the next query. pool_pre_ping only validates at
+                # checkout — it can't help if the connection dies
+                # mid-query. Keepalives close that gap by keeping the
+                # TCP path warm.
+                #
+                # The values mirror what psycopg / libpq recommend for
+                # cloud-hosted Postgres:
+                #   keepalives=1                  enable
+                #   keepalives_idle=30            send first probe after 30s idle
+                #   keepalives_interval=10        probe interval
+                #   keepalives_count=3            give up after 3 missed probes
+                "connect_args": {
+                    "keepalives": 1,
+                    "keepalives_idle": 30,
+                    "keepalives_interval": 10,
+                    "keepalives_count": 3,
+                },
+            }
+        )
 
         database_engine = sqlalchemy.create_engine(**engine_kwargs)
         self.database_engine = database_engine
@@ -97,14 +93,7 @@ class Database:
         call this codebase used to depend on. The implementation here is
         deliberately narrow:
 
-          - SQLite: any URI maps to a file path on disk (or `:memory:`).
-            `:memory:` always counts as existing because SQLAlchemy will
-            materialize it on connect. A file URI exists iff the path
-            does. Importantly we DO NOT touch the connect path for
-            SQLite — opening a non-existent file would create it,
-            which is the opposite of what an `exists` check should do.
-          - Postgres / other servers: try a connect with a 5-second
-            timeout. If it succeeds the database is reachable AND
+          - Try a connect with a 5-second timeout. If it succeeds the database is reachable AND
             present. If the server is up but the DB is missing
             (Postgres `3D000`), the connect raises `OperationalError`
             with a recognisable SQLSTATE, which we map to False.
@@ -119,16 +108,7 @@ class Database:
         from sqlalchemy import create_engine
         from sqlalchemy.exc import OperationalError
 
-        if database_uri.startswith("sqlite"):
-            # `sqlite:///` then path. `:memory:` is special — SQLAlchemy
-            # will create the in-memory store on first connect, so we
-            # treat it as existing.
-            tail = database_uri.split(":///", 1)[-1]
-            if tail in ("", ":memory:"):
-                return True
-            return Path(tail).is_file()
-
-        # Server-backed engines: short-lived engine, no pooling. The
+        # A short-lived engine, no pooling. The
         # connect probe is the truth — SQLAlchemy raises with a
         # SQLSTATE we can read.
         engine = create_engine(database_uri, connect_args={"connect_timeout": 5})

@@ -863,13 +863,10 @@ Returns:
 }
 ```
 
-On Postgres this is a ranked full-text search (`simple` configuration,
-whole words, no substring or prefix matching) that returns up to
-`limit` matches (default 20, max 50) and always reports
-`truncated_scan: false`. Only the SQLite test harness falls back to a
-decrypt-and-substring scan of the newest `scan_limit` messages (default
-1000, max 5000), where `truncated_scan: true` means older messages were
-not searched.
+The search finds messages that have every word of `q` (whole words in any case, no substring or prefix matching)
+and returns up to `limit` of them (default 20, max 50), newest first. With filters and no `q`, the newest
+`scan_limit` messages are read instead (default 1000, max 5000), and `truncated_scan: true` means older ones were
+not.
 
 #### Search filters
 
@@ -931,7 +928,7 @@ PUT    /api/v1/dms/conversations/{conversation_id}/messages/{message_id}/pin?aut
 DELETE /api/v1/dms/conversations/{conversation_id}/messages/{message_id}/pin?auth_token=<token>
 ```
 
-- **Search** works the same way as channel search (ranked full-text on Postgres), with the same limits
+- **Search** works the same way as channel search (whole words, newest first), with the same limits
   (`q` 2 to 256 characters when given, `limit` 1 to 50) and the filters above. The response is
   `{ messages, query, scanned, truncated_scan }`.
 - **Pins**: either person may pin or unpin (there are no moderators in a private conversation). Both calls are

@@ -29,7 +29,7 @@ is covered in [the operator guide](../operator/federation.md), and the exact wir
   chat goes beyond what it describes.
 - **Off by default.** No channel leaves the server unless its owner turns that on.
 - **Only the server federates.** The web and desktop client and the SDK talk to their own server over REST and the
-  WebSocket. `media-sfu` never talks to another instance.
+  WebSocket. `media-sfu` never talks to another instance today; [that is planned to change](#voice-across-servers).
 
 # Part 1: today
 
@@ -39,15 +39,17 @@ is covered in [the operator guide](../operator/federation.md), and the exact wir
 |---|---|---|
 | Finding a person | works | WebFinger `acct:name@host`, then the actor document |
 | Describing a server | works | NodeInfo 2.0, and `/ap/actor` |
-| Follow and unfollow | works, follows are accepted automatically | `Follow`, `Accept`, `Undo`; an incoming `Reject` is honoured |
+| Follow and unfollow | works, accepted automatically unless the person chooses to approve | `Follow`, `Accept`, `Undo`; an incoming `Reject` is honoured |
 | Direct messages: send, edit, delete | works | `Create`, `Update`, `Delete` of a `Note` |
 | Replies, forwards, attachments | works | `inReplyTo`, `pufferblow:forwardedFrom`, `Document` |
 | Reactions on direct messages | works | `Like` with the emoji in `content`, and `Undo` |
 | Pings | works, Pufferblow only | `Ping`, `PingAck` |
+| The community: find it, follow it, leave it, member list | works | `Group` at `/ap/community`, [below](#the-community); off until the owner turns it on |
 | Joining a server with a home identity | works, Pufferblow only | signed assertion, [below](#joining-with-a-home-identity) |
 | Channels and channel messages | not federated | |
 | Voice and calls | not federated | calls work between people on one server |
-| Profile changes, account deletion or move | not sent or handled | a cached actor is refetched after an hour |
+| Profile changes and account deletion | works | `Update` and `Delete` of the `Person` |
+| Account move | not handled | no `Move` |
 | Block and report between servers | not implemented | no `Block` or `Flag` |
 
 ## Actors, discovery and endpoints
@@ -56,18 +58,30 @@ is covered in [the operator guide](../operator/federation.md), and the exact wir
 |---|---|---|---|
 | A user | `Person` | `/ap/users/{user_id}` | RSA 2048, made when first needed |
 | The server | `Application` | `/ap/actor` | its own; signs what the server fetches |
+| The community | `Group` | `/ap/community` | its own |
 
 A person from elsewhere is cached as a remote actor and gets a local placeholder ("shadow") user, so that messages,
 reactions and membership can refer to them like anyone else.
 Until they join, that account is only a record: it has no actor here and WebFinger does not answer for it.
+Its bio and picture are copied from their server and follow their changes. The name stays `fedi_…`: there is no
+separate display name. The picture is linked, not copied, like attachments, so a client fetches it from their server.
+When they delete their account the record is erased, unless they are a member who signs in here.
+
+A person who chooses to approve followers (`PUT /api/v1/federation/followers/approval`) answers them under
+`/api/v1/federation/followers/requests`. There is no client screen for this yet.
+
+Changes and deletions go to followers, the people they follow and those they have exchanged messages with. A deletion
+is sent once, at once: a server that is down then does not hear of it.
 
 | Endpoint | Purpose | Who may read |
 |---|---|---|
 | `/.well-known/webfinger`, `/.well-known/nodeinfo`, `/nodeinfo/2.0` | discovery | anyone |
 | `/ap/users/{id}`, `/followers`, `/following`, `/outbox` | actor and collections; the outbox is always empty | anyone |
 | `/ap/actor`, `/ap/actor/outbox` | the server's actor | anyone |
+| `/ap/community`, `/outbox` | the community; the outbox is empty | anyone, once it is on |
+| `/ap/community/followers`, `/moderators` | members and moderators | anyone sees how many; names need a signed `GET` from a member's server |
 | `/ap/objects/{id}`, `/ap/activities/{id}` | what was sent | a signed `GET` by someone it was sent to |
-| `/ap/inbox`, `/ap/users/{id}/inbox` | delivery | signed `POST` |
+| `/ap/inbox`, `/ap/users/{id}/inbox`, `/ap/community/inbox` | delivery | signed `POST` |
 
 The public address comes from the instance's own name (`public_host`, `public_scheme`), never from a request.
 
@@ -113,6 +127,29 @@ an assertion (60 seconds, one use, one audience), signed with their actor's key,
 joined, which checks it against the actor document. The join policy (open, invite or approval) applies, and the person
 then holds a normal session there. Code: `federation/identity_assertion.py`, `api/routes/federation_join.py`.
 
+## The community
+
+The owner turns it on and picks its name (`PUT /api/v1/federation/community`; `community@host` unless changed). The
+name is one no person has, and nobody can sign up with it or rename to it. There is no client screen for this yet.
+
+A `Follow` sent to it is answered by the join mode:
+
+| Join mode | Answer |
+|---|---|
+| open | `Accept` |
+| request | waits in the same list of join requests as everyone else; `Accept` or `Reject` when a moderator decides |
+| invite only | `Reject`, until a `Follow` can carry an invite (step 5) |
+
+A banned or removed person gets `Reject`. `Undo` of the `Follow` ends the membership. Kicking or banning sends a
+`Reject` from the community; lifting it does not add them back, they follow again. Switching the community off stops
+new members and leaves the existing ones.
+
+Someone here only by following has the membership status `federated`: they are listed with the other members and can
+be removed or banned, but cannot sign in, and get no actor here. Channels are not federated yet, so following gets them
+nothing but a place in the member list.
+
+The member list holds everyone who is a member, however they joined. Code: `federation/activitypub/community.py`.
+
 ## Code
 
 | Where | What |
@@ -121,10 +158,10 @@ then holds a normal session there. Code: `federation/identity_assertion.py`, `ap
 | `federation/activitypub/activitypub_manager.py` | `ActivityPubManager`, assembled from the modules below |
 | `addresses`, `actors`, `remote`, `peer` | our addresses and actors; other people's |
 | `inbox`, `delivery`, `http_signatures` | receiving, sending, signing |
-| `follows`, `direct_messages`, `conversations`, `reactions`, `calls`, `pings` | the rules, one module per feature |
+| `follows`, `community`, `profiles`, `direct_messages`, `conversations`, `reactions`, `calls`, `pings` | the rules, one module per feature |
 | `events`, `dialects/` | what happened and what is asked for; how each kind of server writes and reads it |
 | `content`, `vocabulary`, `published` | text as HTML and back; the namespace; serving what was sent |
-| `database/tables/activitypub.py` | actors, follows, inbox, outbox, deliveries |
+| `database/tables/activitypub.py`, `community.py` | actors, follows, inbox, outbox, deliveries; the community |
 
 **Tests:** `pufferblow/tests/federation/` for each rule, and `scripts/run_federation_test.py`, which runs two real
 servers and is part of CI. Nothing has yet been tested against other software running live.
@@ -133,11 +170,9 @@ servers and is part of CI. Nothing has yet been tested against other software ru
 
 | Gap | Effect | Step |
 |---|---|---|
-| Follows are accepted automatically | no way to approve or refuse a follower | 3 |
-| Remote profiles are not copied to the shadow user | people from elsewhere appear as `fedi_name_…` with default art | 3 |
-| Profile changes, deletion and account moves are not federated | other servers keep stale or orphaned accounts | 3 |
-| Mentions of others inside a message are not turned into `Mention` tags | they are plain text to the receiver | 3 |
-| WebFinger ignores the host asked for | a lookup for `name@elsewhere` here answers for our `name` | 3 |
+| People from elsewhere have no display name | they appear as `fedi_name_…` | later |
+| `Move` is not handled | someone who moves their account is a stranger at the new address | later |
+| Mentions of others inside a message are not turned into `Mention` tags | they are plain text to the receiver | 4 |
 | Only draft-cavage with RSA | newer signature schemes are refused | 6 |
 | No group direct messages between servers | a direct message has two people | later |
 | Peer switches `voice` and `discover` do nothing | they are only recorded | 4 |
@@ -214,6 +249,9 @@ and only `standard` exists. A dialect that needs extra properties on an actor or
 - **Extra properties are additive.** Harmony's channel list on the `Group` document would be ignored by everyone else.
 - **Signatures are pluggable** in `trust`: draft-cavage RSA now, RFC 9421 next, Ed25519 when a target needs it (also what
   FEP-8b32 object proofs use, which would let a relayed activity be verified on its own).
+
+**Mentions** become `Mention` tags when channels federate (step 4), not in direct messages: other software shows a
+direct message to everyone it mentions, so tagging a third person would let them read it.
 
 ## Flows
 
@@ -299,8 +337,8 @@ server.**
 | [Shoot](https://github.com/MaddyUnderstars/shoot) | server `Organization`, channel `Group` | direct messages and invites only | not planned until a FEP settles the server model |
 | [Pīna'i](https://github.com/Pina-i/pinai) | federates identity; Ed25519; encrypted DMs | none yet | needs Ed25519 and MLS; revisit with our own encryption |
 
-Lemmy-style communities are forums of titled posts, not chat, and are not a target. Voice does not federate: members
-use the host directly.
+Lemmy-style communities are forums of titled posts, not chat, and are not a target. Voice is not part of ActivityPub; what is
+planned for it is under [Voice across servers](#voice-across-servers).
 
 ## Security rules
 
@@ -321,14 +359,58 @@ the ordinary membership status and roles, so permissions need no second system.
 
 | Change | For |
 |---|---|
-| community actor row (local, no user) | the `Group` and its key |
+| community actor row (local, no user); `community_settings` | the `Group`, its key and the owner's switch (done) |
 | `channels.federation`: `local`, `federated`, `public` | visibility |
-| membership records how it was made (identity, `Follow`, `Join`) | leaving and relaying |
+| `community_followers`, and the `federated` membership status | who joined by `Follow`: leaving, removal, and later relaying (done) |
 | `peer_instances.software` picks the dialect | already stored |
+
+## Bans across servers
+
+Decided, not built. It comes after step 3 and before step 4.
+
+1. **A home server's ban** marks the person's actor `suspended` (as Mastodon does) and tells the servers that know
+   them, which means recording which servers a person has joined. **A visited server's ban** is reported to the home
+   server, which passes it on to the others.
+2. Each server records a **flag**: who banned, and when. One person can have several, one per server.
+3. Moderators are told, see the flags in the member list, and can ban here or dismiss.
+4. **Nothing happens by itself.**
+5. An unban clears that server's flag. A ban made here stays until it is lifted here.
+6. A message missed from the home server is caught by rereading the profile when a session is renewed, at most hourly.
+
+The banning moderator may attach a note to share; nothing is shared otherwise. A passed-on ban reads "reported by their
+home server". The person does not see flags. A dishonest server can send false ones, which is why nothing is automatic,
+and other software understands only the suspension from home.
+
+## Voice across servers
+
+Planned, not built. Today each room lives on one `media-sfu` of the host's own, and everyone connects to it. On a
+server in Europe, two people in the US hear each other after their audio has crossed the Atlantic twice. Text does not
+suffer the same way.
+
+It is built in three stages, each useful on its own:
+
+| Stage | Work | What it gains |
+|---|---|---|
+| A | The owner picks a region for each voice channel, among their own SFUs | a room of mostly US members runs in the US |
+| B | An owner's SFUs forward a room's media to each other; each person connects to the nearest | audio between two people in one region stays there; between regions it crosses once |
+| C | A server borrows the SFUs of another server, placed by region | the same, without running machines on every continent |
+
+- **Today** the control plane can prefer an SFU by region, but nothing gives it one: a new room goes to the least busy
+  SFU wherever it is. Stage A closes that.
+- **Stage B** is mostly work in `media-sfu`: forwarding between SFUs, participant events from several of them for one
+  room, and what happens when one drops out.
+- **Stage C** needs trust that A and B do not. An SFU can read the media passing through it (this is not end-to-end
+  encryption), and sees the address of everyone connected. So:
+  - both owners turn it on, per server, with the peer `voice` switch that is recorded today and does nothing;
+  - people in a voice channel can see whose SFU carries it;
+  - a borrowed SFU accepts join tokens from the borrowing server, where today it answers to one server only;
+  - the lender limits how much it carries, since it pays the bandwidth.
+
+A and B are done first. Members still sign in to the host, and the host still decides who may speak.
 
 ## Beyond ActivityPub
 
-- **Voice** does not federate. Members who joined with a home identity use the host's voice channels directly.
+- **Voice** does not go over ActivityPub. See [Voice across servers](#voice-across-servers).
 - **End-to-end encryption** is on the [roadmap](../roadmap.md), not built. When it is, encrypted channels stay `local`
   until there is an agreed way to share keys between servers.
 - **Versioning:** the namespace is `https://pufferblow.space/ns/v1#` and changes only if a term changes meaning. New
@@ -342,7 +424,7 @@ Each step is useful on its own and ends with something that can be shown.
 |---|---|---|---|
 | 1 | Direct messages that other software reads: HTML, mentions, attachments, fetchable IDs, profiles, content type | a round trip with Mastodon looks right both ways | code merged; **not yet tried against a live Mastodon** |
 | 2 | Split into core and dialects, no behaviour change | the two-server test passes unchanged | done |
-| 3 | `Group` actor, discovery, join, leave, member list, and the account gaps above | Mitra or the Matrix bridge can join | next |
+| 3 | `Group` actor, discovery, join, leave, member list, and the account gaps above | Mitra or the Matrix bridge can join | done, apart from `Move` and display names; **not yet tried against either** |
 | 4 | Channel visibility, posting, relays, edits, deletions, reactions, moderation | the five checks from [#373](https://github.com/PufferBlow/pufferblow/issues/373): join, post, receive, member list, leave | |
 | 5 | Invites (FEP-bebd), permissions (FEP-5219), public channels, `mastodon` dialect | a Mastodon user reads and replies in a public channel | |
 | 6 | `harmony` dialect, newer signatures; propose a FEP for chat channels | a Harmony user joins and chats | |

@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.config.config_model import instance_id_of
 from pufferblow.core.errors import ApiError
-from pufferblow.database.tables.declarative_base import Base
 from pufferblow.federation.activitypub.activitypub_manager import ActivityPubManager
 from pufferblow.federation.identity_assertion import (
     AssertionInvalid,
@@ -26,15 +25,7 @@ HOME = "home.example:7001"
 
 @pytest.fixture(autouse=True)
 def _activitypub_tables(client):
-    """The SQLite test database has no ActivityPub tables; joining from another server stores the person's actor."""
-    import pufferblow.database.tables.activitypub  # noqa: F401
-
-    Base.metadata.create_all(
-        api_initializer.database_handler.database_engine,
-        tables=[
-            t for t in Base.metadata.sorted_tables if t.name.startswith("activitypub")
-        ],
-    )
+    """Joining from another server needs federation on."""
     api_initializer.database_handler.set_federation_mode("open")
     api_initializer.database_handler.set_join_mode("open")
     yield
@@ -809,13 +800,12 @@ def test_someone_who_left_is_refused_by_the_older_checks_too(
     assert refused is not None and refused.status_code == 403
 
 
-def test_the_admin_role_is_retired_and_its_holders_become_moderators():
+def test_the_admin_role_is_retired_and_its_holders_become_moderators(blank_engine):
     import sqlalchemy as sa
 
     from pufferblow.database.schema import retire_admin
 
-    engine = sa.create_engine("sqlite://")
-    with engine.begin() as conn:
+    with blank_engine.begin() as conn:
         conn.execute(
             sa.text("CREATE TABLE roles (role_id TEXT PRIMARY KEY, role_name TEXT)")
         )
@@ -851,13 +841,12 @@ def test_the_admin_role_is_retired_and_its_holders_become_moderators():
         }
 
 
-def test_a_custom_role_with_the_retired_id_is_left_alone():
+def test_a_custom_role_with_the_retired_id_is_left_alone(blank_engine):
     import sqlalchemy as sa
 
     from pufferblow.database.schema import retire_admin
 
-    engine = sa.create_engine("sqlite://")
-    with engine.begin() as conn:
+    with blank_engine.begin() as conn:
         conn.execute(
             sa.text("CREATE TABLE roles (role_id TEXT PRIMARY KEY, role_name TEXT)")
         )

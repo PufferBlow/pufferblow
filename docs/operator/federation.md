@@ -18,7 +18,9 @@ For deployment basics see [Docker](docker.md).
 | WebFinger discovery (`@user@instance.tld`)     | ✅      | Standard `acct:` resource.                                 |
 | Actor document (`/ap/users/{user_id}`)         | ✅      | Person type with public key, inbox, outbox.                |
 | Inbox / shared inbox                           | ✅      | `/ap/users/{id}/inbox` + `/ap/inbox`.                      |
-| Follow / Accept flow                           | ✅      | Auto-accepts incoming follows (no approval UI yet).      |
+| Follow / Accept flow                           | ✅      | Accepted automatically unless the person chooses to approve (API only). |
+| Profile changes and account deletion           | ✅      | Sent and applied. Account moves are not handled.           |
+| Community other software can follow            | ✅      | Off by default; the owner turns it on with `PUT /api/v1/federation/community`. See [the design](../developer/federation-architecture.md#the-community). |
 | Direct messages across instances               | ✅      | Wraps DM payloads as ActivityPub Create+Note.              |
 | Outbound delivery queue                        | ✅      | Stored in the database and retried for about three days, then marked failed. |
 | Inbound replay dedup                           | ✅      | UNIQUE constraint on remote activity URIs.                 |
@@ -29,7 +31,7 @@ For deployment basics see [Docker](docker.md).
 | Real-time channel federation                   | ⬜      | Not attempted — see "Latency expectations."                |
 
 If the `🟡` / `⬜` items are blockers for your threat model, defer
-running a publicly-federated instance until the follow-approval work in the [roadmap](../roadmap.md) lands.
+running a publicly-federated instance until the work in the [roadmap](../roadmap.md) lands.
 
 ---
 

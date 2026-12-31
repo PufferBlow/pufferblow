@@ -5,12 +5,14 @@
 - ``remote``: Other servers' actors: finding them, fetching them, checking their signatures.
 - ``inbox``: Receiving activities: handling each once, and handing it to the module for its type.
 - ``follows``: Follow, Accept, Reject and Undo.
+- ``community``: The server's ``Group`` actor, and who may join, leave or be removed.
 - ``direct_messages``: Direct messages: sending, editing, deleting, forwarding and receiving them.
 - ``published``: What was sent, served back at its ID to those it was sent to.
 - ``content``: Message text as HTML and back.
 - ``conversations``: Reading conversations back: their ids, their messages and the list of them.
 - ``reactions``: Reactions on direct messages (Like, and undoing it).
 - ``calls``: The record of a direct call in its conversation.
+- ``profiles``: Profiles that change and accounts that are deleted.
 - ``pings``: Ping and PingAck, which the ping manager handles.
 - ``events`` and ``dialects``: what happened, and how each kind of server writes and reads it.
 - ``delivery``: the queue that posts activities and retries them.
@@ -41,9 +43,11 @@ from pufferblow.services.users.user_manager import UserManager
 
 if TYPE_CHECKING:
     from pufferblow.services.pings.ping_manager import PingManager
+
 from pufferblow.federation.activitypub.actors import ActorMixin
 from pufferblow.federation.activitypub.addresses import AddressMixin
 from pufferblow.federation.activitypub.calls import CallMixin
+from pufferblow.federation.activitypub.community import CommunityMixin
 from pufferblow.federation.activitypub.conversations import ConversationMixin
 from pufferblow.federation.activitypub.dialects import Dialect, dialect_for_software
 from pufferblow.federation.activitypub.direct_messages import DirectMessageMixin
@@ -51,6 +55,7 @@ from pufferblow.federation.activitypub.events import Outbound
 from pufferblow.federation.activitypub.follows import FollowMixin
 from pufferblow.federation.activitypub.inbox import InboxMixin
 from pufferblow.federation.activitypub.pings import PingMixin
+from pufferblow.federation.activitypub.profiles import ProfileMixin
 from pufferblow.federation.activitypub.published import PublishedMixin
 from pufferblow.federation.activitypub.reactions import ReactionMixin
 from pufferblow.federation.activitypub.remote import RemoteActorMixin
@@ -68,6 +73,8 @@ class ActivityPubManager(
     ReactionMixin,
     CallMixin,
     PingMixin,
+    CommunityMixin,
+    ProfileMixin,
 ):
     """ActivityPub manager for cross-instance identity and direct messaging."""
 

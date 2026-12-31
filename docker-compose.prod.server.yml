@@ -22,6 +22,8 @@ services:
       # PUFFERBLOW_MEMCACHE_HOST in .env.
       PUFFERBLOW_MEMCACHE_HOST: ${PUFFERBLOW_MEMCACHE_HOST:-memcached}
       PUFFERBLOW_MEMCACHE_PORT: ${PUFFERBLOW_MEMCACHE_PORT:-11211}
+      # Key of the message search index. Left empty, one is made in the data volume.
+      PUFFERBLOW_SEARCH_KEY: ${PUFFERBLOW_SEARCH_KEY:-}
     volumes:
       - pufferblow_data:/root/.pufferblow
     depends_on:
@@ -86,6 +88,8 @@ services:
     image: postgres:16-alpine
     container_name: pufferblow-postgres
     restart: unless-stopped
+    # Query statistics. The library has to be loaded when Postgres starts; postgres-extensions then enables it.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-pufferblow}
       POSTGRES_USER: ${POSTGRES_USER:-pufferblow}
@@ -97,6 +101,23 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - pufferblow-server-net
+
+  # Runs on every `up` and exits. Unlike the scripts in /docker-entrypoint-initdb.d, which only run on an empty
+  # volume, this also reaches a database that already exists.
+  postgres-extensions:
+    image: postgres:16-alpine
+    restart: "no"
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-pufferblow}
+      PGUSER: ${POSTGRES_USER:-pufferblow}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-c", "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"]
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - pufferblow-server-net
 

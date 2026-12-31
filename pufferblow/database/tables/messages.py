@@ -19,16 +19,13 @@ class Messages(Base):
 
     # Composite btree for keyset pagination (channel_id, sent_at,
     # message_id). Declared here so `create_all` builds it on fresh
-    # installs of both dialects; the idempotent migration in
+    # installs; the idempotent migration in
     # `DatabaseHandler._apply_messages_scaleout_migration` also issues a
     # `CREATE INDEX IF NOT EXISTS` so upgrading instances pick it up.
     #
     # The GIN index on `search_tokens` is deliberately NOT declared
     # here — its DDL (`USING gin`, partial `WHERE search_tokens IS NOT
-    # NULL`) is Postgres-only and SQLAlchemy would attempt to render it
-    # on SQLite too. The migration helper creates it explicitly on
-    # Postgres; SQLite uses the in-Python substring fallback and never
-    # needs a search index.
+    # NULL`) is left to the migration helper.
     __table_args__ = (
         Index(
             "ix_messages_channel_sent_at_msg",
@@ -43,7 +40,7 @@ class Messages(Base):
     raw_message: str | None = None
 
     sender_id: Mapped[UUID] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="CASCADE"),
         index=True,
         nullable=False,
@@ -101,17 +98,10 @@ class Messages(Base):
         DateTime(timezone=True), nullable=True, index=True
     )
 
-    # Server-side ranked-search column. Populated from plaintext at write
-    # time (see `MessagesManager._build_message_record`), kept NULL on
-    # SQLite (the test harness uses the in-Python fallback). The GIN index
-    # in __table_args__ is filtered on `IS NOT NULL` so it stays small on
-    # instances that haven't yet backfilled historic rows.
-    #
-    # `TSVECTOR` is Postgres-only; we declare a `String` fallback for
-    # SQLite so the column exists in both dialects (the SQLite path never
-    # writes to it).
+    # Search index: keyed hashes of the message's words (see core/security/search_index.py), written when the
+    # message is. The GIN index is filtered on `IS NOT NULL` so it stays small.
     search_tokens: Mapped[str | None] = mapped_column(
-        TSVECTOR().with_variant(String, "sqlite"),
+        TSVECTOR(),
         nullable=True,
     )
 

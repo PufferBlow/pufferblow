@@ -196,13 +196,14 @@ def test_nobody_can_sign_up_as_a_deleted_account(client: TestClient):
     assert renamed.status_code in (400, 422), renamed.text
 
 
-def test_the_privilege_to_remove_people_is_given_to_moderators_on_existing_servers():
+def test_the_privilege_to_remove_people_is_given_to_moderators_on_existing_servers(
+    blank_engine,
+):
     import sqlalchemy as sa
 
     from pufferblow.database.schema import join_access
 
-    engine = sa.create_engine("sqlite://")
-    with engine.begin() as conn:
+    with blank_engine.begin() as conn:
         conn.execute(
             sa.text(
                 "CREATE TABLE privileges (privilege_id TEXT PRIMARY KEY, privilege_name TEXT, category TEXT, created_at TEXT)"
