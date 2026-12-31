@@ -317,8 +317,9 @@ New files are written in the `PBSE2` format (see
 open and are left as they are. **An earlier release cannot read `PBSE2` files**, so going back to one after files
 have been uploaded loses access to them there.
 
-Choose `sse_enabled` before the first upload: with it on, files stored unencrypted are refused, and with it off,
-encrypted files are served still encrypted.
+`sse_enabled` can be turned on or off at any time. It decides how new files are written; existing ones are not
+converted, and each is read the way it was stored. Keep `sse_key` in `config.toml` after turning encryption off, or
+the files encrypted until then cannot be opened.
 
 ---
 
