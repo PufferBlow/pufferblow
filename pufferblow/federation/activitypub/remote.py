@@ -343,17 +343,36 @@ class RemoteActorMixin:
         Always required, whatever ``require_http_signatures`` says: what is asked for is private. The signer is
         checked against the readers before their key is looked up, so a stranger cannot make us fetch anything.
         """
-        from pufferblow.federation.activitypub.http_signatures import (
-            SignatureVerificationError,
-            signer_of,
-            verify_request,
-        )
+        from pufferblow.federation.activitypub.http_signatures import signer_of
 
         signer = signer_of(headers.get("signature", ""))
         if signer not in readers:
             raise ValueError("not signed by someone it was sent to")
         if not self.peer_policy.decide_inbound(host_of(signer)).allowed:
             raise ValueError("that server is refused")
+        await self._verify_get_signature(signer, path, headers)
+
+    async def verify_peer_signature(self, *, path: str, headers) -> None:
+        """Whether a ``GET`` is signed by an instance this one federates with, or raise ``ValueError``.
+
+        Unlike an ordinary fetch this never takes on a new peer: asking does not make anyone one.
+        """
+        from pufferblow.federation.activitypub.http_signatures import signer_of
+
+        signer = signer_of(headers.get("signature", ""))
+        peer = self.database_handler.get_peer(host_of(signer))
+        if peer is None or peer["status"] not in ("federating", "limited"):
+            raise ValueError("not an instance this one federates with")
+        if self.peer_policy.mode() == "closed":
+            raise ValueError("federation is closed")
+        await self._verify_get_signature(signer, path, headers)
+
+    async def _verify_get_signature(self, signer: str, path: str, headers) -> None:
+        from pufferblow.federation.activitypub.http_signatures import (
+            SignatureVerificationError,
+            verify_request,
+        )
+
         try:
             actor = await self.fetch_remote_actor(actor_uri=signer)
             verify_request(

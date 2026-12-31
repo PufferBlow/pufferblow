@@ -123,6 +123,7 @@ def list_peers_route(auth_token: str):
         "modes": list(MODES),
         "counts": _counts(peers),
         "block_reasons": list(BLOCK_REASONS),
+        "blocklist_sharing": database.get_blocklist_sharing(),
         "peers": peers,
     }
 
@@ -147,6 +148,29 @@ def set_mode_route(
         mode=mode,
     )
     return {"status_code": 200, "mode": mode}
+
+
+@router.put("/blocklist-sharing", status_code=200)
+def set_blocklist_sharing_route(
+    auth_token: str = Body(..., embed=True), sharing: str = Body(..., embed=True)
+):
+    """Who may read the block list: ``private`` (the default), ``federating`` or ``public``."""
+    user_id = require_server_owner(auth_token)
+    database = api_initializer.database_handler
+    before = database.get_blocklist_sharing()
+    try:
+        database.set_blocklist_sharing(sharing)
+    except PeerError as exc:
+        raise _bad(exc) from exc
+    _audit(
+        "blocklist_sharing_changed",
+        user_id,
+        f"Block list sharing set to {sharing}",
+        f"The block list is now '{sharing}'.",
+        changes=changes_between({"sharing": before}, {"sharing": sharing}, ["sharing"]),
+        sharing=sharing,
+    )
+    return {"status_code": 200, "sharing": sharing}
 
 
 @router.post("/peers", status_code=201)
