@@ -13,6 +13,7 @@ from pufferblow.database.tables.peer_instances import (
 )
 from pufferblow.database.tables.users import Users
 from pufferblow.federation.peers import (
+    BLOCKLIST_SHARING,
     DEFAULT_MODE,
     MODES,
     STATUSES,
@@ -20,6 +21,9 @@ from pufferblow.federation.peers import (
     effective_policy,
     validate_policy,
 )
+
+#: The most blocks handed out, so the list stays small enough to be fetched.
+MAX_SHARED_BLOCKS = 5000
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -83,6 +87,42 @@ class DatabaseFederationMixin:
             else:
                 row.value = mode
             session.commit()
+
+    # ── the block list shown to others ─────────────────────────
+
+    def get_blocklist_sharing(self) -> str:
+        with self.database_session() as session:
+            row = session.get(FederationSettings, "blocklist_sharing")
+            if row is not None and row.value in BLOCKLIST_SHARING:
+                return row.value
+        return "private"
+
+    def set_blocklist_sharing(self, sharing: str) -> None:
+        if sharing not in BLOCKLIST_SHARING:
+            raise PeerError(
+                f"sharing must be one of {list(BLOCKLIST_SHARING)}.", "sharing"
+            )
+        with self.database_session() as session:
+            session.merge(FederationSettings(key="blocklist_sharing", value=sharing))
+            session.commit()
+
+    def shared_blocklist(self) -> list[dict]:
+        """What others may be told about the blocks here: never the owner's note or who made them."""
+        stmt = (
+            select(PeerInstances)
+            .where(PeerInstances.status == "blocked")
+            .order_by(PeerInstances.host)
+            .limit(MAX_SHARED_BLOCKS)
+        )
+        with self.database_session() as session:
+            return [
+                {
+                    "host": row.host,
+                    "reasons": list(row.block_reasons or []),
+                    "blocked_at": _iso(row.blocked_at),
+                }
+                for row in session.execute(stmt).scalars()
+            ]
 
     # ── peers ──────────────────────────────────────────────────
 

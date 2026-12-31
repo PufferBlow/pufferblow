@@ -26,6 +26,8 @@ STATUSES = ("federating", "pending", "limited", "blocked")
 MODES = ("open", "allowlist", "closed")
 POLICY_KEYS = ("media", "voice", "discover")
 DEFAULT_MODE = "open"
+#: Who may read this instance's block list: nobody, the instances it federates with, or anyone.
+BLOCKLIST_SHARING = ("private", "federating", "public")
 #: Why an instance can be blocked. A fixed list, so that block lists from different instances can be compared.
 BLOCK_REASONS = (
     "spam",
