@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -25,19 +26,34 @@ def _kept(url: str, media_type: str = "", name: str | None = None) -> dict | Non
 
 @pytest.fixture
 def their_server(monkeypatch):
-    """What the other server answers, and what it was asked."""
+    """What the other server answers, what it was asked, and whether the connection was closed."""
     asked = []
-    answer = {"status": 200, "type": "image/png", "content": b"picture", "headers": {}}
+    answer = {
+        "status": 200,
+        "type": "image/png",
+        "pieces": [b"pic", b"ture"],
+        "headers": {},
+        "closed": 0,
+    }
 
-    async def public_request(method, url, **options):
+    @asynccontextmanager
+    async def public_stream(method, url, **options):
         asked.append((method, url, options))
-        response = httpx.Response(
-            answer["status"],
-            headers={"content-type": answer["type"], **answer["headers"]},
-        )
-        return response, answer["content"]
 
-    monkeypatch.setattr(remote_files, "public_request", public_request)
+        async def pieces():
+            for piece in answer["pieces"]:
+                yield piece
+
+        try:
+            yield httpx.Response(
+                answer["status"],
+                headers={"content-type": answer["type"], **answer["headers"]},
+                content=pieces(),
+            )
+        finally:
+            answer["closed"] += 1
+
+    monkeypatch.setattr(remote_files, "public_stream", public_stream)
     return asked, answer
 
 
@@ -73,21 +89,50 @@ def test_the_instance_fetches_it_and_passes_ranges_on(client, their_server):
     assert reply.headers["content-range"] == "bytes 0-6/7"
     [(method, url, options)] = asked
     assert (method, url) == ("GET", THERE)
-    assert options["headers"] == {"Range": "bytes=0-6"}  # nothing about the reader
+    # nothing about the reader
+    assert options["headers"] == {"Accept-Encoding": "identity", "Range": "bytes=0-6"}
+    assert answer["closed"] == 1
 
 
-@pytest.mark.parametrize("media_type", ["image/svg+xml", "text/html"])
-def test_what_could_run_as_this_instance_is_only_downloaded(
-    client, their_server, media_type
-):
+def test_a_web_page_is_only_downloaded(client, their_server):
     _, answer = their_server
-    answer.update(type=media_type, content=b"<script>alert(1)</script>")
+    answer.update(type="text/html", pieces=[b"<script>alert(1)</script>"])
 
     reply = client.get(_kept(THERE)["url"])
 
     assert reply.headers["content-type"] == "application/octet-stream"
     assert reply.headers["content-disposition"] == "attachment"
     assert reply.headers["x-content-type-options"] == "nosniff"
+
+
+def test_a_drawing_is_shown_but_cannot_run_scripts(client, their_server):
+    _, answer = their_server
+    answer.update(type="image/svg+xml", pieces=[b"<svg/>"])
+
+    reply = client.get(_kept(THERE)["url"])
+
+    assert reply.headers["content-type"].startswith("image/svg+xml")
+    assert reply.headers["content-security-policy"].endswith("sandbox")
+
+
+def test_a_file_declared_too_large_is_refused(client, their_server):
+    _, answer = their_server
+    answer["headers"] = {"content-length": str(10**12)}
+
+    reply = client.get(_kept(THERE)["url"])
+
+    assert reply.status_code == 502
+    assert answer["closed"] == 1
+
+
+def test_a_file_that_turns_out_too_large_is_cut_off(client, their_server, monkeypatch):
+    _, answer = their_server
+    monkeypatch.setattr(api_initializer.storage_manager, "MAX_VIDEO_SIZE_MB", 0)
+    monkeypatch.setattr(api_initializer.storage_manager, "MAX_IMAGE_SIZE_MB", 0)
+
+    with pytest.raises(Exception, match="larger than allowed"):
+        client.get(_kept(THERE)["url"])
+    assert answer["closed"] == 1
 
 
 def test_only_addresses_the_instance_signed_are_fetched(client, their_server):
