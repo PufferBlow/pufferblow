@@ -20,7 +20,6 @@ from pufferblow.services.channels.channel_rules import (
 
 
 class SignupRequest(BaseModel):
-    """SignupRequest class."""
 
     username: str
     password: str
@@ -32,21 +31,18 @@ class SignupRequest(BaseModel):
 
 
 class SigninRequest(BaseModel):
-    """SigninRequest class."""
 
     username: str
     password: str
 
 
 class SigninQuery(BaseModel):
-    """SigninQuery class."""
 
     username: str = Field(min_length=1)
     password: str = Field(min_length=1)
 
 
 class AuthTokenQuery(BaseModel):
-    """AuthTokenQuery class."""
 
     auth_token: str = Field(min_length=1)
 
@@ -65,20 +61,17 @@ class JoinServerRequest(BaseModel):
 
 
 class RefreshTokenRequest(BaseModel):
-    """RefreshTokenRequest class."""
 
     refresh_token: str = Field(min_length=1)
 
 
 class DecentralizedChallengeRequest(BaseModel):
-    """DecentralizedChallengeRequest class."""
 
     auth_token: str = Field(min_length=1)
     node_id: str = Field(min_length=1, max_length=255)
 
 
 class DecentralizedVerifyRequest(BaseModel):
-    """DecentralizedVerifyRequest class."""
 
     challenge_id: str = Field(min_length=1)
     node_public_key: str = Field(min_length=1)
@@ -87,13 +80,11 @@ class DecentralizedVerifyRequest(BaseModel):
 
 
 class DecentralizedSessionIntrospectRequest(BaseModel):
-    """DecentralizedSessionIntrospectRequest class."""
 
     session_token: str = Field(min_length=1)
 
 
 class DecentralizedSessionRevokeRequest(BaseModel):
-    """DecentralizedSessionRevokeRequest class."""
 
     auth_token: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
@@ -105,21 +96,18 @@ class DecentralizedSessionRevokeRequest(BaseModel):
 
 
 class UserProfileRequest(BaseModel):
-    """UserProfileRequest class."""
 
     auth_token: str = Field(min_length=1)
     user_id: str | None = None  # Optional for current user profile
 
 
 class UserProfileQuery(BaseModel):
-    """UserProfileQuery class."""
 
     user_id: str = Field(min_length=1)
     auth_token: str = Field(min_length=1)
 
 
 class EditProfileRequest(BaseModel):
-    """EditProfileRequest class."""
 
     auth_token: str
     new_username: str | None = None
@@ -132,7 +120,6 @@ class EditProfileRequest(BaseModel):
 
 
 class EditProfileQuery(BaseModel):
-    """EditProfileQuery class."""
 
     auth_token: str = Field(min_length=1)
     new_username: str | None = None
@@ -143,20 +130,17 @@ class EditProfileQuery(BaseModel):
 
 
 class ResetTokenRequest(BaseModel):
-    """ResetTokenRequest class."""
 
     auth_token: str
     password: str
 
 
 class ListUsersRequest(BaseModel):
-    """ListUsersRequest class."""
 
     auth_token: str
 
 
 class ListUsersResponse(BaseModel):
-    """ListUsersResponse class."""
 
     status_code: int
     users: list[dict]  # Keep as dict for now since complex nested user structure
@@ -168,20 +152,17 @@ class ListUsersResponse(BaseModel):
 
 
 class ListChannelsRequest(BaseModel):
-    """ListChannelsRequest class."""
 
     auth_token: str
 
 
 class ListChannelsResponse(BaseModel):
-    """ListChannelsResponse class."""
 
     status_code: int
     channels: list = []  # Keep as list for now since complex nested channel structure
 
 
 class CreateChannelRequest(BaseModel):
-    """CreateChannelRequest class."""
 
     auth_token: str = Field(min_length=1)
     channel_name: str = Field(min_length=1)
@@ -232,7 +213,6 @@ class CategoryOrderRequest(BaseModel):
 
 
 class CreateChannelResponse(BaseModel):
-    """CreateChannelResponse class."""
 
     status_code: int
     message: str
@@ -240,7 +220,6 @@ class CreateChannelResponse(BaseModel):
 
 
 class CreateChannelQuery(BaseModel):
-    """CreateChannelQuery class."""
 
     auth_token: str = Field(min_length=1)
     channel_name: str = Field(min_length=1)
@@ -248,7 +227,6 @@ class CreateChannelQuery(BaseModel):
 
 
 class ChannelOperationsQuery(BaseModel):
-    """ChannelOperationsQuery class."""
 
     auth_token: str = Field(min_length=1)
     target_user_id: str = Field(min_length=1)
@@ -395,7 +373,6 @@ class MessageData(BaseModel):
 
 
 class LoadMessagesQuery(BaseModel):
-    """LoadMessagesQuery class."""
 
     auth_token: str = Field(min_length=1)
     page: int = Field(default=1, ge=1)
@@ -428,7 +405,6 @@ class SearchMessagesResponse(BaseModel):
 
 
 class SendMessageQuery(BaseModel):
-    """SendMessageQuery class."""
 
     auth_token: str = Field(min_length=1)
     message: str = Field(min_length=1)
@@ -460,7 +436,6 @@ class SendMessageForm(BaseModel):
     @field_validator("auth_token")
     @classmethod
     def validate_auth_token(cls, v):
-        """Validate auth token."""
         if not v or not v.strip():
             raise ValueError("auth_token cannot be empty")
         return v.strip()
@@ -468,7 +443,6 @@ class SendMessageForm(BaseModel):
     @field_validator("sent_at")
     @classmethod
     def validate_sent_at(cls, v):
-        """Validate sent at."""
         if v and v.strip():
             # Validate ISO timestamp format if provided
             try:
@@ -481,7 +455,6 @@ class SendMessageForm(BaseModel):
 
 
 class MessageOperationsQuery(BaseModel):
-    """MessageOperationsQuery class."""
 
     auth_token: str = Field(min_length=1)
     message_id: str = Field(min_length=1)
@@ -657,7 +630,6 @@ class UploadAuthForm(BaseModel):
     @field_validator("auth_token")
     @classmethod
     def validate_auth_token(cls, v):
-        """Validate auth token."""
         if not v or not v.strip():
             raise ValueError("auth_token cannot be empty")
         return v.strip()
@@ -669,28 +641,24 @@ class UploadAuthForm(BaseModel):
 
 
 class StorageFilesRequest(BaseModel):
-    """StorageFilesRequest class."""
 
     auth_token: str = Field(min_length=1)
     directory: str = Field(default="uploads", min_length=1)
 
 
 class StorageDeleteFileRequest(BaseModel):
-    """StorageDeleteFileRequest class."""
 
     auth_token: str = Field(min_length=1)
     file_url: str = Field(min_length=1)
 
 
 class StorageFileInfoRequest(BaseModel):
-    """StorageFileInfoRequest class."""
 
     auth_token: str = Field(min_length=1)
     file_url: str = Field(min_length=1)
 
 
 class CleanupOrphanedRequest(BaseModel):
-    """CleanupOrphanedRequest class."""
 
     auth_token: str = Field(min_length=1)
     subdirectory: str = Field(default="", min_length=0)
@@ -712,7 +680,6 @@ def _normalized_ip(value: str) -> str:
 
 
 class BlockIPRequest(BaseModel):
-    """BlockIPRequest class."""
 
     auth_token: str = Field(min_length=1)
     ip: str = Field(
@@ -727,7 +694,6 @@ class BlockIPRequest(BaseModel):
 
 
 class UnblockIPRequest(BaseModel):
-    """UnblockIPRequest class."""
 
     auth_token: str = Field(min_length=1)
     ip: str = Field(min_length=2, max_length=45)
@@ -739,7 +705,6 @@ class UnblockIPRequest(BaseModel):
 
 
 class ServerSettingsRequest(BaseModel):
-    """ServerSettingsRequest class."""
 
     auth_token: str = Field(min_length=1)
     server_name: str | None = None
@@ -762,7 +727,6 @@ class ServerSettingsRequest(BaseModel):
 
 
 class RunTaskRequest(BaseModel):
-    """RunTaskRequest class."""
 
     auth_token: str = Field(min_length=1)
     task_id: str = Field(min_length=1)
@@ -789,7 +753,6 @@ class BackupConfigRequest(BaseModel):
 
 
 class ChartRequest(BaseModel):
-    """ChartRequest class."""
 
     auth_token: str = Field(min_length=1)
     period: str | None = Field(
@@ -798,20 +761,17 @@ class ChartRequest(BaseModel):
 
 
 class UserStatusChartRequest(BaseModel):
-    """UserStatusChartRequest class."""
 
     auth_token: str = Field(min_length=1)
 
 
 class RecentActivityRequest(BaseModel):
-    """RecentActivityRequest class."""
 
     auth_token: str
     limit: int = 10
 
 
 class ServerLogsRequest(BaseModel):
-    """ServerLogsRequest class."""
 
     auth_token: str = Field(min_length=1)
     lines: int = Field(default=50, ge=1, le=1000)
@@ -823,14 +783,12 @@ class ServerLogsRequest(BaseModel):
 
 
 class RuntimeConfigRequest(BaseModel):
-    """RuntimeConfigRequest class."""
 
     auth_token: str = Field(min_length=1)
     include_secrets: bool = False
 
 
 class RuntimeConfigUpdateRequest(BaseModel):
-    """RuntimeConfigUpdateRequest class."""
 
     auth_token: str = Field(min_length=1)
     settings: dict[str, Any] = Field(default_factory=dict)

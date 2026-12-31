@@ -55,7 +55,6 @@ class PrivateNetworkAccessMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request, call_next):
-        """Dispatch."""
         is_pna_preflight = (
             request.method == "OPTIONS"
             and request.headers.get("access-control-request-private-network", "")

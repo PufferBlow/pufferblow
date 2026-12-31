@@ -80,7 +80,6 @@ class NotificationsManager:
     """Records and lists notifications. Stateless apart from its DB handler."""
 
     def __init__(self, database_handler: DatabaseHandler) -> None:
-        """Initialize the instance."""
         self.database_handler = database_handler
 
     # --- Recording -------------------------------------------------------

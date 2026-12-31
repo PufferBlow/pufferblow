@@ -51,10 +51,9 @@ class CommunityMixin:
                 "Use 2 to 32 letters, digits, dots, dashes or underscores."
             )
         host = self.canonical_base_url().split("://", 1)[-1]
-        usernames = {
-            str(item).lower() for item in self.database_handler.get_usernames()
-        }
-        if name == host or name in usernames:
+        if name == host or self.database_handler.username_exists(
+            name, ignore_case=True
+        ):
             raise ValueError(f"'{name}' is already in use here.")
         self.database_handler.set_community(enabled=enabled, name=name)
 

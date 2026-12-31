@@ -37,7 +37,7 @@ def is_digest(stored: str | None) -> bool:
     """Whether ``stored`` was made by :func:`hash_password` (encrypted passwords are plain base64, with no ``$``).
 
     Args:
-        stored (str | None): What the database holds for a password.
+        stored: What the database holds for a password.
 
     Returns:
         bool: True for a digest.
@@ -49,7 +49,7 @@ def hash_password(password: str) -> str:
     """The digest to store for ``password``.
 
     Args:
-        password (str): The password.
+        password: The password.
 
     Returns:
         str: The digest, with its salt and cost.
@@ -63,8 +63,8 @@ def verify_password(stored: str | None, given: str) -> bool:
     """Check a password in constant time.
 
     Args:
-        stored (str | None): The digest in the database.
-        given (str): The password being tried.
+        stored: The digest in the database.
+        given: The password being tried.
 
     Returns:
         bool: True if it is the password. Anything that is not a digest never matches.

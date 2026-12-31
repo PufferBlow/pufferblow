@@ -100,15 +100,12 @@ class AddressMixin:
         return f"{scheme}://{host}:{port}"
 
     def _actor_uri_for_user(self, user_id: str, base_url: str) -> str:
-        """Actor uri for user."""
         return f"{base_url}/ap/users/{user_id}"
 
     def _inbox_uri_for_user(self, user_id: str, base_url: str) -> str:
-        """Inbox uri for user."""
         return f"{base_url}/ap/users/{user_id}/inbox"
 
     def _outbox_uri_for_user(self, user_id: str, base_url: str) -> str:
-        """Outbox uri for user."""
         return f"{base_url}/ap/users/{user_id}/outbox"
 
     def _actor_uri_of(self, user_id: str) -> str:

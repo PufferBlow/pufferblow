@@ -130,12 +130,3 @@ def DEBUG_FETCH_USERS_ID(users_id) -> str:
     except TypeError:
         count = "?"
     return f"Fetched user ids: count={count}"
-
-
-def DEBUG_FETCH_USERNAMES(usernames) -> str:
-    """Log a username batch fetch with the count, not the full list."""
-    try:
-        count = len(usernames)
-    except TypeError:
-        count = "?"
-    return f"Fetched usernames: count={count}"

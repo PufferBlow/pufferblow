@@ -11,7 +11,6 @@ from pufferblow.database.tables.uuid_type import SA_UUID
 
 
 class Keys(Base):
-    """Keys class."""
 
     __tablename__ = "keys"
 
@@ -38,7 +37,6 @@ class Keys(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     def __repr__(self):
-        """Repr special method."""
         return (
             f"Keys(key_value={self.key_value!r}, iv={self.iv!r}, "
             f"associated_to={self.associated_to!r}, user_id={self.user_id!r}, "

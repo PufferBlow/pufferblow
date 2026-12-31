@@ -105,7 +105,6 @@ class MessagesManager:
         user_manager: UserManager,
         encrypt_manager: Encrypt,
     ) -> None:
-        """Initialize the instance."""
         self.database_handler = database_handler
         self.auth_token_manager = auth_token_manager
         self.user_manager = user_manager
@@ -336,16 +335,15 @@ class MessagesManager:
         reply_to_message_id: str | None = None,
         forwarded_from_message_id: str | None = None,
     ) -> Messages:
-        """
-        Send a message to a channel
+        """Send a message to a channel
 
         Args:
-            channel_id (str): The channel's `channel_id`.
-            user_id (str): The sender's owning user `user_id` (a bot's owner, for a bot-sent message).
-            message (str): The message to send.
-            attachments (list[dict], optional): List of attachment objects with url/filename/type/size.
-            sent_at (str, optional): ISO format timestamp when message was sent. If None, uses current time.
-            sender_bot_id (str, optional): The bot that actually sent this, if any.
+            channel_id: The channel's `channel_id`.
+            user_id: The sender's owning user `user_id` (a bot's owner, for a bot-sent message).
+            message: The message to send.
+            attachments: List of attachment objects with url/filename/type/size.
+            sent_at: ISO format timestamp when message was sent. If None, uses current time.
+            sender_bot_id: The bot that actually sent this, if any.
 
         Returns:
             Messages: The message metadata object.
@@ -507,15 +505,11 @@ class MessagesManager:
         }
 
     def delete_message(self, message_id: str, channel_id: str) -> None:
-        """
-        Delete a message from a channel in the server
+        """Delete a message from a channel in the server
 
         Args:
-            message_id (str): The message's `message_id`.
-            channel_id (str): The channel's `channel_id`.
-
-        Returns:
-            None
+            message_id: The message's `message_id`.
+            channel_id: The channel's `channel_id`.
         """
         self.database_handler.delete_message(
             message_id=message_id, channel_id=channel_id
@@ -524,16 +518,12 @@ class MessagesManager:
     def mark_message_as_read(
         self, user_id: str, message_id: str, channel_id: str
     ) -> None:
-        """
-        Mark a message as read in the `message_read_history` table in the database
+        """Mark a message as read in the `message_read_history` table in the database
 
         Args:
-            auth_token (str): The user's `auth_token`.
-            channel_id (str): The channel's `channel_id`.
-            message_id (str): "The message's `message_id` that should be marked as read.
-
-        Returns:
-            None.
+            auth_token: The user's `auth_token`.
+            channel_id: The channel's `channel_id`.
+            message_id: "The message's `message_id` that should be marked as read.
         """
         viewed_messages_ids = self.database_handler.get_user_read_messages_ids(
             user_id=user_id
@@ -547,15 +537,11 @@ class MessagesManager:
         )
 
     def check_message(self, message_id: str) -> bool:
-        """
-        Check weiher a message exists by its `message_id`
+        """Check weiher a message exists by its `message_id`
         or not
 
         Args:
-            message_id (str): The message's `message_id`.
-
-        Returns:
-            None.
+            message_id: The message's `message_id`.
         """
         message_metadata = self.database_handler.get_message_metadata(
             message_id=message_id
@@ -566,13 +552,12 @@ class MessagesManager:
     def encrypt_message(
         self, message: str, user_id: str, message_id: str
     ) -> tuple[str, object]:
-        """
-        Encrypt a message and return the encrypted message and encryption key
+        """Encrypt a message and return the encrypted message and encryption key
 
         Args:
-            message (str): The raw message.
-            user_id (str): The sender user's `user_id`.
-            message_id (str): The message's `message_id`.
+            message: The raw message.
+            user_id: The sender user's `user_id`.
+            message_id: The message's `message_id`.
 
         Returns:
             tuple[str, object]: (base64 encoded encrypted message, encryption key object)
@@ -590,12 +575,11 @@ class MessagesManager:
     def decrypt_message(
         self, user_id: str, message_id: str, encrypted_message: bytes
     ) -> str:
-        """
-        Decrypt a message
+        """Decrypt a message
 
         Args:
-            user_id (str): The sender user's `user_id`.
-            message_id (str): The message's `message_id`.
+            user_id: The sender user's `user_id`.
+            message_id: The message's `message_id`.
 
         Returns:
             str: The decrypted message.
@@ -615,11 +599,10 @@ class MessagesManager:
         return decrypted_message
 
     def check_message_sender(self, message_id: str) -> str:
-        """
-        Check the message sender
+        """Check the message sender
 
         Args:
-            message_id (str): The message's `message_id`.
+            message_id: The message's `message_id`.
 
         Returns:
             str: The message sender's `user_id`.

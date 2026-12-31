@@ -121,7 +121,6 @@ class UserManager:
         encrypt_manager: Encrypt,
         config: Config,
     ) -> None:
-        """Initialize the instance."""
         self.database_handler = database_handler
         self.auth_token_manager = auth_token_manager
         self.encrypt_manager = encrypt_manager
@@ -141,10 +140,10 @@ class UserManager:
         authentication tokens, and setting up default user properties.
 
         Args:
-            username (str): Unique username for the user account.
-            password (str): Plain text password (only its digest is stored).
-            is_moderator (bool, optional): Make them a moderator. Defaults to False.
-            is_owner (bool, optional): Set server owner privileges. Defaults to False.
+            username: Unique username for the user account.
+            password: Plain text password (only its digest is stored).
+            is_moderator: Make them a moderator. Defaults to False.
+            is_owner: Set server owner privileges. Defaults to False.
 
         Returns:
             Users: A new Users table instance with populated fields.
@@ -226,12 +225,11 @@ class UserManager:
     def sign_in(
         self, username: str, password: str
     ) -> tuple[Users | None, bool, str | None]:
-        """
-        Sign in a user
+        """Sign in a user
 
         Args:
-            username (str): The account's username.
-            password (str): The account's password.
+            username: The account's username.
+            password: The account's password.
 
         Returns:
             tuple: (user, success, failure_reason)
@@ -272,9 +270,9 @@ class UserManager:
         """Whether ``given`` is the password ``stored`` was made from.
 
         Args:
-            user_id (str): Whose password it is.
-            stored (str): What the database holds.
-            given (str): The password being tried.
+            user_id: Whose password it is.
+            stored: What the database holds.
+            given: The password being tried.
 
         Returns:
             bool: True if it is the password.
@@ -418,13 +416,12 @@ class UserManager:
         return True, None
 
     def list_users(self, viewer_user_id: str, auth_token: str) -> list[dict]:
-        """
-        Fetch a list of metadata about all the existing
+        """Fetch a list of metadata about all the existing
         users in the server
 
         Args:
-            `viewer_user_id` (str): The user's `user_id`.
-            `auth_token` (str): The user's `auth_token`.
+            viewer_user_id: The user's `user_id`.
+            auth_token: The user's `auth_token`.
 
         Returns:
             list[dict]: A list of user's metadata dicts.
@@ -506,8 +503,7 @@ class UserManager:
         viewer_user_id: str | None = None,
         shared: dict | None = None,
     ) -> dict:
-        """
-        Fetch the user's profile metadata.
+        """Fetch the user's profile metadata.
 
         ``shared``: a dict kept by a caller that builds many profiles at once (the member list). Roles are resolved once
         per distinct set of roles and the per-profile log line is skipped, which is what made a long list cost hundreds
@@ -525,7 +521,7 @@ class UserManager:
         scrub: the user always sees their own profile in full,
         regardless of who they've blocked.
 
-        Parameters:
+        Args:
             user_id: The user whose profile is being fetched.
             is_account_owner: True when the viewer IS the target.
                 Suppresses the block-privacy scrub.
@@ -693,12 +689,11 @@ class UserManager:
         username: str | None = None,
         auth_token: str | None = None,
     ) -> bool:
-        """
-        Check if the user exists or not based on their user_id, username or auth_token
+        """Check if the user exists or not based on their user_id, username or auth_token
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `auth_token` (str, optional, default: None): The user's `auth_token`, in case it is None, then we are expecting to check only if the `user_id` exists without the check of the user's `auth_token`.
+            user_id: The user's `user_id`.
+            auth_token: The user's `auth_token`, in case it is None, then we are expecting to check only if the `user_id` exists without the check of the user's `auth_token`.
 
         Returns:
             bool: True is the user exists, otherswise False.
@@ -741,12 +736,11 @@ class UserManager:
     def is_server_owner(
         self, user_id: str | None = None, username: str | None = None
     ) -> bool:
-        """
-        Check if the user is the owner of the server or not
+        """Check if the user is the owner of the server or not
 
         Args:
-            user_id (str): The user's user_id.
-            username (str, optional): The user's username.
+            user_id: The user's user_id.
+            username: The user's username.
 
         Returns:
             bool: True if the user is the server owner, otherwise False
@@ -953,29 +947,15 @@ class UserManager:
         return updated_user
 
     def check_username(self, username: str) -> bool:
-        """
-        Check if the `username` already exists or not
-
-        Args:
-            `username` (str): A `username` to check its existens.
-
-        Returns:
-            bool: True is the username exists, otherwise False.
-        """
-        try:
-            usernames = self.database_handler.get_usernames()
-        except Exception:
-            return False
-
-        return username in usernames
+        """Whether an account already has this username."""
+        return self.database_handler.username_exists(username)
 
     def check_user_password(self, user_id: str, password: str) -> bool:
-        """
-        Check if the given `password` matches the user's saved hashed `password`
+        """Check if the given `password` matches the user's saved hashed `password`
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `password` (str): The user's `password`.
+            user_id: The user's `user_id`.
+            password: The user's `password`.
 
         Returns:
             bool: True if the given `password` matches the user's saved hashed `password`, otherwise False.
@@ -986,15 +966,11 @@ class UserManager:
         )
 
     def update_username(self, user_id: str, new_username: str) -> None:
-        """
-        Update a user's `username`
+        """Update a user's `username`
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `new_username` (str): The new user's `username`.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            new_username: The new user's `username`.
         """
         from pufferblow.services.notifications.notifications_manager import (
             is_reserved_username,
@@ -1021,11 +997,10 @@ class UserManager:
         )
 
     def update_user_status(self, user_id: str, status: str) -> bool:
-        """
-        Update the user's `status`
+        """Update the user's `status`
 
         Args:
-            `status` (str): The new status value.
+            status: The new status value.
 
         Returns:
             bool: `True` if status changed and was persisted, otherwise `False`.
@@ -1058,24 +1033,19 @@ class UserManager:
         return True
 
     def update_user_about(self, user_id: str, new_about: str) -> None:
-        """
-        Update the user's `about` information
+        """Update the user's `about` information
 
         Args:
-            user_id (str): The user's `user_id`.
-            new_about (str): The new about text.
-
-        Returns:
-            None
+            user_id: The user's `user_id`.
+            new_about: The new about text.
         """
         self.database_handler.update_user_about(user_id=user_id, new_about=new_about)
 
     async def update_user_avatar(self, user_id: str, avatar_file) -> tuple[str, bool]:
-        """
-        Update a user's avatar
+        """Update a user's avatar
 
         Args:
-            user_id (str): The user's `user_id`.
+            user_id: The user's `user_id`.
             avatar_file: UploadFile for the avatar
 
         Returns:
@@ -1102,12 +1072,11 @@ class UserManager:
     async def send_message_with_sticker(
         self, user_id: str, channel_id: str, sticker_file
     ) -> dict:
-        """
-        Send a message containing a sticker and add it to the server catalog if new
+        """Send a message containing a sticker and add it to the server catalog if new
 
         Args:
-            user_id (str): The sender's user ID
-            channel_id (str): Target channel ID
+            user_id: The sender's user ID
+            channel_id: Target channel ID
             sticker_file: Sticker file to upload and send
 
         Returns:
@@ -1144,12 +1113,11 @@ class UserManager:
     async def send_message_with_gif(
         self, user_id: str, channel_id: str, gif_file
     ) -> dict:
-        """
-        Send a message containing a standalone GIF and add it to the server catalog if new
+        """Send a message containing a standalone GIF and add it to the server catalog if new
 
         Args:
-            user_id (str): The sender's user ID
-            channel_id (str): Target channel ID
+            user_id: The sender's user ID
+            channel_id: Target channel ID
             gif_file: GIF file to upload and send
 
         Returns:
@@ -1184,12 +1152,11 @@ class UserManager:
         }
 
     def list_server_stickers(self, limit: int = 50, offset: int = 0) -> list[dict]:
-        """
-        List all available server stickers ordered by usage count
+        """List all available server stickers ordered by usage count
 
         Args:
-            limit (int): Maximum number of stickers to return
-            offset (int): Offset for pagination
+            limit: Maximum number of stickers to return
+            offset: Offset for pagination
 
         Returns:
             list[dict]: List of sticker information
@@ -1197,12 +1164,11 @@ class UserManager:
         return self.database_handler.list_server_stickers(limit=limit, offset=offset)
 
     def list_server_gifs(self, limit: int = 50, offset: int = 0) -> list[dict]:
-        """
-        List all available server GIFs ordered by usage count
+        """List all available server GIFs ordered by usage count
 
         Args:
-            limit (int): Maximum number of GIFs to return
-            offset (int): Offset for pagination
+            limit: Maximum number of GIFs to return
+            offset: Offset for pagination
 
         Returns:
             list[dict]: List of GIF information
@@ -1210,11 +1176,10 @@ class UserManager:
         return self.database_handler.list_server_gifs(limit=limit, offset=offset)
 
     async def update_user_banner(self, user_id: str, banner_file) -> tuple[str, bool]:
-        """
-        Update a user's banner
+        """Update a user's banner
 
         Args:
-            user_id (str): The user's `user_id`.
+            user_id: The user's `user_id`.
             banner_file: UploadFile for the banner
 
         Returns:
@@ -1239,16 +1204,12 @@ class UserManager:
         return banner_url, is_duplicate
 
     def update_user_password(self, user_id: str, new_password: str) -> None:
-        """
-        Update a user's `password`
+        """Update a user's `password`
 
         Args:
-            `user_id` (srt): The user's `user_id`.
-            `new_password` (srt): The new user's `password`.
-            `old_password` (str): The old user's `password`.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            new_password: The new user's `password`.
+            old_password: The old user's `password`.
         """
         digest = hash_password(new_password)
         self.database_handler.update_user_password(
@@ -1264,14 +1225,13 @@ class UserManager:
     def _encrypt_data(
         self, user_id: str, data: str, associated_to: str, algo_type: str
     ) -> str:
-        """
-        Encrypt the given `data`
+        """Encrypt the given `data`
 
         Args:
-            user_id` (str): The user's `user_id`.
-            data` (str): The `data` to encrypt.
-            associated_to` (str): What will the derived `key` will be used to encrypt ("username", "auth_token").
-            algo_type` (str): Type of algorithm to use to encrypt ("AES", "bcrypt").
+            user_id: The user's `user_id`.
+            data: The `data` to encrypt.
+            associated_to: What will the derived `key` will be used to encrypt ("username", "auth_token").
+            algo_type: Type of algorithm to use to encrypt ("AES", "bcrypt").
 
         Returns:
             str: Encrypted version of the given `data`.
@@ -1301,13 +1261,12 @@ class UserManager:
         return ciphered_data
 
     def _decrypt_data(self, user_id: str, data: str, associated_to: str) -> str:
-        """
-        Decrypt the given `data`
+        """Decrypt the given `data`
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `data` (str): The `data` to decrypt.
-            `associated_to` (str): What was the encryption key used to encrypt ("username").
+            user_id: The user's `user_id`.
+            data: The `data` to decrypt.
+            associated_to: What was the encryption key used to encrypt ("username").
 
         Returns:
             str: The decrypted version of the `data`.
@@ -1332,11 +1291,10 @@ class UserManager:
         return decrypted_data
 
     def _generate_user_id(self, username: str) -> str:
-        """
-        Generate a unique `user_id` based of the user's `username`
+        """Generate a unique `user_id` based of the user's `username`
 
         Args:
-            `username` (str): The user's `username`.
+            username: The user's `username`.
 
         Returns:
             str: The generated `user_id`.

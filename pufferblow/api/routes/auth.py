@@ -61,7 +61,6 @@ def verify_decentralized_challenge_route(request: DecentralizedVerifyRequest):
 def introspect_decentralized_session_route(
     request: DecentralizedSessionIntrospectRequest,
 ):
-    """Introspect decentralized session route."""
     result = api_initializer.decentralized_auth_manager.introspect_session(
         session_token=request.session_token
     )
@@ -70,7 +69,6 @@ def introspect_decentralized_session_route(
 
 @router.post("/revoke", status_code=200)
 def revoke_decentralized_session_route(request: DecentralizedSessionRevokeRequest):
-    """Revoke decentralized session route."""
     user_id = get_current_user(request.auth_token)
     active_sessions = (
         api_initializer.database_handler.list_active_decentralized_node_sessions(

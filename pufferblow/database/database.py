@@ -13,12 +13,10 @@ from pufferblow.core.config.config_model import Config
 
 
 class Database:
-    """Database class."""
 
     def __init__(
         self, config: Config | None = None, database_uri: str | None = None
     ) -> None:
-        """Initialize the instance."""
         self.config = config
 
         if self.config is not None:
@@ -37,12 +35,9 @@ class Database:
             self.database_uri = database_uri
 
     def create_database_engine_instance(self) -> sqlalchemy.create_engine:
-        """
-        Create a database engine instance to use to interact
+        """Create a database engine instance to use to interact
         with the database.
 
-        Args:
-            None.
         Returns:
             Engine: A database engine object.
         """
@@ -138,20 +133,19 @@ class Database:
         ssl_key: str | None = None,
         ssl_root_cert: str | None = None,
     ) -> str:
-        """
-        Create a database uri to use to connect
+        """Create a database uri to use to connect
         to the database
 
         Args:
-            `username` (str): The `username` used to authenticate the database connection.
-            `password` (str): The `password` associated with the username.
-            `host` (str): The `hostname` or IP address of the database server.
-            `port` (int): The `port` number for the database server.
-            `database_name` (str): The name of the specific `database` or instance to connect to.
-            `ssl_mode` (str): SSL mode for the connection.
-            `ssl_cert` (str | None): Path to SSL client certificate.
-            `ssl_key` (str | None): Path to SSL client private key.
-            `ssl_root_cert` (str | None): Path to SSL root certificate.
+            username: The `username` used to authenticate the database connection.
+            password: The `password` associated with the username.
+            host: The `hostname` or IP address of the database server.
+            port: The `port` number for the database server.
+            database_name: The name of the specific `database` or instance to connect to.
+            ssl_mode: SSL mode for the connection.
+            ssl_cert: Path to SSL client certificate.
+            ssl_key: Path to SSL client private key.
+            ssl_root_cert: Path to SSL root certificate.
 
         Returns:
             str: the created database uri.

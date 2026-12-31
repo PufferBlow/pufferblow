@@ -24,27 +24,23 @@ SQL_INJECTION_BLOCK_THRESHOLD = 3
 
 # Pydantic models for query parameters validation in middleware
 class AuthTokenQuery(BaseModel):
-    """AuthTokenQuery class."""
 
     auth_token: str = Field(min_length=1)
 
 
 class SigninQuery(BaseModel):
-    """SigninQuery class."""
 
     username: str = Field(min_length=1)
     password: str = Field(min_length=1)
 
 
 class UserProfileQuery(BaseModel):
-    """UserProfileQuery class."""
 
     user_id: str = Field(min_length=1)
     auth_token: str = Field(min_length=1)
 
 
 class EditProfileQuery(BaseModel):
-    """EditProfileQuery class."""
 
     auth_token: str = Field(min_length=1)
     new_username: str | None = None
@@ -55,14 +51,12 @@ class EditProfileQuery(BaseModel):
 
 
 class ChannelOperationsQuery(BaseModel):
-    """ChannelOperationsQuery class."""
 
     auth_token: str = Field(min_length=1)
     target_user_id: str = Field(min_length=1)
 
 
 class CreateChannelQuery(BaseModel):
-    """CreateChannelQuery class."""
 
     auth_token: str = Field(min_length=1)
     channel_name: str = Field(min_length=1)
@@ -70,7 +64,6 @@ class CreateChannelQuery(BaseModel):
 
 
 class LoadMessagesQuery(BaseModel):
-    """LoadMessagesQuery class."""
 
     auth_token: str = Field(min_length=1)
     page: int = Field(default=1, ge=1)
@@ -78,14 +71,12 @@ class LoadMessagesQuery(BaseModel):
 
 
 class SendMessageQuery(BaseModel):
-    """SendMessageQuery class."""
 
     auth_token: str = Field(min_length=1)
     message: str = Field(min_length=1)
 
 
 class MessageOperationsQuery(BaseModel):
-    """MessageOperationsQuery class."""
 
     auth_token: str = Field(min_length=1)
     message_id: str = Field(min_length=1)
@@ -121,7 +112,6 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request, call_next):
-        """Dispatch."""
         if request.client is None:
             return await call_next(request)
 
@@ -316,7 +306,6 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
 
     @staticmethod
     def _get_bucket(path: str) -> str:
-        """Get bucket."""
         if (
             "/signin" in path
             or "/signup" in path
@@ -398,7 +387,6 @@ class SecurityMiddleware(BaseHTTPMiddleware):
     )
 
     def __init__(self, app) -> None:
-        """Initialize the instance."""
         super().__init__(app)
         self._privileged_route_regexes = self._compile_route_patterns(
             self.PRIVILEGED_API_ROUTES
@@ -463,7 +451,6 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         return None
 
     async def dispatch(self, request, call_next):
-        """Dispatch."""
         if request.client is None:
             return await call_next(request)
 

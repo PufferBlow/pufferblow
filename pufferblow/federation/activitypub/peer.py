@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 @dataclass
 class ActivityPubPeer:
-    """ActivityPubPeer class."""
 
     actor_uri: str
     preferred_username: str

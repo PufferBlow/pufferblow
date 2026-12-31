@@ -101,7 +101,6 @@ class FollowMixin:
     async def _handle_follow(
         self, request: Follow, base_url: str, target_actor_uri: str | None
     ) -> dict:
-        """Handle follow."""
         object_actor_uri = request.followed or str(target_actor_uri or "").strip()
         if not object_actor_uri:
             raise ValueError("Follow activity missing local target actor")
@@ -191,7 +190,6 @@ class FollowMixin:
         return True
 
     def _handle_accept(self, request: AcceptFollow) -> dict:
-        """Handle accept."""
         if request.followed and request.follower:
             self.database_handler.accept_activitypub_follow(
                 local_actor_uri=request.follower,

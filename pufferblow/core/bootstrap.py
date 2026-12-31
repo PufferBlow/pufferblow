@@ -62,7 +62,6 @@ class APIInitializer:
     """
 
     def __init__(self) -> None:
-        """Initialize the instance."""
         self.config: Config | None = None
         self.encrypt_manager: Encrypt | None = None
         self.database: Database | None = None

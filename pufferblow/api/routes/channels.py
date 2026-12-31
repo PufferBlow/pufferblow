@@ -78,13 +78,12 @@ def channels_route():
 
 @router.post("/list/", status_code=200)
 def list_channels_route(request: AuthTokenQuery):
-    """
-    Get list of all available channels.
+    """Get list of all available channels.
 
     Excludes private channels unless user is admin/owner or has been invited.
 
     Args:
-        request (AuthTokenQuery): Request with auth_token
+        request: Request with auth_token
 
     Returns:
         200 OK: List of channels
@@ -212,11 +211,10 @@ def mark_server_read_route(auth_token: str):
 
 @router.post("/create/", status_code=200)
 async def create_new_channel_route(request: CreateChannelRequest):
-    """
-    Create a new channel (admin/owner only).
+    """Create a new channel (admin/owner only).
 
     Args:
-        request (CreateChannelRequest): Request with channel details
+        request: Request with channel details
 
     Returns:
         200 OK: Channel created successfully

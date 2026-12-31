@@ -38,7 +38,6 @@ class StorageManager:
     def __init__(
         self, storage_config: dict[str, Any], database_handler: DatabaseHandler
     ):
-        """Initialize the instance."""
         self.database_handler = database_handler
         self.config = storage_config
         self.sse_enabled = bool(self.config.get("sse_enabled", False))
