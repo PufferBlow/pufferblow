@@ -26,6 +26,19 @@ STATUSES = ("federating", "pending", "limited", "blocked")
 MODES = ("open", "allowlist", "closed")
 POLICY_KEYS = ("media", "voice", "discover")
 DEFAULT_MODE = "open"
+#: Why an instance can be blocked. A fixed list, so that block lists from different instances can be compared.
+BLOCK_REASONS = (
+    "spam",
+    "harassment",
+    "hate_speech",
+    "illegal_content",
+    "malware_or_phishing",
+    "impersonation",
+    "ban_evasion",
+    "suspicious_activity",
+    "other",
+)
+MAX_BLOCK_NOTE = 500
 
 #: What each status means for the switches, until an admin changes one.
 STATUS_DEFAULTS: dict[str, dict[str, bool]] = {
@@ -99,6 +112,26 @@ def effective_policy(status: str, overrides: dict[str, Any] | None) -> dict[str,
         if isinstance((overrides or {}).get(key), bool):
             policy[key] = overrides[key]
     return policy
+
+
+def validate_block(reasons: Any, note: str | None) -> tuple[list[str], str | None]:
+    """The reasons and note for a block, cleaned, or a :class:`PeerError`. ``other`` has to be explained."""
+    if not isinstance(reasons, list) or not reasons:
+        raise PeerError(
+            f"Say why: give at least one of {list(BLOCK_REASONS)}.", "reasons"
+        )
+    unknown = [reason for reason in reasons if reason not in BLOCK_REASONS]
+    if unknown:
+        raise PeerError(
+            f"{unknown[0]} is not a reason; use any of {list(BLOCK_REASONS)}.",
+            "reasons",
+        )
+    note = (note or "").strip() or None
+    if note and len(note) > MAX_BLOCK_NOTE:
+        raise PeerError(f"Keep the note under {MAX_BLOCK_NOTE} characters.", "note")
+    if "other" in reasons and not note:
+        raise PeerError("Add a note saying what 'other' means.", "note")
+    return list(dict.fromkeys(reasons)), note
 
 
 def validate_policy(changes: Any) -> dict[str, bool]:
