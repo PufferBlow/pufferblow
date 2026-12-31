@@ -157,12 +157,18 @@ def test_bots_do_not_type_in_dms():
 
 
 class FakeDatabase:
-    def __init__(self, other_sender: str | None, actors: dict) -> None:
+    def __init__(
+        self, other_sender: str | None, actors: dict, recorded: str | None = None
+    ) -> None:
         self.other_sender = other_sender
+        self.recorded = recorded
         self.actors = actors
 
     def get_conversation_other_sender(self, conversation_id: str, viewer_user_id: str):
         return self.other_sender
+
+    def get_dm_other_member(self, conversation_id: str, viewer_user_id: str):
+        return self.recorded
 
     def get_activitypub_actor_by_user_id(self, user_id: str):
         return self.actors.get(user_id)
@@ -182,6 +188,9 @@ def _local_dm_peer(database, conversation_id: str, viewer: str):
     manager = SimpleNamespace(
         database_handler=database, _conversation_id=ActivityPubManager._conversation_id
     )
+    manager._other_dm_member = lambda *who: ActivityPubManager._other_dm_member(
+        manager, *who
+    )
     return ActivityPubManager.local_dm_peer(manager, conversation_id, viewer)
 
 
@@ -194,7 +203,12 @@ def test_local_dm_peer_refuses_someone_outside_the_conversation():
     assert _local_dm_peer(FakeDatabase("bob", ACTORS), ADA_BOB, "eve") is None
 
 
-def test_local_dm_peer_skips_remote_and_unanswered_conversations():
+def test_local_dm_peer_finds_someone_who_has_not_replied_yet():
+    unanswered = FakeDatabase(None, ACTORS, recorded="bob")
+    assert _local_dm_peer(unanswered, ADA_BOB, "ada") == "bob"
+
+
+def test_local_dm_peer_skips_remote_and_unknown_peers():
     remote = {
         **ACTORS,
         "bob": SimpleNamespace(actor_uri="https://x/users/bob", is_local=False),

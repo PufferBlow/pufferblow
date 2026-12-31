@@ -544,6 +544,11 @@ class DirectMessageSendRequest(BaseModel):
     sent_at: str | None = Field(
         default=None, description="Optional ISO timestamp sent by client"
     )
+    nonce: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Given back in the live event to the sender's own devices, so the one that sent it knows it",
+    )
     # Two shapes accepted, both for back-compat and for richer
     # rendering on read:
     #   * Plain URL strings (legacy / federation outbound form).

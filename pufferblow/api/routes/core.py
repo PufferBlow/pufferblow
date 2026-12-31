@@ -66,6 +66,8 @@ def refresh_auth_token(request: RefreshTokenRequest):
     refused = api_initializer.user_manager.membership_error(user_id)
     if refused:
         raise ApiError(refused)
+    if api_initializer.user_manager.is_banned(user_id):
+        raise ApiError(ErrorCode.AUTH_USER_BANNED, details={"user_id": user_id})
 
     api_initializer.auth_token_manager.revoke_refresh_token(request.refresh_token)
     # The token names the server it is for. Someone who joined from another server has their home as `origin_server`,

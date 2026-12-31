@@ -278,6 +278,7 @@ class MessageService:
                 sender_user_id=sender_id,
                 channel_id=channel_id,
                 message_id=message_id,
+                may_read=self._reader(channel_id),
             )
             # ``@everyone`` pings every member who can read the channel, but only when the sender may
             # moderate (owner, admins, moderators). From anyone else it is just text.
@@ -314,14 +315,22 @@ class MessageService:
 
     def _everyone_recipients(self, channel_id: str) -> list[str]:
         """Who ``@everyone`` reaches: every member, or in a private channel those allowed to read it."""
-        everyone = [str(user_id) for user_id in self._db.get_users_id()]
-        if not self._channels.is_private(channel_id=channel_id):
-            return everyone
+        may_read = self._reader(channel_id)
         return [
-            uid
-            for uid in everyone
-            if "view_private_channels" in self._users.get_user_privileges(user_id=uid)
+            uid for uid in (str(u) for u in self._db.get_users_id()) if may_read(uid)
         ]
+
+    def _reader(self, channel_id: str) -> Callable[[str], bool]:
+        """Whether a person may read this channel (the rule of ``Authorizer.channel_reader``, by user id)."""
+        if not self._channels.is_private(channel_id=channel_id):
+            return lambda _user_id: True
+        channel = self._channels.get_channel(channel_id=channel_id)
+        members = {str(uid) for uid in getattr(channel, "allowed_users", None) or []}
+        return lambda user_id: (
+            str(user_id) in members
+            or "view_private_channels"
+            in self._users.get_user_privileges(user_id=user_id)
+        )
 
     # ── edit ───────────────────────────────────────────────────
 

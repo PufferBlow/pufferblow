@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Callable
 
 from loguru import logger
 
@@ -142,10 +143,12 @@ class NotificationsManager:
         sender_user_id: str,
         channel_id: str,
         message_id: str,
+        may_read: Callable[[str], bool] | None = None,
     ) -> list[Notifications]:
         """Resolve ``@username`` mentions in ``content`` and record one
         notification per recipient. The sender is never notified of their
-        own mentions. Unknown usernames are silently skipped.
+        own mentions. Unknown usernames are silently skipped, and so is anyone
+        ``may_read`` says cannot open the channel.
 
         Returns the rows that were persisted (in resolution order). The list
         is empty when the message contained no resolvable mentions.
@@ -175,6 +178,8 @@ class NotificationsManager:
             if recipient_id in seen_user_ids:
                 continue
             seen_user_ids.add(recipient_id)
+            if may_read is not None and not may_read(recipient_id):
+                continue
 
             # Per-channel mute. We honor the recipient's explicit
             # "mute #channel" choice by not recording the notification

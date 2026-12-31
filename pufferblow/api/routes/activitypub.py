@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import json
 
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
@@ -574,6 +575,15 @@ async def unfollow_remote_actor(
     }
 
 
+def _their_server_failed(exc: httpx.HTTPError) -> HTTPException:
+    """The other person's server did not answer properly. Nothing is wrong with the request, so trying again may work."""
+    logger.warning(f"Could not look up a DM peer on their server: {exc!r}")
+    return HTTPException(
+        status_code=502,
+        detail="Their server can't be reached right now. Try again in a moment.",
+    )
+
+
 @router.post("/api/v1/dms/send", status_code=201)
 async def send_direct_message(request_body: DirectMessageSendRequest, request: Request):
     """
@@ -656,7 +666,10 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
             sent_at=request_body.sent_at,
             attachments=merged_attachments,
             reply_to_message_id=request_body.reply_to_message_id,
+            nonce=request_body.nonce,
         )
+    except httpx.HTTPError as exc:
+        raise _their_server_failed(exc) from exc
     except Exception as exc:
         logger.error(f"Direct message send failed: {str(exc)}")
         raise HTTPException(status_code=400, detail=str(exc))
@@ -746,6 +759,8 @@ async def forward_message(
             peer=request_body.peer,
             base_url=base_url,
         )
+    except httpx.HTTPError as exc:
+        raise _their_server_failed(exc) from exc
     except Exception as exc:
         logger.error(f"Message forward failed: {str(exc)}")
         raise HTTPException(status_code=400, detail=str(exc))

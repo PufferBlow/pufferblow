@@ -68,10 +68,14 @@ class ReactionMixin:
             viewer_user_id=local_user_id,
             base_url=base_url,
         )
-        if peer is not None and peer.is_local and peer.user_id:
+        peer_is_local = peer is not None and peer.is_local and bool(peer.user_id)
+        # The reactor's other devices, and the other person when they are on this instance.
+        for user_id in {str(local_user_id)} | (
+            {str(peer.user_id)} if peer_is_local else set()
+        ):
             try:
                 await self.websockets_manager.broadcast_to_user(
-                    user_id=peer.user_id,
+                    user_id=user_id,
                     message={
                         "type": "reaction",
                         "conversation_id": row.conversation_id,
@@ -84,6 +88,7 @@ class ReactionMixin:
                 )
             except Exception as exc:
                 logger.warning(f"DM reaction WS broadcast failed: {exc}")
+        if peer_is_local:
             return
         try:
             await self._federate_dm_reaction(

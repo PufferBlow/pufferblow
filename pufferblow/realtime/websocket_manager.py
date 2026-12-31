@@ -508,16 +508,35 @@ class WebSocketsManager:
         )
         return granted
 
+    def _session_privileges(self) -> dict[WebSocket, tuple[str, frozenset[str]]]:
+        """Each open session's user and the privileges it was last resolved with."""
+        return {
+            websocket: (str(info.get("user_id")), info["context"].principal.privileges)
+            for websocket, info in list(self.active_connections.items())
+            if isinstance(info, dict)
+            and getattr(info.get("context"), "principal", None) is not None
+        }
+
     async def refresh_channel_access(self, authorizer) -> None:
         """Apply a privilege change (a role edited or reassigned) to every open session.
 
         Re-resolves each session's principal and drops channels it may no longer read, then
         subscribes it to private channels it may now read, with the usual `access` notices.
         Public channels are unaffected by privileges, so only private ones are granted.
+        Someone whose own privileges changed is told so (`user.privileges_changed`), since what
+        their app offers them depends on it.
         """
         from pufferblow.realtime.protocol.events import CHANNEL_UPDATED
 
+        before = self._session_privileges()
         await self.revalidate_subscriptions(authorizer)
+        after = self._session_privileges()
+        for user_id in {
+            websocket_user
+            for websocket, (websocket_user, held) in after.items()
+            if websocket in before and before[websocket][1] != held
+        }:
+            await self.broadcast_to_user(user_id, {"type": "privileges_changed"})
         if self.channels_manager is None:
             return
         for channel_id in self.channels_manager.private_channel_ids():
