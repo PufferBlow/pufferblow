@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-import json
-import uuid
-
 from loguru import logger
+
+from pufferblow.federation.activitypub.events import (
+    AddReaction,
+    ReactionAdded,
+    ReactionRemoved,
+    RemoveReaction,
+)
 
 
 class ReactionMixin:
@@ -29,37 +33,17 @@ class ReactionMixin:
             return
 
         local_actor = self.ensure_local_actor(user_id=local_user_id, base_url=base_url)
-        like_object = {"id": object_uri, "type": "Note"}
-        if added:
-            activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
-            activity: dict = {
-                "@context": self.ACTIVITYSTREAMS_CONTEXT,
-                "id": activity_uri,
-                "type": "Like",
-                "actor": local_actor.actor_uri,
-                "content": emoji,
-                "object": like_object,
-            }
-            activity_type = "Like"
-        else:
-            activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
-            activity = {
-                "@context": self.ACTIVITYSTREAMS_CONTEXT,
-                "id": activity_uri,
-                "type": "Undo",
-                "actor": local_actor.actor_uri,
-                "object": {"type": "Like", "content": emoji, "object": like_object},
-            }
-            activity_type = "Undo"
-
-        self.database_handler.store_activitypub_outbox_activity(
-            activity_uri=activity_uri,
-            activity_type=activity_type,
-            actor_uri=local_actor.actor_uri,
-            payload_json=json.dumps(activity),
-            object_uri=object_uri,
+        kind = ReactionAdded if added else ReactionRemoved
+        activities = self.compose(
+            kind(
+                actor=local_actor.actor_uri,
+                to=peer.actor_uri,
+                base_url=base_url,
+                object_id=object_uri,
+                emoji=emoji,
+            )
         )
-        self.delivery.enqueue(peer.shared_inbox_uri or peer.inbox_uri, activity)
+        self.send(activities, peer.shared_inbox_uri or peer.inbox_uri, object_uri)
 
     async def _notify_dm_reaction(
         self,
@@ -212,19 +196,9 @@ class ReactionMixin:
         except Exception as exc:
             logger.warning(f"DM reaction WS broadcast failed: {exc}")
 
-    async def _handle_like(self, activity: dict, base_url: str) -> dict:
-        """Handle Like: a reaction from another server.
-
-        The emoji rides in a non-standard `content` field (Pufferblow reactions are free-form strings); without it,
-        a thumbs-up.
-        """
-        obj = activity.get("object")
-        object_uri = str(obj.get("id") if isinstance(obj, dict) else obj or "").strip()
-        if not object_uri:
-            return {"processed": True, "activity_type": "Like", "action": "stored_only"}
-
-        actor_uri = str(activity.get("actor", "")).strip()
-        rows = self._reaction_targets(object_uri, actor_uri, base_url)
+    async def _handle_like(self, request: AddReaction, base_url: str) -> dict:
+        """A reaction from another server."""
+        rows = self._reaction_targets(request.object_id, request.author, base_url)
         if not rows:
             return {
                 "processed": True,
@@ -232,27 +206,24 @@ class ReactionMixin:
                 "action": "message_not_found",
             }
 
-        emoji = str(activity.get("content") or "\U0001f44d")
-        remote_actor = await self.fetch_remote_actor(actor_uri=actor_uri)
+        remote_actor = await self.fetch_remote_actor(actor_uri=request.author)
         reactor_user_id = self._ensure_remote_shadow_user(remote_actor=remote_actor)
         for row in rows:
             if self.messages_manager.add_reaction(
-                message_id=row.message_id, user_id=reactor_user_id, emoji=emoji
+                message_id=row.message_id,
+                user_id=reactor_user_id,
+                emoji=request.emoji,
             ):
-                await self._show_remote_reaction(row, reactor_user_id, emoji, True)
+                await self._show_remote_reaction(
+                    row, reactor_user_id, request.emoji, True
+                )
         return {"processed": True, "activity_type": "Like", "action": "reaction_added"}
 
-    async def _handle_unlike(self, activity: dict, base_url: str) -> dict:
-        """Handle Undo(Like): take a reaction from another server back."""
-        obj = activity.get("object", {})
-        target = obj.get("object")
-        object_uri = str(
-            target.get("id") if isinstance(target, dict) else target or ""
-        ).strip()
-        actor_uri = str(activity.get("actor", "")).strip()
+    async def _handle_unlike(self, request: RemoveReaction, base_url: str) -> dict:
+        """Take a reaction from another server back."""
         rows = (
-            self._reaction_targets(object_uri, actor_uri, base_url)
-            if object_uri
+            self._reaction_targets(request.object_id, request.author, base_url)
+            if request.object_id
             else []
         )
         if not rows:
@@ -261,18 +232,21 @@ class ReactionMixin:
                 "activity_type": "Undo",
                 "action": "message_not_found",
             }
-        actor = self.database_handler.get_activitypub_actor_by_uri(actor_uri)
+        actor = self.database_handler.get_activitypub_actor_by_uri(request.author)
         if actor is None or not actor.user_id:
             return {"processed": True, "activity_type": "Undo", "action": "stored_only"}
 
-        emoji = str(obj.get("content") or "\U0001f44d")
         removed = False
         for row in rows:
             if self.messages_manager.remove_reaction(
-                message_id=row.message_id, user_id=str(actor.user_id), emoji=emoji
+                message_id=row.message_id,
+                user_id=str(actor.user_id),
+                emoji=request.emoji,
             ):
                 removed = True
-                await self._show_remote_reaction(row, str(actor.user_id), emoji, False)
+                await self._show_remote_reaction(
+                    row, str(actor.user_id), request.emoji, False
+                )
         return {
             "processed": True,
             "activity_type": "Undo",

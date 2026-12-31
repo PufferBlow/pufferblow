@@ -26,7 +26,6 @@ Both are namespaced under the pufferblow extension context:
 from __future__ import annotations
 
 import datetime
-import json
 import time
 import uuid
 from typing import TYPE_CHECKING
@@ -35,7 +34,12 @@ import httpx
 from loguru import logger
 
 from pufferblow.database.tables.pings import DEFAULT_PING_TTL_SECONDS, Pings
-from pufferblow.federation.activitypub.vocabulary import extended_context
+from pufferblow.federation.activitypub.events import (
+    Ping,
+    PingAck,
+    PingAcknowledged,
+    Pinged,
+)
 from pufferblow.federation.nodeinfo import public_request
 from pufferblow.federation.peers import FederationRefused
 
@@ -258,21 +262,18 @@ class PingManager:
             )
 
         ping_id = self._new_ping_id()
-        activity_uri = f"{base_url}/ap/activities/ping-{ping_id}"
-
-        # Build ActivityPub Ping activity
-        activity = {
-            "@context": extended_context(),
-            "id": activity_uri,
-            "type": "Ping",
-            "actor": local_actor.actor_uri,
-            "to": [peer.actor_uri],
-            "published": now.isoformat(),
-            "pufferblow:pingId": str(ping_id),
-            "pufferblow:kind": "user_ping",
-            "pufferblow:message": message or "",
-            "pufferblow:expiresAt": expires.isoformat(),
-        }
+        activities = self.activitypub_manager.compose(
+            Pinged(
+                actor=local_actor.actor_uri,
+                to=peer.actor_uri,
+                base_url=base_url,
+                ping_id=str(ping_id),
+                text=message or "",
+                published=now,
+                expires_at=expires,
+            )
+        )
+        activity_uri = activities[0]["id"]
 
         # Persist outgoing ping record
         sender_ping = Pings(
@@ -290,20 +291,11 @@ class PingManager:
         )
         self.database_handler.create_ping(sender_ping)
 
-        # Store in outbox
-        self.database_handler.store_activitypub_outbox_activity(
-            activity_uri=activity_uri,
-            activity_type="Ping",
-            actor_uri=local_actor.actor_uri,
-            payload_json=json.dumps(activity),
-            object_uri=peer.actor_uri,
-        )
-
-        # Deliver to remote inbox
+        # Record and deliver to the remote inbox
         delivery_target = peer.shared_inbox_uri or peer.inbox_uri
         try:
             # The queue marks the ping delivered or failed once it knows.
-            self.activitypub_manager.delivery.enqueue(delivery_target, activity)
+            self.activitypub_manager.send(activities, delivery_target, peer.actor_uri)
             delivery_status = "sent"
         except FederationRefused as exc:
             logger.error(f"Federated ping refused: {exc}")
@@ -678,34 +670,26 @@ class PingManager:
             return
 
         now = self._now()
-        ack_activity_uri = f"{base_url}/ap/activities/pingack-{uuid.uuid4()}"
-        ack_activity = {
-            "@context": extended_context(),
-            "id": ack_activity_uri,
-            "type": "PingAck",
-            "actor": local_actor.actor_uri,
-            "to": [sender_actor_uri],
-            "object": original_activity_uri,
-            "published": now.isoformat(),
-            "pufferblow:latencyMs": latency_ms,
-            "pufferblow:originalPingId": original_ping_id,
-            "pufferblow:kind": "user_ping_ack",
-        }
-
-        self.database_handler.store_activitypub_outbox_activity(
-            activity_uri=ack_activity_uri,
-            activity_type="PingAck",
-            actor_uri=local_actor.actor_uri,
-            payload_json=json.dumps(ack_activity),
-            object_uri=original_activity_uri,
+        activities = self.activitypub_manager.compose(
+            PingAcknowledged(
+                actor=local_actor.actor_uri,
+                to=sender_actor_uri,
+                base_url=base_url,
+                ping_uri=original_activity_uri,
+                ping_id=original_ping_id,
+                latency_ms=latency_ms,
+                published=now,
+            )
         )
 
         delivery_target = remote_actor.shared_inbox_uri or remote_actor.inbox_uri
         try:
-            self.activitypub_manager.delivery.enqueue(delivery_target, ack_activity)
+            self.activitypub_manager.send(
+                activities, delivery_target, original_activity_uri
+            )
             logger.info(
                 f"PingAck queued | to={sender_actor_uri} latency={latency_ms}ms "
-                f"ack_activity={ack_activity_uri}"
+                f"ack_activity={activities[0]['id']}"
             )
         except FederationRefused as exc:
             logger.error(f"PingAck refused to {delivery_target}: {exc}")
@@ -716,21 +700,18 @@ class PingManager:
 
     async def process_federated_ping(
         self,
-        activity: dict,
+        ping: Ping,
         base_url: str,
         target_actor_uri: str | None = None,
     ) -> dict:
         """
-        Handle an incoming ``Ping`` ActivityPub activity.
-
-        Called from :meth:`ActivityPubManager.process_inbox_activity` when
-        ``activity["type"] == "Ping"``.
+        Handle a ping from another server.
 
         Creates a receiver-side Pings record and emits a ``ping_received``
         WebSocket event to the local target user.
 
         Args:
-            activity: The full ActivityPub activity payload.
+            ping: What the other server asked for.
             base_url: Canonical base URL of this (receiving) instance.
             target_actor_uri: Actor URI of the intended recipient.
 
@@ -740,14 +721,11 @@ class PingManager:
         if self.activitypub_manager is None:
             return {"processed": False, "reason": "activitypub_manager_not_available"}
 
-        actor_uri = str(activity.get("actor", ""))
-        targets_raw = activity.get("to", [])
-        if isinstance(targets_raw, str):
-            targets_raw = [targets_raw]
+        actor_uri = ping.author
 
         # Resolve all local target actors
         local_targets = []
-        for uri in targets_raw:
+        for uri in ping.to:
             actor = self.database_handler.get_activitypub_actor_by_uri(actor_uri=uri)
             if actor is not None and actor.is_local and actor.user_id:
                 local_targets.append(actor)
@@ -771,11 +749,10 @@ class PingManager:
         except Exception:
             sender_username = actor_uri.rsplit("/", 1)[-1]
 
-        original_activity_uri = str(activity.get("id", ""))
-        message = str(activity.get("pufferblow:message") or "").strip() or None
-        expires_at_raw = activity.get("pufferblow:expiresAt")
+        original_activity_uri = ping.activity_id
+        message = ping.text
         try:
-            expires_at = datetime.datetime.fromisoformat(str(expires_at_raw))
+            expires_at = datetime.datetime.fromisoformat(ping.expires_at)
         except Exception:
             expires_at = self._expires_at()
 
@@ -843,29 +820,25 @@ class PingManager:
 
     async def process_federated_ping_ack(
         self,
-        activity: dict,
+        ack: PingAck,
         base_url: str,
     ) -> dict:
         """
-        Handle an incoming ``PingAck`` ActivityPub activity.
+        Handle an incoming ``PingAck``.
 
         Looks up the original outgoing Ping by the referenced object URI,
         updates its status to ``"acked"``, and fires a ``ping_acked``
         WebSocket event to the original sender.
 
         Args:
-            activity: The full ActivityPub activity payload.
+            ack: What the other server says.
             base_url: Canonical base URL of this instance (unused, kept for symmetry).
 
         Returns:
             dict describing the processing outcome.
         """
-        original_ping_uri = str(activity.get("object", ""))
-        latency_ms_raw = activity.get("pufferblow:latencyMs")
-        try:
-            latency_ms = int(latency_ms_raw) if latency_ms_raw is not None else None
-        except (TypeError, ValueError):
-            latency_ms = None
+        original_ping_uri = ack.ping_uri
+        latency_ms = ack.latency_ms
 
         if not original_ping_uri:
             return {"processed": True, "action": "missing_object_uri"}
@@ -875,9 +848,7 @@ class PingManager:
             activity_uri=original_ping_uri
         )
         # Only the person who was pinged can acknowledge it.
-        if sender_ping is None or sender_ping.target_actor_uri != str(
-            activity.get("actor", "")
-        ):
+        if sender_ping is None or sender_ping.target_actor_uri != ack.author:
             logger.warning(
                 f"PingAck: original ping not found for URI {original_ping_uri}"
             )
@@ -897,7 +868,7 @@ class PingManager:
         ack_ws_payload = {
             "type": "ping_acked",
             "ping_id": str(sender_ping.ping_id),
-            "acker_actor_uri": str(activity.get("actor", "")),
+            "acker_actor_uri": ack.author,
             "latency_ms": latency_ms,
             "acked_at": now.isoformat(),
             "federated": True,
@@ -908,7 +879,7 @@ class PingManager:
 
         logger.info(
             f"Federated PingAck received | ping_id={sender_ping.ping_id} "
-            f"latency={latency_ms}ms acker={activity.get('actor')}"
+            f"latency={latency_ms}ms acker={ack.author}"
         )
 
         return {

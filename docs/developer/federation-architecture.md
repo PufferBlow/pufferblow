@@ -121,7 +121,8 @@ then holds a normal session there. Code: `federation/identity_assertion.py`, `ap
 | `federation/activitypub/activitypub_manager.py` | `ActivityPubManager`, assembled from the modules below |
 | `addresses`, `actors`, `remote`, `peer` | our addresses and actors; other people's |
 | `inbox`, `delivery`, `http_signatures` | receiving, sending, signing |
-| `follows`, `direct_messages`, `conversations`, `reactions`, `calls`, `pings` | one per feature |
+| `follows`, `direct_messages`, `conversations`, `reactions`, `calls`, `pings` | the rules, one module per feature |
+| `events`, `dialects/` | what happened and what is asked for; how each kind of server writes and reads it |
 | `content`, `vocabulary`, `published` | text as HTML and back; the namespace; serving what was sent |
 | `database/tables/activitypub.py` | actors, follows, inbox, outbox, deliveries |
 
@@ -184,8 +185,8 @@ is what FEP-1b12 software and Harmony do. Shoot makes each channel a `Group` and
      ▼                                             │
  federation/
    community/       what the rules are: who may post, who receives, what is relayed
-   dialects/        what it looks like: standard | mastodon | harmony
-   vocabulary       building and parsing documents, no input or output
+   dialects/        what it looks like: standard | mastodon | harmony; no input or output
+   vocabulary       the namespace and the pieces every dialect shares
    delivery         queue, retries, ordering
    trust            signatures, peer rules, ownership checks
    transport        guarded HTTP
@@ -196,17 +197,21 @@ Each layer calls only the ones below it. Two interfaces make it adaptable:
 ```python
 class Dialect:
     name: str
-    def outbound(self, event, peer) -> list[dict]: ...   # one event, as activities this peer understands
-    def inbound(self, activity, peer) -> Request | None: ...   # an activity, as a request the core understands
-    def decorate(self, document) -> dict: ...            # extra properties on an actor or object
+    def outbound(self, event) -> list[dict]: ...        # one event, as activities this server understands
+    def inbound(self, activity) -> Inbound: ...         # an activity, as a request the core understands
+    def note(self, message, author, to) -> dict: ...    # a message as served at its own address
 ```
+
+The events and requests are in `events.py`. So far only direct messages, follows, reactions and pings go through them,
+and only `standard` exists. A dialect that needs extra properties on an actor or object (Harmony's channel list on the
+`Group`) adds a method for that when there is one.
 
 - **Choosing.** The dialect for a server comes from the software name in its NodeInfo, already cached per peer.
   Unknown software gets `standard`.
 - **Reading is liberal, writing is specific.** Inbound parsing goes by the shape of the activity, so a wrong or missing
   software name does not lose messages.
 - **Dialects cannot grant anything.** They return a request; the same trust and permission checks then run for all.
-- **Extra properties are additive.** Harmony's channel list on the `Group` document is ignored by everyone else.
+- **Extra properties are additive.** Harmony's channel list on the `Group` document would be ignored by everyone else.
 - **Signatures are pluggable** in `trust`: draft-cavage RSA now, RFC 9421 next, Ed25519 when a target needs it (also what
   FEP-8b32 object proofs use, which would let a relayed activity be verified on its own).
 
@@ -336,8 +341,8 @@ Each step is useful on its own and ends with something that can be shown.
 | Step | Work | Done when | State |
 |---|---|---|---|
 | 1 | Direct messages that other software reads: HTML, mentions, attachments, fetchable IDs, profiles, content type | a round trip with Mastodon looks right both ways | code merged; **not yet tried against a live Mastodon** |
-| 2 | Split into core and dialects, no behaviour change | the two-server test passes unchanged | next |
-| 3 | `Group` actor, discovery, join, leave, member list, and the account gaps above | Mitra or the Matrix bridge can join | |
+| 2 | Split into core and dialects, no behaviour change | the two-server test passes unchanged | done |
+| 3 | `Group` actor, discovery, join, leave, member list, and the account gaps above | Mitra or the Matrix bridge can join | next |
 | 4 | Channel visibility, posting, relays, edits, deletions, reactions, moderation | the five checks from [#373](https://github.com/PufferBlow/pufferblow/issues/373): join, post, receive, member list, leave | |
 | 5 | Invites (FEP-bebd), permissions (FEP-5219), public channels, `mastodon` dialect | a Mastodon user reads and replies in a public channel | |
 | 6 | `harmony` dialect, newer signatures; propose a FEP for chat channels | a Harmony user joins and chats | |

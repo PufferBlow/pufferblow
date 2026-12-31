@@ -169,14 +169,12 @@ class ActorMixin:
             fields["summary"] = text_to_html(user.about)
         if user.created_at:
             fields["published"] = user.created_at.strftime("%Y-%m-%dT%H:%M:%SZ")
-        picture = self._attachment_document(
-            user.avatar_url or "", self.canonical_base_url()
-        )
+        picture = self._file_of(user.avatar_url or "", self.canonical_base_url())
         if picture:
             fields["icon"] = {
                 "type": "Image",
-                "mediaType": picture["mediaType"],
-                "url": picture["url"],
+                "mediaType": picture.media_type,
+                "url": picture.url,
             }
         return fields
 

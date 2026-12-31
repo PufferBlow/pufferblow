@@ -8,6 +8,7 @@ import uuid
 
 from loguru import logger
 
+from pufferblow.federation.activitypub import events
 from pufferblow.federation.activitypub.delivery import (
     LEASE,
     next_attempt,
@@ -160,49 +161,36 @@ class InboxMixin:
         self, activity: dict, base_url: str, target_actor_uri: str | None
     ) -> dict:
         """Run the handler for one activity type. Handling the same activity twice must change nothing."""
-        activity_type = str(activity.get("type", "")).strip()
-
-        if activity_type == "Follow":
-            return await self._handle_follow(
-                activity=activity, base_url=base_url, target_actor_uri=target_actor_uri
-            )
-
-        if activity_type == "Accept":
-            return self._handle_accept(activity=activity)
-
-        if activity_type == "Create":
-            return await self._handle_create(activity=activity, base_url=base_url)
-
-        if activity_type == "Ping":
-            return await self._handle_ping(
-                activity=activity, base_url=base_url, target_actor_uri=target_actor_uri
-            )
-
-        if activity_type == "PingAck":
-            return await self._handle_ping_ack(activity=activity, base_url=base_url)
-
-        if activity_type == "Undo":
-            undone = activity.get("object")
-            if isinstance(undone, dict) and undone.get("type") == "Like":
-                return await self._handle_unlike(activity=activity, base_url=base_url)
-            return self._handle_undo(activity=activity, base_url=base_url)
-
-        if activity_type == "Delete":
-            return self._handle_delete(activity=activity)
-
-        if activity_type == "Update":
-            return self._handle_update(activity=activity)
-
-        if activity_type == "Reject":
-            return self._handle_reject(activity=activity)
-
-        if activity_type == "Like":
-            return await self._handle_like(activity=activity, base_url=base_url)
-
+        sender = str(activity.get("actor", "")).strip()
+        match self.dialect_for(sender).inbound(activity):
+            case events.PostMessage() as request:
+                return await self._handle_create(request, base_url)
+            case events.EditMessage() as request:
+                return self._handle_update(request)
+            case events.DeleteMessage() as request:
+                return self._handle_delete(request)
+            case events.AddReaction() as request:
+                return await self._handle_like(request, base_url)
+            case events.RemoveReaction() as request:
+                return await self._handle_unlike(request, base_url)
+            case events.Follow() as request:
+                return await self._handle_follow(request, base_url, target_actor_uri)
+            case events.AcceptFollow() as request:
+                return self._handle_accept(request)
+            case events.RejectFollow() as request:
+                return self._handle_reject(request)
+            case events.Unfollow() as request:
+                return self._handle_undo(request)
+            case events.Ping() as request:
+                return await self._handle_ping(request, base_url, target_actor_uri)
+            case events.PingAck() as request:
+                return await self._handle_ping_ack(request, base_url)
+            case events.Ignored() as request:
+                action = request.action
         return {
             "processed": True,
-            "activity_type": activity_type,
-            "action": "stored_only",
+            "activity_type": str(activity.get("type", "")).strip(),
+            "action": action,
         }
 
     def _authored_by(self, row, actor_uri: str) -> bool:

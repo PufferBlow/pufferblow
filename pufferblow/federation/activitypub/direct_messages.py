@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import datetime
-import json
 import mimetypes
-import uuid
 
 from loguru import logger
 
-from pufferblow.federation.activitypub.content import note_text, text_to_html
+from pufferblow.federation.activitypub.events import (
+    DeleteMessage,
+    DirectMessage,
+    EditMessage,
+    File,
+    MessageDeleted,
+    MessageEdited,
+    MessagePosted,
+    PostMessage,
+)
 from pufferblow.federation.activitypub.peer import ActivityPubPeer
-from pufferblow.federation.activitypub.vocabulary import extended_context
 from pufferblow.federation.peers import host_of
 
 
@@ -48,54 +54,47 @@ class DirectMessageMixin:
         """
         return row.remote_object_uri or f"{base_url}/ap/objects/{row.message_id}"
 
-    def _build_note(
-        self, *, row, author_uri: str, recipient_uri: str, text: str, base_url: str
-    ) -> dict:
-        """The ``Note`` for one of our messages, shaped so that other software reads it as a direct message."""
+    def _message_of(
+        self, *, row, recipient_uri: str, text: str, base_url: str
+    ) -> DirectMessage:
+        """One of our messages, with everything in it resolved to addresses other servers understand."""
         published = row.sent_at or datetime.datetime.now(datetime.UTC)
         if (
             published.tzinfo is None
         ):  # SQLite forgets the zone; everything is stored as UTC
             published = published.replace(tzinfo=datetime.UTC)
         peer = self.database_handler.get_activitypub_actor_by_uri(recipient_uri)
-        name = peer.preferred_username if peer else recipient_uri.rsplit("/", 1)[-1]
-        note = {
-            "id": f"{base_url}/ap/objects/{row.message_id}",
-            "type": "Note",
-            "attributedTo": author_uri,
-            "to": [recipient_uri],
-            "published": published.isoformat(),
-            "content": text_to_html(text),
-            "source": {"content": text, "mediaType": "text/markdown"},
-            # Mastodon counts a message as direct only when the people it is for are mentioned.
-            "tag": [
-                {
-                    "type": "Mention",
-                    "href": recipient_uri,
-                    "name": f"@{name}@{recipient_uri.split('/')[2]}",
-                }
-            ],
-            "conversation": row.conversation_id,
-            "attachment": [
-                document
-                for item in (row.attachments or [])
-                if (document := self._attachment_document(item, base_url))
-            ],
-            "sensitive": False,
-            "pufferblow:visibility": "direct",
-            "pufferblow:kind": "dm",
-        }
-        for key, source_id in (
-            ("inReplyTo", row.reply_to_message_id),
-            ("pufferblow:forwardedFrom", row.forwarded_from_message_id),
-        ):
-            if source_id:
-                source = self.database_handler.get_message_by_id(message_id=source_id)
-                if source is not None:
-                    note[key] = self._object_uri_for_message(source, base_url)
-        return note
 
-    def _attachment_document(self, item, base_url: str) -> dict | None:
+        def address_of(message_id) -> str | None:
+            source = (
+                self.database_handler.get_message_by_id(message_id=message_id)
+                if message_id
+                else None
+            )
+            return (
+                None
+                if source is None
+                else self._object_uri_for_message(source, base_url)
+            )
+
+        return DirectMessage(
+            id=f"{base_url}/ap/objects/{row.message_id}",
+            conversation_id=row.conversation_id,
+            text=text,
+            published=published,
+            recipient_name=(
+                peer.preferred_username if peer else recipient_uri.rsplit("/", 1)[-1]
+            ),
+            reply_to=address_of(row.reply_to_message_id),
+            forwarded_from=address_of(row.forwarded_from_message_id),
+            files=[
+                file
+                for item in (row.attachments or [])
+                if (file := self._file_of(item, base_url))
+            ],
+        )
+
+    def _file_of(self, item, base_url: str) -> File | None:
         """An attachment as a file other servers can fetch: a full address and what kind of file it is."""
         url = _attachment_url(item)
         if not url:
@@ -119,10 +118,8 @@ class DirectMessageMixin:
             or mimetypes.guess_type(str(details.get("filename") or url))[0]
             or "application/octet-stream"
         )
-        document = {"type": "Document", "mediaType": media_type, "url": url}
-        if details.get("filename"):
-            document["name"] = str(details["filename"])
-        return document
+        name = str(details["filename"]) if details.get("filename") else None
+        return File(url=url, media_type=media_type, name=name)
 
     async def send_direct_message(
         self,
@@ -216,37 +213,26 @@ class DirectMessageMixin:
             }
 
         # Remote ActivityPub DM delivery
-        note_object = self._build_note(
+        message_document = self._message_of(
             row=local_message,
-            author_uri=local_actor.actor_uri,
             recipient_uri=peer_info.actor_uri,
             text=message,
             base_url=base_url,
         )
-        object_uri = note_object["id"]
-        activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
-        activity = {
-            "@context": extended_context(),
-            "id": activity_uri,
-            "type": "Create",
-            "actor": local_actor.actor_uri,
-            "to": [peer_info.actor_uri],
-            "object": note_object,
-        }
-
-        self.database_handler.store_activitypub_outbox_activity(
-            activity_uri=activity_uri,
-            activity_type="Create",
-            actor_uri=local_actor.actor_uri,
-            payload_json=json.dumps(activity),
-            object_uri=object_uri,
+        activities = self.compose(
+            MessagePosted(
+                actor=local_actor.actor_uri,
+                to=peer_info.actor_uri,
+                base_url=base_url,
+                message=message_document,
+            )
         )
         delivery_target = peer_info.shared_inbox_uri or peer_info.inbox_uri
-        self.delivery.enqueue(delivery_target, activity)
+        self.send(activities, delivery_target, message_document.id)
         return {
             "conversation_id": conversation_id,
             "message_id": str(local_message.message_id),
-            "activity_id": activity_uri,
+            "activity_id": activities[0]["id"],
             "delivered_local": False,
             "delivered_remote": True,
             "delivery_target": delivery_target,
@@ -317,35 +303,23 @@ class DirectMessageMixin:
         if peer is None or peer.is_local:
             return None
 
-        note_object = self._build_note(
+        message_document = self._message_of(
             row=message_row,
-            author_uri=local_actor.actor_uri,
             recipient_uri=peer.actor_uri,
             text=new_content,
             base_url=base_url,
         )
-        # Without this, other software takes an edit for the same message sent again and ignores it.
-        note_object["updated"] = datetime.datetime.now(datetime.UTC).isoformat()
-        object_uri = note_object["id"]
-        activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
-        activity = {
-            "@context": extended_context(),
-            "id": activity_uri,
-            "type": "Update",
-            "actor": local_actor.actor_uri,
-            "to": [peer.actor_uri],
-            "object": note_object,
-        }
-        self.database_handler.store_activitypub_outbox_activity(
-            activity_uri=activity_uri,
-            activity_type="Update",
-            actor_uri=local_actor.actor_uri,
-            payload_json=json.dumps(activity),
-            object_uri=object_uri,
+        activities = self.compose(
+            MessageEdited(
+                actor=local_actor.actor_uri,
+                to=peer.actor_uri,
+                base_url=base_url,
+                message=message_document,
+            )
         )
         delivery_target = peer.shared_inbox_uri or peer.inbox_uri
-        self.delivery.enqueue(delivery_target, activity)
-        return {"activity_id": activity_uri, "delivery_target": delivery_target}
+        self.send(activities, delivery_target, message_document.id)
+        return {"activity_id": activities[0]["id"], "delivery_target": delivery_target}
 
     async def send_delete(
         self, local_user_id: str, message_id: str, base_url: str
@@ -370,25 +344,17 @@ class DirectMessageMixin:
             return None
 
         object_uri = f"{base_url}/ap/objects/{message_id}"
-        activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
-        activity = {
-            "@context": self.ACTIVITYSTREAMS_CONTEXT,
-            "id": activity_uri,
-            "type": "Delete",
-            "actor": local_actor.actor_uri,
-            "to": [peer.actor_uri],
-            "object": object_uri,
-        }
-        self.database_handler.store_activitypub_outbox_activity(
-            activity_uri=activity_uri,
-            activity_type="Delete",
-            actor_uri=local_actor.actor_uri,
-            payload_json=json.dumps(activity),
-            object_uri=object_uri,
+        activities = self.compose(
+            MessageDeleted(
+                actor=local_actor.actor_uri,
+                to=peer.actor_uri,
+                base_url=base_url,
+                object_id=object_uri,
+            )
         )
         delivery_target = peer.shared_inbox_uri or peer.inbox_uri
-        self.delivery.enqueue(delivery_target, activity)
-        return {"activity_id": activity_uri, "delivery_target": delivery_target}
+        self.send(activities, delivery_target, object_uri)
+        return {"activity_id": activities[0]["id"], "delivery_target": delivery_target}
 
     async def forward_message(
         self, local_user_id: str, source_message, peer: str, base_url: str
@@ -431,26 +397,11 @@ class DirectMessageMixin:
             "sender_avatar_url": getattr(user, "avatar_url", None),
         }
 
-    async def _handle_create(self, activity: dict, base_url: str) -> dict:
+    async def _handle_create(self, request: PostMessage, base_url: str) -> dict:
         """Handle create."""
-        obj = activity.get("object", {})
-        if not isinstance(obj, dict):
-            return {
-                "processed": True,
-                "activity_type": "Create",
-                "action": "stored_only",
-            }
-
-        if str(obj.get("type", "")) != "Note":
-            return {
-                "processed": True,
-                "activity_type": "Create",
-                "action": "non_note_ignored",
-            }
-
-        remote_actor_uri = str(activity.get("actor"))
-        remote_object_uri = str(obj.get("id") or "").strip() or None
-        if str(obj.get("attributedTo") or remote_actor_uri) != remote_actor_uri or (
+        remote_actor_uri = request.author
+        remote_object_uri = request.object_id
+        if request.attributed_to != remote_actor_uri or (
             host_of(remote_object_uri or "") not in ("", host_of(remote_actor_uri))
         ):
             return {
@@ -462,16 +413,8 @@ class DirectMessageMixin:
         remote_actor = await self.fetch_remote_actor(actor_uri=remote_actor_uri)
         sender_user_id = self._ensure_remote_shadow_user(remote_actor=remote_actor)
 
-        recipients = []
-        for key in ("to", "cc"):
-            value = obj.get(key) or activity.get(key) or []
-            if isinstance(value, str):
-                recipients.append(value)
-            elif isinstance(value, list):
-                recipients.extend([str(item) for item in value])
-
         local_targets = []
-        for uri in recipients:
+        for uri in request.recipients:
             actor = self.database_handler.get_activitypub_actor_by_uri(actor_uri=uri)
             if actor is not None and actor.is_local and actor.user_id:
                 local_targets.append(actor)
@@ -483,27 +426,19 @@ class DirectMessageMixin:
                 "action": "no_local_recipient",
             }
 
-        text_message = note_text(obj)
+        text_message = request.text
         # A peer whose media switch is off can send words but not pictures or files.
-        raw_attachments = (
-            (obj.get("attachment", []) or [])
+        attachments = (
+            request.attachments
             if self.peer_policy.policy_for(host_of(remote_actor_uri))["media"]
             else []
         )
-        attachments: list[str] = []
-        for item in raw_attachments:
-            if isinstance(item, str):
-                attachments.append(item)
-            elif isinstance(item, dict) and item.get("href"):
-                attachments.append(str(item["href"]))
-            elif isinstance(item, dict) and item.get("url"):
-                attachments.append(str(item["url"]))
 
         # Resolve inReplyTo back to a local row when it points at something
         # addressable via `_object_uri_for_message` (anything we've sent or
         # received before) — None otherwise, same best-effort posture as
         # everywhere else that crosses the remote-object-id boundary.
-        reply_to_uri = str(obj.get("inReplyTo") or "").strip()
+        reply_to_uri = request.reply_to
         parent = None
         if reply_to_uri:
             parent = self.database_handler.get_message_by_remote_object_uri(
@@ -514,9 +449,7 @@ class DirectMessageMixin:
 
         # A forward is only marked when its source was between the sender and one of ours, so that nobody can
         # point at a message they never had.
-        source = self._local_message_from_object_uri(
-            str(obj.get("pufferblow:forwardedFrom") or "").strip(), base_url
-        )
+        source = self._local_message_from_object_uri(request.forwarded_from, base_url)
         forwarded_from_message_id = (
             source.message_id
             if source is not None and self._sent_to(source, remote_actor_uri)
@@ -546,7 +479,7 @@ class DirectMessageMixin:
                 conversation_id=conversation_id,
                 message=text_message,
                 attachments=attachments,
-                sent_at=str(obj.get("published") or ""),
+                sent_at=request.published,
                 reply_to_message_id=reply_to_message_id,
                 forwarded_from_message_id=forwarded_from_message_id,
                 remote_object_uri=remote_object_uri,
@@ -587,40 +520,21 @@ class DirectMessageMixin:
             "delivered_count": delivered,
         }
 
-    def _handle_update(self, activity: dict) -> dict:
-        """Handle Update(Note) — resolves via `remote_object_uri` and applies
-        the new body to the local row, same mechanism as `_handle_delete`.
-        """
-        obj = activity.get("object", {})
-        if not isinstance(obj, dict) or str(obj.get("type", "")) != "Note":
-            return {
-                "processed": True,
-                "activity_type": "Update",
-                "action": "stored_only",
-            }
-
-        object_uri = str(obj.get("id") or "").strip()
-        if not object_uri:
-            return {
-                "processed": True,
-                "activity_type": "Update",
-                "action": "stored_only",
-            }
-
-        row = self.database_handler.get_message_by_remote_object_uri(object_uri)
-        if row is None or not self._authored_by(row, str(activity.get("actor", ""))):
+    def _handle_update(self, request: EditMessage) -> dict:
+        """Apply the new text to the message it names, if the sender wrote it."""
+        row = self.database_handler.get_message_by_remote_object_uri(request.object_id)
+        if row is None or not self._authored_by(row, request.author):
             return {
                 "processed": True,
                 "activity_type": "Update",
                 "action": "message_not_found",
             }
 
-        new_content = note_text(obj)
         try:
             self.messages_manager.edit_message(
                 message_id=row.message_id,
                 editor_user_id=str(row.sender_id),
-                new_body=new_content,
+                new_body=request.text,
             )
         except (PermissionError, ValueError) as exc:
             logger.warning(
@@ -637,22 +551,10 @@ class DirectMessageMixin:
             "action": "message_updated",
         }
 
-    def _handle_delete(self, activity: dict) -> dict:
-        """Handle Delete — resolves the target via `remote_object_uri`
-        (persisted by `_handle_create` since the object-tracking fix) and
-        actually removes the local row.
-        """
-        obj = activity.get("object")
-        object_uri = str(obj.get("id") if isinstance(obj, dict) else obj or "").strip()
-        if not object_uri:
-            return {
-                "processed": True,
-                "activity_type": "Delete",
-                "action": "stored_only",
-            }
-
-        row = self.database_handler.get_message_by_remote_object_uri(object_uri)
-        if row is None or not self._authored_by(row, str(activity.get("actor", ""))):
+    def _handle_delete(self, request: DeleteMessage) -> dict:
+        """Remove the message it names, if the sender wrote it."""
+        row = self.database_handler.get_message_by_remote_object_uri(request.object_id)
+        if row is None or not self._authored_by(row, request.author):
             return {
                 "processed": True,
                 "activity_type": "Delete",

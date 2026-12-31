@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pufferblow.federation.activitypub.events import File
+
 ACTIVITYSTREAMS = "https://www.w3.org/ns/activitystreams"
 
 #: The same on every server. A change to what a term means needs a new version in the address.
@@ -18,3 +20,11 @@ def extended_context() -> list:
             "PingAck": "pufferblow:PingAck",
         },
     ]
+
+
+def file_document(file: File) -> dict:
+    """An attachment or a picture."""
+    document = {"type": "Document", "mediaType": file.media_type, "url": file.url}
+    if file.name:
+        document["name"] = file.name
+    return document

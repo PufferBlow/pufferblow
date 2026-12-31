@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
-import json
-import uuid
+from pufferblow.federation.activitypub.events import (
+    AcceptFollow,
+    Follow,
+    FollowAccepted,
+    Followed,
+    RejectFollow,
+    Unfollow,
+    Unfollowed,
+)
 
 
 class FollowMixin:
@@ -20,14 +27,14 @@ class FollowMixin:
         if remote_peer.is_local:
             raise ValueError("Follow target must be remote for federation follow flow")
 
-        activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
-        activity = {
-            "@context": self.ACTIVITYSTREAMS_CONTEXT,
-            "id": activity_uri,
-            "type": "Follow",
-            "actor": local_actor.actor_uri,
-            "object": remote_peer.actor_uri,
-        }
+        activities = self.compose(
+            Followed(
+                actor=local_actor.actor_uri,
+                to=remote_peer.actor_uri,
+                base_url=base_url,
+            )
+        )
+        activity_uri = activities[0]["id"]
 
         self.database_handler.create_or_update_activitypub_follow(
             local_actor_uri=local_actor.actor_uri,
@@ -36,16 +43,8 @@ class FollowMixin:
             accepted=False,
             direction="outgoing",
         )
-        self.database_handler.store_activitypub_outbox_activity(
-            activity_uri=activity_uri,
-            activity_type="Follow",
-            actor_uri=local_actor.actor_uri,
-            payload_json=json.dumps(activity),
-            object_uri=remote_peer.actor_uri,
-        )
-
         delivery_target = remote_peer.shared_inbox_uri or remote_peer.inbox_uri
-        self.delivery.enqueue(delivery_target, activity)
+        self.send(activities, delivery_target, remote_peer.actor_uri)
         return {
             "activity_id": activity_uri,
             "target_actor": remote_peer.actor_uri,
@@ -75,32 +74,21 @@ class FollowMixin:
         if existing is None or existing.direction != "outgoing":
             raise ValueError("No outgoing follow found for this peer to undo")
 
-        activity_uri = f"{base_url}/ap/activities/{uuid.uuid4()}"
-        activity = {
-            "@context": self.ACTIVITYSTREAMS_CONTEXT,
-            "id": activity_uri,
-            "type": "Undo",
-            "actor": local_actor.actor_uri,
-            "object": {
-                "id": existing.follow_activity_uri,
-                "type": "Follow",
-                "actor": local_actor.actor_uri,
-                "object": remote_peer.actor_uri,
-            },
-        }
-        self.database_handler.store_activitypub_outbox_activity(
-            activity_uri=activity_uri,
-            activity_type="Undo",
-            actor_uri=local_actor.actor_uri,
-            payload_json=json.dumps(activity),
-            object_uri=existing.follow_activity_uri,
+        activities = self.compose(
+            Unfollowed(
+                actor=local_actor.actor_uri,
+                to=remote_peer.actor_uri,
+                base_url=base_url,
+                follow_id=existing.follow_activity_uri,
+            )
         )
+        activity_uri = activities[0]["id"]
         self.database_handler.delete_activitypub_follow(
             local_actor_uri=local_actor.actor_uri,
             remote_actor_uri=remote_peer.actor_uri,
         )
         delivery_target = remote_peer.shared_inbox_uri or remote_peer.inbox_uri
-        self.delivery.enqueue(delivery_target, activity)
+        self.send(activities, delivery_target, existing.follow_activity_uri)
         return {
             "activity_id": activity_uri,
             "target_actor": remote_peer.actor_uri,
@@ -108,11 +96,10 @@ class FollowMixin:
         }
 
     async def _handle_follow(
-        self, activity: dict, base_url: str, target_actor_uri: str | None
+        self, request: Follow, base_url: str, target_actor_uri: str | None
     ) -> dict:
         """Handle follow."""
-        remote_actor_uri = str(activity.get("actor"))
-        object_actor_uri = str(activity.get("object") or target_actor_uri or "").strip()
+        object_actor_uri = request.followed or str(target_actor_uri or "").strip()
         if not object_actor_uri:
             raise ValueError("Follow activity missing local target actor")
 
@@ -122,52 +109,36 @@ class FollowMixin:
         if local_actor is None or not local_actor.is_local or not local_actor.user_id:
             raise ValueError("Target actor not found on this instance")
 
-        remote_actor = await self.fetch_remote_actor(actor_uri=remote_actor_uri)
+        remote_actor = await self.fetch_remote_actor(actor_uri=request.author)
         self.database_handler.create_or_update_activitypub_follow(
             local_actor_uri=local_actor.actor_uri,
             remote_actor_uri=remote_actor.actor_uri,
-            follow_activity_uri=str(activity.get("id") or ""),
+            follow_activity_uri=request.follow_id,
             accepted=True,
             direction="incoming",
         )
 
-        accept_id = f"{base_url}/ap/activities/{uuid.uuid4()}"
-        accept_activity = {
-            "@context": self.ACTIVITYSTREAMS_CONTEXT,
-            "id": accept_id,
-            "type": "Accept",
-            "actor": local_actor.actor_uri,
-            "object": activity,
-        }
-        self.database_handler.store_activitypub_outbox_activity(
-            activity_uri=accept_id,
-            activity_type="Accept",
-            actor_uri=local_actor.actor_uri,
-            payload_json=json.dumps(accept_activity),
-            object_uri=str(activity.get("id") or ""),
+        activities = self.compose(
+            FollowAccepted(
+                actor=local_actor.actor_uri,
+                to=remote_actor.actor_uri,
+                base_url=base_url,
+                follow=request.activity,
+            )
         )
-        self.delivery.enqueue(
-            remote_actor.shared_inbox_uri or remote_actor.inbox_uri, accept_activity
+        self.send(
+            activities,
+            remote_actor.shared_inbox_uri or remote_actor.inbox_uri,
+            request.follow_id,
         )
         return {"processed": True, "activity_type": "Follow", "action": "accepted"}
 
-    def _handle_accept(self, activity: dict) -> dict:
+    def _handle_accept(self, request: AcceptFollow) -> dict:
         """Handle accept."""
-        actor_uri = str(activity.get("actor", ""))
-        obj = activity.get("object", {})
-        if not isinstance(obj, dict):
-            return {
-                "processed": True,
-                "activity_type": "Accept",
-                "action": "stored_only",
-            }
-
-        follow_object_uri = str(obj.get("object", ""))
-        follower_uri = str(obj.get("actor", ""))
-        if follow_object_uri and follower_uri:
+        if request.followed and request.follower:
             self.database_handler.accept_activitypub_follow(
-                local_actor_uri=follower_uri,
-                remote_actor_uri=actor_uri,
+                local_actor_uri=request.follower,
+                remote_actor_uri=request.author,
             )
         return {
             "processed": True,
@@ -175,31 +146,13 @@ class FollowMixin:
             "action": "follow_marked_accepted",
         }
 
-    def _handle_reject(self, activity: dict) -> dict:
-        """Handle Reject. Currently only `Reject(Follow)` — a remote peer
-        declined a Follow we sent. Removes our outgoing follow row.
-        Pufferblow still auto-accepts every inbound follow (no
-        pending-approval UX yet), so there's nothing to reciprocate here.
+    def _handle_reject(self, request: RejectFollow) -> dict:
+        """A remote peer declined a Follow we sent: drop our outgoing follow.
+
+        Pufferblow still accepts every inbound follow, so there is nothing to reciprocate here.
         """
-        obj = activity.get("object", {})
-        if not isinstance(obj, dict) or str(obj.get("type", "")) != "Follow":
-            return {
-                "processed": True,
-                "activity_type": "Reject",
-                "action": "stored_only",
-            }
-
-        remote_actor_uri = str(activity.get("actor", "")).strip()  # who rejected us
-        local_actor_uri = str(obj.get("actor", "")).strip()  # us, the original follower
-        if not local_actor_uri or not remote_actor_uri:
-            return {
-                "processed": True,
-                "activity_type": "Reject",
-                "action": "stored_only",
-            }
-
         removed = self.database_handler.delete_activitypub_follow(
-            local_actor_uri=local_actor_uri, remote_actor_uri=remote_actor_uri
+            local_actor_uri=request.follower, remote_actor_uri=request.author
         )
         return {
             "processed": True,
@@ -207,23 +160,10 @@ class FollowMixin:
             "action": "follow_removed" if removed else "follow_not_found",
         }
 
-    def _handle_undo(self, activity: dict, base_url: str) -> dict:
-        """Handle `Undo(Follow)`, an unfollow. `Undo(Like)` goes to `_handle_unlike`."""
-        obj = activity.get("object", {})
-        if not isinstance(obj, dict):
-            return {"processed": True, "activity_type": "Undo", "action": "stored_only"}
-        inner_type = str(obj.get("type", ""))
-
-        if inner_type != "Follow":
-            return {"processed": True, "activity_type": "Undo", "action": "stored_only"}
-
-        remote_actor_uri = str(activity.get("actor", "")).strip()
-        local_actor_uri = str(obj.get("object", "")).strip()
-        if not local_actor_uri or not remote_actor_uri:
-            return {"processed": True, "activity_type": "Undo", "action": "stored_only"}
-
+    def _handle_undo(self, request: Unfollow) -> dict:
+        """An unfollow."""
         removed = self.database_handler.delete_activitypub_follow(
-            local_actor_uri=local_actor_uri, remote_actor_uri=remote_actor_uri
+            local_actor_uri=request.followed, remote_actor_uri=request.author
         )
         return {
             "processed": True,

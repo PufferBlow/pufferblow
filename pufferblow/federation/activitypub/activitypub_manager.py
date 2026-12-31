@@ -12,6 +12,7 @@
 - ``reactions``: Reactions on direct messages (Like, and undoing it).
 - ``calls``: The record of a direct call in its conversation.
 - ``pings``: Ping and PingAck, which the ping manager handles.
+- ``events`` and ``dialects``: what happened, and how each kind of server writes and reads it.
 - ``delivery``: the queue that posts activities and retries them.
 - ``http_signatures``: signing and verifying requests.
 """
@@ -19,6 +20,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 # Avoid circular import — PingManager is resolved at runtime via TYPE_CHECKING
 from typing import TYPE_CHECKING
@@ -32,7 +34,7 @@ from pufferblow.federation.activitypub.delivery import (
 from pufferblow.federation.nodeinfo import (
     fetch_peer_info,
 )
-from pufferblow.federation.peers import PeerPolicy
+from pufferblow.federation.peers import PeerPolicy, host_of
 from pufferblow.realtime.websocket_manager import WebSocketsManager
 from pufferblow.services.messages.messages_manager import MessagesManager
 from pufferblow.services.users.user_manager import UserManager
@@ -43,7 +45,9 @@ from pufferblow.federation.activitypub.actors import ActorMixin
 from pufferblow.federation.activitypub.addresses import AddressMixin
 from pufferblow.federation.activitypub.calls import CallMixin
 from pufferblow.federation.activitypub.conversations import ConversationMixin
+from pufferblow.federation.activitypub.dialects import Dialect, dialect_for_software
 from pufferblow.federation.activitypub.direct_messages import DirectMessageMixin
+from pufferblow.federation.activitypub.events import Outbound
 from pufferblow.federation.activitypub.follows import FollowMixin
 from pufferblow.federation.activitypub.inbox import InboxMixin
 from pufferblow.federation.activitypub.pings import PingMixin
@@ -91,6 +95,29 @@ class ActivityPubManager(
             is_local=lambda host: self._is_local_host(host),
             on_new_peer=self._learn_peer,
         )
+
+    def dialect_for(self, actor_uri: str) -> Dialect:
+        """How to write to, and read from, the server this actor is on."""
+        peer = None
+        if self.peer_policy.available:
+            peer = self.database_handler.get_peer(host_of(actor_uri))
+        return dialect_for_software(peer.get("software") if peer else None)
+
+    def compose(self, event: Outbound) -> list[dict]:
+        """The activities that tell the server ``event`` is for."""
+        return self.dialect_for(event.to).outbound(event)
+
+    def send(self, activities: list[dict], inbox_url: str, object_uri: str) -> None:
+        """Record what is being sent, and queue it."""
+        for activity in activities:
+            self.database_handler.store_activitypub_outbox_activity(
+                activity_uri=activity["id"],
+                activity_type=activity["type"],
+                actor_uri=activity["actor"],
+                payload_json=json.dumps(activity),
+                object_uri=object_uri,
+            )
+            self.delivery.enqueue(inbox_url, activity)
 
     def _learn_peer(self, host: str) -> None:
         """Ask a host we have just met what it is (software, version, users), in the background.
