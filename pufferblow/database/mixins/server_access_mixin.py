@@ -270,6 +270,7 @@ class DatabaseServerAccessMixin:
         )
         from pufferblow.database.tables.friendships import Friendships
         from pufferblow.database.tables.identity_keys import IdentityKeys
+        from pufferblow.database.tables.interaction_replies import InteractionReplies
         from pufferblow.database.tables.keys import Keys
 
         uid = uuid.UUID(str(user_id))
@@ -329,6 +330,9 @@ class DatabaseServerAccessMixin:
                 )
             )
             session.execute(delete(AccountEmails).where(AccountEmails.user_id == uid))
+            session.execute(
+                delete(InteractionReplies).where(InteractionReplies.user_id == uid)
+            )
             session.execute(
                 delete(AccountRecoveryCodes).where(AccountRecoveryCodes.user_id == uid)
             )

@@ -40,7 +40,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 - Notifications for mentions, with per-channel preferences, mark-as-read and unread counts.
 - Pings between people on one instance.
 - Custom stickers and emoji with their own catalog and management routes.
-- Bots over the API.
+- Bots over the API, with slash commands. The desktop app does not offer them yet.
 - Real-time WebSocket protocol v1 (`/ws?protocol=1`) with sequence numbers, resync and command rate limits.
 
 ### Voice

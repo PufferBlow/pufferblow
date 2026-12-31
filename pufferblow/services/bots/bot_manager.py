@@ -1,9 +1,7 @@
-"""Bot identities and credentials (foundation).
+"""Bot identities and credentials.
 
-Nothing here is exposed over HTTP or WebSocket yet. The manager exists so the
-authorization layer can already reason about bot principals and so the storage
-rules (hash only, shown once, revocable, never an admin) are fixed before any
-public surface is built on top.
+The owner makes and revokes bots through ``/api/v1/bots``; a bot signs in to the websocket with its token.
+Only a hash is stored, the token is shown once, and a bot is never an admin.
 """
 
 from __future__ import annotations

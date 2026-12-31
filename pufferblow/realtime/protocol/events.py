@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 MESSAGE_CREATED = "message.created"
+INTERACTION_CREATED = "interaction.created"
+INTERACTION_REPLIED = "interaction.replied"
 MESSAGE_UPDATED = "message.updated"
 MESSAGE_DELETED = "message.deleted"
 REACTION_ADDED = "reaction.added"
