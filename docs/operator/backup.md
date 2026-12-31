@@ -15,7 +15,7 @@ others.
 | Postgres                            | Users, servers, channels, messages, roles, follows, ActivityPub state.    | ❌            |
 | File storage (local FS or S3)       | Uploaded images, video, generic files referenced by `file_objects` rows.  | ❌            |
 | `~/.pufferblow/config.toml`         | JWT/RTC/S3 secrets, file encryption key, instance ID, federation actor keys. | ❌          |
-| `~/.pufferblow/search.key`          | Key of the message search index.                                          | ✅ the index can be rebuilt |
+| `~/.pufferblow/search.key`          | Key of the search index and of stored email addresses.                    | ❌ addresses are lost without it |
 | Compose `.env`                      | Postgres password, TURN credentials, optional overrides.                  | ⚠️ rebuildable, but secrets-equivalent — back up like a credential file.|
 
 `config.toml` is the part operators most often forget. It holds the key that

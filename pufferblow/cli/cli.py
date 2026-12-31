@@ -53,6 +53,13 @@ def _build_parser() -> argparse.ArgumentParser:
     # ── version ──────────────────────────────────────────────────
     subparsers.add_parser("version", help="Display the installed PufferBlow version.")
 
+    # ── recover ──────────────────────────────────────────────────
+    recover_p = subparsers.add_parser(
+        "recover",
+        help="Issue a one-time password reset code for an account.",
+    )
+    recover_p.add_argument("username", help="Whose password was lost.")
+
     # ── setup ────────────────────────────────────────────────────
     setup_p = subparsers.add_parser(
         "setup",
@@ -258,6 +265,11 @@ def _dispatch(args: argparse.Namespace) -> int:
             )
             return 0
 
+        if args.command == "recover":
+            from pufferblow.cli.commands.recover import recover_command
+
+            recover_command(args.username)
+            return 0
         if args.command == "doctor":
             from pufferblow.cli.commands.doctor import doctor_command
 

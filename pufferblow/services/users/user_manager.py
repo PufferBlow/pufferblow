@@ -34,6 +34,7 @@ from pufferblow.services.appearance.default_art import (
     default_banner_url,
 )
 from pufferblow.services.appearance.role_badges import effective_badge
+from pufferblow.services.auth import account_email
 
 # AuthToken manager
 from pufferblow.services.auth.auth_token_manager import AuthTokenManager
@@ -259,6 +260,10 @@ class UserManager:
                 return (None, False, "membership_denied")
             if status == "kicked":
                 return (None, False, "membership_removed")
+            if account_email.needs_verification(
+                self.database_handler, self.config, str(user.user_id)
+            ):
+                return (None, False, "email_unverified")
             return (user, True, None)
 
         return (None, False, "invalid_password")
@@ -1249,6 +1254,8 @@ class UserManager:
         self.database_handler.update_user_password(
             user_id=user_id, password_digest=digest
         )
+        # A reset code handed out before this password was chosen must not undo it.
+        self.database_handler.delete_recovery_codes(user_id, kinds=("reset", "mail"))
 
         logger.info(
             info.INFO_UPDATE_USER_PASSWORD(user_id=user_id, hashed_new_password=digest)
