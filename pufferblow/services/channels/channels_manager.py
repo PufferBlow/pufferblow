@@ -1,5 +1,4 @@
 import datetime
-import hashlib
 import uuid
 
 from loguru import logger
@@ -84,7 +83,8 @@ class ChannelsManager:
         """
         channel = Channels()
 
-        channel.channel_id = self._generate_channel_id(channel_name=channel_name)
+        # Not derived from the name: a tag carries the id to people who may not know the channel's name.
+        channel.channel_id = str(uuid.uuid4())
         channel.channel_name = channel_name
         channel.channel_type = channel_type
         channel.is_private = is_private
@@ -207,18 +207,3 @@ class ChannelsManager:
         """
         channel_type = self.get_channel_type(channel_id)
         return channel_type in ["voice", "mixed"]
-
-    def _generate_channel_id(self, channel_name: str) -> str:
-        """Generate a unique `channel_id` for a
-        `channel` based on it's `channel_name`
-
-        Args:
-            channel_name: The channel's `channel_name`.
-
-        Returns:
-            str: The generated `channel_id`.
-        """
-        hashed_channel_name = hashlib.md5(channel_name.encode()).hexdigest()
-        generated_uuid = uuid.uuid5(uuid.NAMESPACE_DNS, hashed_channel_name)
-
-        return str(generated_uuid)

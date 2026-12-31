@@ -602,6 +602,21 @@ Returns:
 Members of private channels see them; non-members don't. Hidden
 channels never appear in this list.
 
+### `GET /api/v1/channels/shared`
+
+The caller's channels that one other person can see too, which is what a direct message to them may tag.
+
+```
+GET /api/v1/channels/shared?person=<name@host>&auth_token=<token>
+```
+
+Returns `{ "status_code": 200, "channels": [{ "channel_id", "channel_name", "channel_type", "is_private" }] }`. The list
+is empty for someone who is not a member of this server.
+
+**Channel tags.** Message text names a channel as `<#channel_id>`, or as `<#channel_id@host>` in a direct message, where
+`host` is the server the channel is on. The text never carries the channel's name: a client looks it up in the reader's
+own channel list, and shows "No access" when it is not there.
+
 ### `GET /api/v1/channels/read-history`
 
 Return the caller's per-channel last-read marker for every

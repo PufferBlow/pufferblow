@@ -7,6 +7,8 @@ import mimetypes
 
 from loguru import logger
 
+from pufferblow.core.config.config_model import instance_id_of
+from pufferblow.federation.activitypub.content import address_channel_tags
 from pufferblow.federation.activitypub.conversations import CANNOT_WRITE
 from pufferblow.federation.activitypub.events import (
     DeleteMessage,
@@ -382,6 +384,10 @@ class DirectMessageMixin:
             message_id=source_message.message_id,
             encrypted_message=base64.b64decode(source_message.hashed_message),
         )
+        if source_message.channel_id:
+            plaintext = address_channel_tags(
+                plaintext, instance_id_of(self.database_handler.config)
+            )
         return await self.send_direct_message(
             local_user_id=local_user_id,
             peer=peer,
