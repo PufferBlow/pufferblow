@@ -16,7 +16,6 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route, WebSocketRoute
 
 from pufferblow.api.middleware.header_auth import HeaderAuthMiddleware
-from pufferblow.core.bootstrap import api_initializer
 
 
 async def _echo(request):

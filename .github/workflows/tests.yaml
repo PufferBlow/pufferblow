@@ -18,6 +18,19 @@ jobs:
       matrix:
         # the oldest version supported, and the one the Docker image runs
         python-version: ['3.11', '3.15']
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      memcached:
+        image: memcached:1.6-alpine
+        ports:
+          - 11211:11211
     steps:
     - uses: actions/checkout@v7
     - name: Set up Python

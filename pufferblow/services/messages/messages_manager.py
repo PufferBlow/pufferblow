@@ -39,7 +39,7 @@ def build_search_index_text(
         comment in `DatabaseHandler.save_message`.
 
     Filenames are taken verbatim — `to_tsvector('simple', ...)` does
-    the lexeme split on Postgres side and handles things like
+    the split is done by `search_index.tokens`, which handles things like
     ``"design-spec_v3.pdf"`` as four tokens (design, spec, v3, pdf).
     """
     parts: list[str] = []
@@ -195,72 +195,37 @@ class MessagesManager:
     ) -> tuple[list[dict], int, bool]:
         """Ranked in-channel search. With ``conversation`` the id is a DM conversation's rather than a channel's.
 
-        Two code paths share this signature:
-
-        * **Postgres (production)** — uses
-          `DatabaseHandler.search_channel_messages_ranked`, which runs a
-          `WHERE channel_id = ? AND search_tokens @@ plainto_tsquery(?)`
-          against the GIN-indexed `search_tokens` column and ranks hits
-          via `ts_rank_cd`. Cost is O(matches) regardless of how many
-          messages the channel holds — a search across a 10M-message
-          channel and a 1K-message channel take roughly the same time.
-          Only the top `max_results` rows get decrypted (one decrypt
-          per hit, instead of one per candidate).
-
-        * **SQLite (test harness)** — `search_channel_messages_ranked`
-          returns empty, so we fall back to the original decrypt-and-
-          scan path. Bounded by `scan_limit` (default 1000, hard cap
-          5000) the same way the old implementation was — production
-          never takes this branch.
+        Words are matched whole, through the index of hashed words, and the newest matches come first. Without a
+        query (filters only) there is nothing to look up, so the most recent messages are read and filtered.
 
         Args:
             channel_id: The channel's id.
-            query: The free-text query (passed through
-                `plainto_tsquery('simple', …)` on Postgres).
-            scan_limit: Only consulted on the SQLite fallback path. On
-                Postgres the search is index-bounded, not scan-bounded.
-            max_results: Max ranked matches to return.
+            query: The words to look for.
+            scan_limit: With filters only: how many recent messages are read.
+            max_results: Max matches to return.
 
         Returns:
             (matches, scanned_count, truncated_scan):
-              * ``matches`` — hydrated message dicts, ranked best→recent.
-              * ``scanned_count`` — Postgres: number of hits inspected.
-                SQLite: number of messages decrypted.
-              * ``truncated_scan`` — SQLite only; True if the channel
-                had more rows than `scan_limit`. Always False on
-                Postgres (the GIN search isn't a scan).
+              * ``matches`` — hydrated message dicts, newest first.
+              * ``scanned_count`` — how many messages were looked at.
+              * ``truncated_scan`` — with filters only: there were more than ``scan_limit``.
         """
         filters = filters or SearchFilters()
         text_query = (query or "").strip()
         if text_query:
-            # With filters the best hits are read in a wider batch, since some will be filtered out.
-            ranked = self.database_handler.search_channel_messages_ranked(
+            # With filters a wider batch is read, since some will be filtered out.
+            found = self.database_handler.find_messages_by_words(
                 channel_id=channel_id,
                 query_text=text_query,
                 limit=100 if filters.active else max_results,
                 conversation=conversation,
             )
-            if ranked:
-                # Postgres path: strip the score (clients don't see it today; rank is implicit in the order).
-                hydrated = self._hydrate_messages(
-                    [(message, user) for message, user, _ in ranked],
-                    viewer_user_id=viewer_user_id,
-                )
-                if filters.active:
-                    hydrated = [
-                        m for m in hydrated if search_filters.matches(m, filters)
-                    ]
-                return hydrated[:max_results], len(ranked), False
+            hydrated = self._hydrate_messages(found, viewer_user_id=viewer_user_id)
+            if filters.active:
+                hydrated = [m for m in hydrated if search_filters.matches(m, filters)]
+            return hydrated[:max_results], len(found), False
 
-            # SQLite fallback (or "Postgres found nothing"). On Postgres an empty ranked result means no
-            # message has the text, so the decrypt path is only reached by the SQLite tests.
-            if not str(self.database_handler.database_engine.url).startswith(
-                "sqlite://"
-            ):
-                return [], 0, False
-
-        # No text (filters only), or the SQLite harness: read the most recent rows the row-level filters allow,
-        # decrypt them and keep those that match the text and the content filters.
+        # Filters only: read the most recent rows the row-level filters allow and check their content.
         from_row = (
             filters.from_user_id
             if filters.from_user_id and not filters.from_user_id.startswith("bot:")
@@ -275,7 +240,6 @@ class MessagesManager:
             sent_after=filters.after,
         )
 
-        needle = text_query.lower()
         matches: list[tuple[Messages, object | None]] = []
         for message_tuple in candidates:
             message_data = message_tuple[0]
@@ -293,8 +257,6 @@ class MessagesManager:
                 )
                 continue
 
-            if needle and needle not in raw_message.lower():
-                continue
             if filters.active and not search_filters.matches(
                 {
                     "sender_user_id": (
@@ -523,7 +485,7 @@ class MessagesManager:
         self.database_handler.update_message_body(
             message_id=message_id,
             new_hashed_message=new_hashed,
-            new_search_tokens=new_search_text,
+            new_search_text=new_search_text,
             edit_count=new_edit_count,
             last_edited_at=new_last_edited_at,
         )
@@ -699,14 +661,8 @@ class MessagesManager:
         """
         Build encrypted message record and encryption key tuple.
 
-        Also populates the `search_tokens` tsvector from the plaintext
-        BEFORE we encrypt it — this is the only place plaintext exists
-        in the request scope, and we need it to build the index that
-        powers `DatabaseHandler.search_channel_messages_ranked`. The
-        encryption keys live in the same database the index does
-        (`keys` table), so adding a tsvector does NOT weaken the
-        encryption-at-rest posture: anyone who can read `search_tokens`
-        already has the keys to decrypt `hashed_message`.
+        Also keeps the plaintext on the record long enough for the database
+        handler to index its words (as keyed hashes).
         """
         message_metadata = Messages()
         message_metadata.message_id = self._generate_message_id(

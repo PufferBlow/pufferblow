@@ -61,7 +61,7 @@ def test_search_finds_matches_in_the_conversation_newest_first(client: TestClien
     ada_token, grace_token, conversation, _ = _conversation(client)
 
     found = client.get(
-        _url(conversation, "search"), params={"auth_token": ada_token, "q": "lemon"}
+        _url(conversation, "search"), params={"auth_token": ada_token, "q": "Lemonade"}
     )
     assert found.status_code == 200, found.text
     assert [m["message"] for m in found.json()["messages"]] == ["bring lemonade"]

@@ -19,7 +19,7 @@ It is one of four sibling repos that work together:
 | `media-sfu` | Go / Pion WebRTC | Media plane — WebRTC voice forwarding |
 | `pypufferblow` | Python | Official SDK and bot framework |
 
-**Datastore: plain PostgreSQL via SQLAlchemy (SQLite in tests) + memcached for
+**Datastore: plain PostgreSQL via SQLAlchemy + memcached for
 caching + local-filesystem-or-S3 object storage. There is no Supabase,
 Firebase, or other BaaS involved anywhere in this stack.** `docs/developer/architecture.md`
 explicitly calls this out because an earlier revision of the get-started docs
@@ -73,8 +73,9 @@ poetry run pytest -k "federation"                        # match by name
 pytest ./pufferblow/tests/ -x                             # scripts/run_tests.sh — stop on first failure
 ```
 
-Tests run against a throwaway per-test SQLite DB (see `pufferblow/tests/conftest.py`'s
-`client` fixture) — they don't need Postgres. `asyncio_mode = "auto"` is set
+Tests run against a throwaway PostgreSQL database per test (see `pufferblow/tests/conftest.py`'s
+`client` fixture), with memcached running as in a real install. `PUFFERBLOW_TEST_DATABASE_URI` names the server
+(default `postgresql://postgres:postgres@127.0.0.1:5432/postgres`; its user must be able to create databases). `asyncio_mode = "auto"` is set
 in `pyproject.toml`. Tests are grouped by area under `pufferblow/tests/`
 (`auth/`, `users/`, `roles_and_access/`, `channels/`, `messages/`, `dms/`,
 `realtime/`, `voice/`, `federation/`, `storage/`, `security/`, `instance/`,

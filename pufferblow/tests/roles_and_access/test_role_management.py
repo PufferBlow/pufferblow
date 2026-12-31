@@ -160,7 +160,7 @@ def test_an_existing_database_loses_the_dead_privileges_once(client: TestClient)
     def give(conn, role_id: str, privileges: list[str]) -> None:
         conn.execute(
             sa.text("UPDATE roles SET privileges_ids = :p WHERE role_id = :id"),
-            {"p": json.dumps(privileges), "id": role_id},
+            {"p": privileges, "id": role_id},
         )
 
     database.create_role("old", "Old", [])

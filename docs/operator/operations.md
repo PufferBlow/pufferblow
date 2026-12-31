@@ -177,8 +177,14 @@ Restart the server after a change.
 - **Passwords** are stored as salted scrypt digests and cannot be read back. An instance from before this
   converts its stored passwords the first time it starts; take a new backup afterwards and delete the old ones,
   which still hold passwords that can be decrypted.
-- **Messages** are AES-encrypted in the database. The server holds the keys, so this protects a leaked database
-  table and is **not** end-to-end encryption.
+- **Messages** are AES-256-GCM encrypted in the database. The server holds the keys, which are in the database
+  too, so this protects a leaked `messages` table but not a leak of the whole database, and it is **not**
+  end-to-end encryption.
+- **Search index:** each word is stored as a keyed hash. The key is `~/.pufferblow/search.key`, made on first
+  start, or `PUFFERBLOW_SEARCH_KEY`. Servers that share a database must share the key. The index still shows which
+  messages have a word in common. If the key is lost, run `pufferblow migrate --backfill-search`. An instance
+  from before this rebuilds its index on first start; then run `VACUUM FULL messages;` to clear the old words
+  from disk, take a new backup and delete the old ones.
 - **Auth tokens** are JWTs: access tokens last 15 minutes and refresh tokens 30 days by default.
 - **Rate limiting** is applied per IP address before a request reaches its handler.
 - **CORS** allows only the origins listed in `config.toml`.

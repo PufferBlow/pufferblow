@@ -16,6 +16,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from pufferblow.core.config.config_model import Config
 from pufferblow.core.logger.msgs import debug, info
+from pufferblow.core.security import search_index
 from pufferblow.core.security.encrypt import Encrypt
 from pufferblow.core.security.password_digest import hash_password
 from pufferblow.core.utils.current_date import date_in_gmt
@@ -34,6 +35,7 @@ from pufferblow.database.mixins.protocol_mixin import DatabaseProtocolMixin
 from pufferblow.database.mixins.realtime_bus_mixin import DatabaseRealtimeBusMixin
 from pufferblow.database.mixins.runtime_config_mixin import DatabaseRuntimeConfigMixin
 from pufferblow.database.mixins.server_access_mixin import DatabaseServerAccessMixin
+from pufferblow.database.schema import search_index as search_index_schema
 from pufferblow.database.tables.activitypub import (
     ActivityPubActor,
     ActivityPubFollow,
@@ -1920,6 +1922,7 @@ class DatabaseHandler(
                 user_id=user_id, new_hashed_auth_token=new_auth_token
             )
         )
+        self._invalidate_user_cache(user_id)
 
     def get_users_id(self) -> list:
         """
@@ -2009,6 +2012,7 @@ class DatabaseHandler(
             session.execute(stmt)
 
             session.commit()
+        self._invalidate_user_cache(user_id)
 
     def update_user_status(self, user_id: str, status: str) -> None:
         """Updates the user's status
@@ -2071,6 +2075,7 @@ class DatabaseHandler(
             session.execute(stmt)
 
             session.commit()
+        self._invalidate_user_cache(user_id)
 
     def update_user_about(self, user_id: str, new_about: str) -> None:
         """Updates the user's about section
@@ -2094,6 +2099,7 @@ class DatabaseHandler(
             session.execute(stmt)
 
             session.commit()
+        self._invalidate_user_cache(user_id)
 
     def update_user_avatar(self, user_id: str, new_avatar_url: str) -> None:
         """Updates the user's avatar URL.
@@ -2353,7 +2359,7 @@ class DatabaseHandler(
         self,
         message_id: str,
         new_hashed_message: str,
-        new_search_tokens: str | None,
+        new_search_text: str | None,
         edit_count: int,
         last_edited_at,
     ) -> None:
@@ -2363,52 +2369,27 @@ class DatabaseHandler(
           * ``hashed_message`` — the new ciphertext
           * ``edit_count`` — bumped by the manager before this call
           * ``last_edited_at`` — current timestamp
-          * ``search_tokens`` — refreshed via ``to_tsvector`` on
-            Postgres so the edited body stays findable; SQLite path
-            stores the raw string and falls through to the in-Python
-            search fallback.
+          * ``search_tokens`` — made again from ``new_search_text``
         """
-        from sqlalchemy import text, update
-
-        dialect = self.database_engine.dialect.name
         with self.database_session() as session:
-            if dialect == "postgresql":
-                # to_tsvector cast happens server-side via raw SQL —
-                # the wire format for a tsvector literal isn't
-                # plain text and the ORM column type would reject
-                # a bare string assignment.
-                session.execute(
-                    text("""
-                        UPDATE messages
-                        SET hashed_message = :hashed,
-                            edit_count = :ec,
-                            last_edited_at = :led,
-                            search_tokens = to_tsvector('simple', :st)
-                        WHERE message_id = :mid
-                        """),
-                    {
-                        "hashed": new_hashed_message,
-                        "ec": edit_count,
-                        "led": last_edited_at,
-                        "st": new_search_tokens or "",
-                        "mid": message_id,
-                    },
+            session.execute(
+                update(Messages)
+                .where(Messages.message_id == message_id)
+                .values(
+                    hashed_message=new_hashed_message,
+                    edit_count=edit_count,
+                    last_edited_at=last_edited_at,
                 )
-            else:
-                # SQLite: skip the tsvector cast; the column stores
-                # the raw string and the in-Python search fallback
-                # handles it.
-                session.execute(
-                    update(Messages)
-                    .where(Messages.message_id == message_id)
-                    .values(
-                        hashed_message=new_hashed_message,
-                        edit_count=edit_count,
-                        last_edited_at=last_edited_at,
-                        search_tokens=new_search_tokens,
-                    )
-                )
+            )
+            self._index_message(session, message_id, new_search_text)
             session.commit()
+
+    def _index_message(self, session, message_id: str, search_text: str | None) -> None:
+        """Set a message's search tokens. An empty text gives an empty entry, which is not the same as none."""
+        session.execute(
+            search_index_schema.SET_TOKENS,
+            {"id": message_id, "tokens": search_index.tokens(search_text or "")},
+        )
 
     def get_keys(
         self,
@@ -3854,87 +3835,43 @@ class DatabaseHandler(
             )
         return rows
 
-    def search_channel_messages_ranked(
+    def find_messages_by_words(
         self,
+        *,
         channel_id: str,
         query_text: str,
         limit: int,
-        *,
         conversation: bool = False,
-    ) -> list[tuple[Messages, Users | None, float]]:
-        """Ranked full-text search over a channel's plaintext index.
+    ) -> list[tuple]:
+        """The newest messages that have every word of the query, found through the GIN index.
 
-        Uses Postgres' built-in `plainto_tsquery` for query parsing
-        (handles punctuation, whitespace, boolean fall-back) and
-        `ts_rank_cd` for relevance scoring. The GIN index on
-        `search_tokens` makes this O(matches) regardless of how many
-        non-matching rows the channel holds — the same query against
-        a 10M-message channel and a 1K-message channel costs roughly
-        the same wall-clock time.
+        Args:
+            channel_id (str): The channel's id, or the conversation's.
+            query_text (str): What to look for. Only whole words match.
+            limit (int): How many to return at most (100 at most).
+            conversation (bool, optional): ``channel_id`` is a direct-message conversation's.
 
-        Skipped on SQLite (no tsvector / GIN) — the caller falls
-        through to the legacy decrypt-and-scan code path in that case.
-
-        Returns tuples of `(message_row, user_row, rank_score)`,
-        ordered by rank descending then sent_at descending so recent
-        matches outrank older ones at the same rank.
+        Returns:
+            list[tuple]: ``(message_row, user_row)`` pairs, newest first.
         """
-        if self._is_sqlite():
+        words = search_index.tokens(query_text)
+        if not words:
             return []
-
-        capped_limit = max(1, min(int(limit), 100))
-        normalized = (query_text or "").strip()
-        if not normalized:
-            return []
-
-        # A fixed choice of two column names, never user input.
-        scope_column = "conversation_id" if conversation else "channel_id"
-        with self.database_session() as session:
-            sql = text(f"""
-                SELECT
-                    m.message_id,
-                    ts_rank_cd(m.search_tokens, plainto_tsquery('simple', :q)) AS rank_score
-                FROM messages m
-                WHERE m.{scope_column} = :channel_id
-                  AND m.search_tokens IS NOT NULL
-                  AND m.search_tokens @@ plainto_tsquery('simple', :q)
-                ORDER BY rank_score DESC, m.sent_at DESC, m.message_id DESC
-                LIMIT :limit
-                """)
-            ranked_rows = session.execute(
-                sql,
-                {"q": normalized, "channel_id": channel_id, "limit": capped_limit},
-            ).fetchall()
-            if not ranked_rows:
-                return []
-
-            message_ids = [row[0] for row in ranked_rows]
-            rank_by_id = {row[0]: float(row[1] or 0.0) for row in ranked_rows}
-
-            # Hydrate to (Messages, Users) tuples in a second query so
-            # the ranked SQL above stays tight on the GIN index. The
-            # `in_` against ~20 message ids is cheap (PK lookup).
-            hydrated = (
-                session.query(Messages, Users)
-                .join(Users, Messages.sender_id == Users.user_id, isouter=True)
-                .filter(Messages.message_id.in_(message_ids))
-                .all()
+        column = Messages.conversation_id if conversation else Messages.channel_id
+        stmt = (
+            select(Messages, Users)
+            .join(Users, Messages.sender_id == Users.user_id, isouter=True)
+            .where(
+                column == channel_id,
+                Messages.search_tokens.bool_op("@@")(
+                    func.to_tsquery("simple", " & ".join(words))
+                ),
             )
-
-        # Re-attach the rank score and re-order to match the original
-        # rank result (the IN-list query doesn't preserve ordering).
-        annotated = [
-            (message, user, rank_by_id.get(message.message_id, 0.0))
-            for message, user in hydrated
-        ]
-        annotated.sort(
-            key=lambda item: (
-                -item[2],
-                -item[0].sent_at.timestamp() if item[0].sent_at else 0.0,
-                item[0].message_id,
-            )
+            .order_by(Messages.sent_at.desc(), Messages.message_id.desc())
+            .limit(max(1, min(int(limit), 100)))
         )
-        return annotated
+        with self.database_session() as session:
+            return [(row[0], row[1]) for row in session.execute(stmt).fetchall()]
 
     def list_user_dm_conversation_candidates(self, user_id: str) -> list[dict]:
         """List candidate DM conversations involving the viewer.
@@ -4633,6 +4570,7 @@ class DatabaseHandler(
             )
             session.execute(stmt)
             session.commit()
+        self._invalidate_channel_cache(channel_id)
 
     def save_message(self, message: Messages) -> None:
         """Save a message to the `messages` table.
@@ -4652,13 +4590,7 @@ class DatabaseHandler(
            the test harness — which exercises `Channels.messages_ids`
            in fixtures — keeps passing.
 
-        2. `search_tokens` is populated via a follow-up UPDATE that
-           calls Postgres' `to_tsvector('simple', ?)`. We can't pass a
-           pre-built tsvector through the ORM because tsvector's wire
-           format is `'token':position` (not the plaintext), so the
-           cast must happen server-side. The plaintext is carried on
-           the transient `raw_message` attribute set by
-           `MessagesManager._build_message_record`.
+        2. `search_tokens` is set from the message's plaintext; see `core/security/search_index.py`.
         """
         database_uri = str(self.database_engine.url)
         is_sqlite = database_uri.startswith("sqlite://")
@@ -4688,41 +4620,12 @@ class DatabaseHandler(
             session.add(message)
             session.commit()
 
-            # Populate the ranked-search tsvector from the searchable
-            # text (plaintext body + attachment filenames; built by
-            # `MessagesManager.build_search_index_text`). Postgres-only.
-            #
-            # For rows with NO indexable text (no body AND no named
-            # attachments — e.g. an empty body with a single unnamed
-            # voice clip) we still write an EMPTY tsvector instead of
-            # leaving the column NULL. That distinguishes "indexed
-            # and produced nothing" from "never indexed", so the
-            # `migrate --backfill-search` SELECT
-            # (`WHERE search_tokens IS NULL`) doesn't keep re-picking
-            # the same un-indexable row forever — that was the cause
-            # of the backfill hang on attachment-only messages.
-            if not is_sqlite:
-                search_text = getattr(message, "raw_message", None) or ""
-                try:
-                    session.execute(
-                        text(
-                            "UPDATE messages "
-                            "SET search_tokens = to_tsvector('simple', :t) "
-                            "WHERE message_id = :id"
-                        ),
-                        {"t": search_text, "id": message.message_id},
-                    )
-                    session.commit()
-                except Exception as exc:
-                    # Don't fail the send because the search index
-                    # couldn't be updated. The message persisted; it
-                    # just won't appear in ranked search until a
-                    # backfill picks it up.
-                    logger.warning(
-                        "search_tokens update failed for message_id={mid}: {err}",
-                        mid=message.message_id,
-                        err=str(exc),
-                    )
+            # The searchable text (body and attachment names) is carried on the transient `raw_message`; only
+            # hashes of its words are stored.
+            self._index_message(
+                session, message.message_id, getattr(message, "raw_message", None)
+            )
+            session.commit()
 
     def save_direct_message(self, message: Messages) -> None:
         """
@@ -4730,6 +4633,10 @@ class DatabaseHandler(
         """
         with self.database_session() as session:
             session.add(message)
+            session.flush()
+            self._index_message(
+                session, message.message_id, getattr(message, "raw_message", None)
+            )
             session.commit()
 
     def get_message_metadata(self, message_id: str) -> Messages | None:
@@ -5273,6 +5180,7 @@ class DatabaseHandler(
 
             session.execute(stmt)
             session.commit()
+        self._invalidate_server_cache()
 
     def get_server_settings(self) -> ServerSettings | None:
         """

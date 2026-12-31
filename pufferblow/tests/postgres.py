@@ -46,9 +46,7 @@ def create_database(template: str | None = None, *, keep: bool = False) -> str:
     if not keep:
         _created.append(name)
     return (
-        sa.make_url(SERVER_URI)
-        .set(database=name)
-        .render_as_string(hide_password=False)
+        sa.make_url(SERVER_URI).set(database=name).render_as_string(hide_password=False)
     )
 
 

@@ -204,6 +204,7 @@ def test_bans_from_before_the_table_are_carried_over_once(client):
 
     # An unban since then is not undone by the next start.
     _db().clear_ban(banned)
+    users.invalidate_user_moderation_state(banned)  # as the unban route does
     with _db().database_engine.begin() as conn:
         member_restrictions.apply(conn)
     assert not users.is_banned(banned)

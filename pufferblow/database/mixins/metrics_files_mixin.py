@@ -468,6 +468,7 @@ class DatabaseMetricsFilesMixin:
             session.execute(stmt)
 
             session.commit()
+        self._invalidate_server_cache()
 
     def update_server_banner_url(self, banner_url: str) -> None:
         """Update the server's banner URL
@@ -486,6 +487,7 @@ class DatabaseMetricsFilesMixin:
             session.execute(stmt)
 
             session.commit()
+        self._invalidate_server_cache()
 
     def create_file_object(
         self,

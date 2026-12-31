@@ -59,6 +59,8 @@ class PgListener:
         self._handler = handler
         self._on_connect = on_connect
         self._stop = threading.Event()
+        #: Listened to by this listener only, so that `stop` can wake it at once.
+        self._wake = f"pufferblow_wake_{secrets.token_hex(8)}"
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
@@ -68,9 +70,19 @@ class PgListener:
         self._thread.start()
 
     def stop(self) -> None:
+        import psycopg
+
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=3)
+        if self._thread is None:
+            return
+        try:
+            with psycopg.connect(
+                self._conninfo, autocommit=True, connect_timeout=2
+            ) as connection:
+                connection.execute(f"NOTIFY {self._wake}")
+        except Exception:
+            pass  # it still notices within a second
+        self._thread.join(timeout=3)
 
     def _run(self) -> None:
         import psycopg
@@ -79,7 +91,7 @@ class PgListener:
         while not self._stop.is_set():
             try:
                 with psycopg.connect(self._conninfo, autocommit=True) as connection:
-                    for channel in self._channels:
+                    for channel in [*self._channels, self._wake]:
                         connection.execute(f"LISTEN {channel}")
                     logger.info(
                         "Listening for realtime notifications | channels={channels}",
@@ -90,6 +102,8 @@ class PgListener:
                         self._on_connect()
                     while not self._stop.is_set():
                         for notification in connection.notifies(timeout=1.0):
+                            if notification.channel == self._wake:
+                                break
                             try:
                                 self._handler(
                                     notification.channel, notification.payload

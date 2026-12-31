@@ -10,6 +10,7 @@ from pufferblow.core.security.encrypt import Encrypt
 from pufferblow.core.security.security_checks_handler import SecurityChecksHandler
 from pufferblow.database.database import Database
 from pufferblow.database.database_handler import DatabaseHandler
+from pufferblow.database.schema import search_index
 from pufferblow.database.schema.upgrade import run_migrations
 from pufferblow.federation.activitypub import ActivityPubManager
 from pufferblow.realtime.commands.dispatcher import CommandDispatcher
@@ -471,11 +472,26 @@ class APIInitializer:
         # schema changes from here on — this runs it automatically against
         # that same engine, so nobody ever types `alembic upgrade head`.
         run_migrations(database_engine)
+        self._check_search_key(database_engine)
         if self.config_handler is not None:
             self.config_handler.hydrate_config_from_database(
                 database_handler=self.database_handler,
                 config=self.config,
             )
+
+    def _check_search_key(self, database_engine) -> None:
+        """Say so if the search index was built with another key, which leaves search finding nothing."""
+        try:
+            with database_engine.connect() as connection:
+                if search_index.built_with_current_key(connection):
+                    return
+        except Exception as exc:
+            logger.warning("Could not check the search key: {err}", err=str(exc))
+            return
+        logger.error(
+            "The search index was built with a different key, so older messages will not be found. "
+            "Run `pufferblow migrate --backfill-search`, or restore the previous search key."
+        )
 
     def load_config(self) -> None:
         """Load minimal bootstrap config from environment."""

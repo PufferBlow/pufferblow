@@ -92,13 +92,20 @@ class DatabaseChannelOrgMixin:
             row = session.get(ChannelCategories, category_id)
             if row is None:
                 return False
-            session.execute(
-                update(Channels)
-                .where(Channels.category_id == category_id)
-                .values(category_id=None)
+            moved = (
+                session.execute(
+                    update(Channels)
+                    .where(Channels.category_id == category_id)
+                    .values(category_id=None)
+                    .returning(Channels.channel_id)
+                )
+                .scalars()
+                .all()
             )
             session.delete(row)
             session.commit()
+        for channel_id in moved:
+            self._invalidate_channel_cache(channel_id)
         return True
 
     def reorder_categories(self, category_ids: list[str]) -> list[dict]:

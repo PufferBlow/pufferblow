@@ -240,11 +240,8 @@ def channel_search_messages(
     """
     Search a channel's messages.
 
-    On Postgres this is a ranked full-text search over the indexed
-    ``search_tokens`` column (whole words, ``simple`` configuration) and
-    ``truncated_scan`` is always false. On SQLite (tests only) the server
-    decrypts up to ``scan_limit`` most-recent messages and substring-matches
-    them; there ``truncated_scan: true`` means older messages were not searched.
+    Messages that have every word of ``q`` (whole words, any case), newest first. With filters and no ``q``, the
+    most recent ``scan_limit`` messages are read; ``truncated_scan: true`` means older ones were not.
 
     Args:
         auth_token: User's authentication token.

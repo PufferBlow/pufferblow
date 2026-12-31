@@ -22,6 +22,8 @@ services:
       # PUFFERBLOW_MEMCACHE_HOST in .env.
       PUFFERBLOW_MEMCACHE_HOST: ${PUFFERBLOW_MEMCACHE_HOST:-memcached}
       PUFFERBLOW_MEMCACHE_PORT: ${PUFFERBLOW_MEMCACHE_PORT:-11211}
+      # Key of the message search index. Left empty, one is made in the data volume.
+      PUFFERBLOW_SEARCH_KEY: ${PUFFERBLOW_SEARCH_KEY:-}
     volumes:
       - pufferblow_data:/root/.pufferblow
     depends_on:

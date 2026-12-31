@@ -1,3 +1,4 @@
+import os
 import uuid
 from dataclasses import dataclass
 
@@ -8,6 +9,9 @@ from pufferblow.api.api import api
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.cache.memcache import get_cache, get_local_cache
 from pufferblow.tests import postgres
+
+# So that no key file is made in the home directory of whoever runs the tests.
+os.environ.setdefault("PUFFERBLOW_SEARCH_KEY", "search-key-for-tests")
 
 # Middlewares
 

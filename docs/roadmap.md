@@ -30,10 +30,8 @@ implemented, whatever an older document, screenshot or README said. The desktop 
   ordering. Message replies point at their parent; there is no separate thread channel.
 - Sending, loading, searching and marking messages read over HTTP. Editing, deleting and reactions go through the
   real-time WebSocket protocol (`message.edit`, `message.delete`, `reaction.add`, `reaction.remove`).
-- Search. On Postgres it is ranked full-text search over an indexed token column (`simple` configuration: no
-  stemming, no prefix matching). That index holds message words in plaintext inside the database. Messages written
-  before the index existed need `pufferblow migrate --backfill-search`. SQLite (tests only) falls back to a
-  bounded scan.
+- Search of channels and direct messages: whole words, newest first, no stemming or prefix matching. The index
+  holds keyed hashes of words, with the key outside the database. It does show which messages share a word.
 - 1:1 direct messages with edit, delete, reactions, pins, per-conversation settings and search.
 - Friends: requests, accept, cancel, unfriend and request blocks.
 - Notifications for mentions, with per-channel preferences, mark-as-read and unread counts.
