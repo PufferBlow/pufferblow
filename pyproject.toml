@@ -14,7 +14,8 @@ packages = [
 # became stdlib in 3.11). This is the only deliberate floor bump
 # during the dep-trim pass; everything else is still installable on
 # 3.10 if needed.
-python = "^3.11"
+# 3.11.5 and not 3.11.0: the fixed soupsieve releases need it.
+python = ">=3.11.5,<4.0"
 fastapi = ">=0.115.12,<1"
 # `typer` removed — the CLI now uses argparse from the stdlib. Saved
 # the typer + click runtimes plus their transitive deps.
