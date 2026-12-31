@@ -7,7 +7,10 @@ from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, or_, select, update
 
-from pufferblow.database.tables.account_email import AccountEmails
+from pufferblow.database.tables.account_email import (
+    AccountEmails,
+    AccountsAwaitingEmail,
+)
 from pufferblow.database.tables.account_recovery import AccountRecoveryCodes as Codes
 
 
@@ -84,11 +87,21 @@ class DatabaseRecoveryMixin:
     def set_pending_email(
         self, user_id: str, *, nonce: bytes, address: bytes, lookup: str
     ) -> None:
+        """Replace the person's waiting address. ``IntegrityError`` if someone else has just taken it.
+
+        Unverified claims on the address by others are dropped: the caller has checked that they are stale.
+        """
         uid = uuid.UUID(str(user_id))
         with self.database_session() as session:
+            since = session.scalar(
+                select(AccountEmails.created_at).where(
+                    AccountEmails.user_id == uid, AccountEmails.lookup == lookup
+                )
+            )
             session.execute(
                 delete(AccountEmails).where(
-                    AccountEmails.user_id == uid, AccountEmails.verified.is_(False)
+                    AccountEmails.verified.is_(False),
+                    or_(AccountEmails.user_id == uid, AccountEmails.lookup == lookup),
                 )
             )
             session.add(
@@ -98,12 +111,14 @@ class DatabaseRecoveryMixin:
                     nonce=nonce,
                     address=address,
                     lookup=lookup,
+                    # Setting the same address again does not make the claim any newer.
+                    created_at=since or datetime.now(UTC),
                 )
             )
             session.commit()
 
     def verify_pending_email(self, user_id: str) -> None:
-        """The waiting address becomes the verified one. ``IntegrityError`` if another account holds it."""
+        """The waiting address becomes the verified one, and any wait on it for signing in ends."""
         uid = uuid.UUID(str(user_id))
         with self.database_session() as session:
             waiting = session.get(AccountEmails, (uid, False))
@@ -119,7 +134,31 @@ class DatabaseRecoveryMixin:
                 .where(AccountEmails.user_id == uid)
                 .values(verified=True)
             )
+            session.execute(
+                delete(AccountsAwaitingEmail).where(
+                    AccountsAwaitingEmail.user_id == uid
+                )
+            )
             session.commit()
+
+    def find_account_email(self, lookup: str) -> AccountEmails | None:
+        with self.database_session() as session:
+            row = session.scalar(
+                select(AccountEmails).where(AccountEmails.lookup == lookup)
+            )
+            session.expunge_all()
+        return row
+
+    def await_email_verification(self, user_id: str) -> None:
+        with self.database_session() as session:
+            session.merge(AccountsAwaitingEmail(user_id=uuid.UUID(str(user_id))))
+            session.commit()
+
+    def is_awaiting_email(self, user_id: str) -> bool:
+        with self.database_session() as session:
+            return (
+                session.get(AccountsAwaitingEmail, uuid.UUID(str(user_id))) is not None
+            )
 
     def count_recovery_codes(self, user_id: str) -> tuple[int, datetime | None]:
         """How many of a person's recovery codes are unused, and when the set was made."""

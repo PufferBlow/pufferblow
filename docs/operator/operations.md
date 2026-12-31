@@ -183,16 +183,24 @@ smtp_security        = "starttls"   # "tls" for port 465, "none" for a relay on 
 smtp_username        = "pufferblow@example.com"
 smtp_password        = "..."
 from_address         = "pufferblow@example.com"
-require_verification = false
+require_verification = true        # the default
+allowed_domains      = []          # e.g. ["example.org"]; empty allows any
+blocked_domains      = []
+blocked_domains_file = ""          # one domain to a line, e.g. a list of disposable mail domains
 ```
 
 The Compose stack takes the same from `.env` as `PUFFERBLOW_SMTP_HOST`, `_PORT`, `_SECURITY`, `_USERNAME`,
-`_PASSWORD`, `_FROM` and `PUFFERBLOW_EMAIL_REQUIRE_VERIFICATION`.
+`_PASSWORD`, `_FROM`, `PUFFERBLOW_EMAIL_REQUIRE_VERIFICATION`, `_ALLOWED_DOMAINS` and `_BLOCKED_DOMAINS`.
 
-With `require_verification = true`, a new account cannot sign in until it enters the code sent to its address.
-Accounts that already exist, and the owner made by `setup`, are not affected. If mail cannot be delivered, new
-people cannot get in, so try it with an account of your own first; failures are logged as
+**Once mail is set up, nobody can register without an address**, and (unless `require_verification = false`) a new
+account cannot sign in until it enters the code sent to it. People then sign in with their username or their
+verified address. Accounts that already exist, and the owner made by `setup`, are not affected. If mail cannot be
+delivered, new people cannot get in, so try it with an account of your own first; failures are logged as
 `Could not send mail`.
+
+An address belongs to one account. A claim on it that is never verified lapses after 24 hours. Domain rules apply
+when registering or changing an address, and cover subdomains. No list of disposable domains is shipped; point
+`blocked_domains_file` at one you trust.
 
 ---
 

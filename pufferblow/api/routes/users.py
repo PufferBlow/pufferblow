@@ -13,6 +13,7 @@ from fastapi import (
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from loguru import logger
+from sqlalchemy.exc import IntegrityError
 
 from pufferblow.api.dependencies import get_current_user, require_server_owner
 from pufferblow.api.schemas import (
@@ -204,8 +205,11 @@ async def signup_new_user(request: SignupRequest, background: BackgroundTasks):
     if request.email and not mailer.configured(config):
         raise ApiError(ErrorCode.AUTH_EMAIL_NOT_CONFIGURED)
     must_verify = config.EMAIL_REQUIRE_VERIFICATION and mailer.configured(config)
-    if (request.email or must_verify) and email is None:
-        raise ApiError(ErrorCode.AUTH_EMAIL_INVALID, details={"field": "email"})
+    # A server that can send mail registers nobody without an address.
+    if mailer.configured(config):
+        if email is None:
+            raise ApiError(ErrorCode.AUTH_EMAIL_INVALID, details={"field": "email"})
+        _check_new_address(email)
 
     if api_initializer.user_manager.check_username(
         request.username
@@ -232,16 +236,22 @@ async def signup_new_user(request: SignupRequest, background: BackgroundTasks):
         api_initializer.database_handler, str(user_data.user_id)
     )
     if email:
-        background.add_task(
-            mailer.send,
-            config,
-            account_email.set_address(
+        try:
+            mail = account_email.set_address(
                 api_initializer.database_handler,
                 str(user_data.user_id),
                 request.username,
                 email,
-            ),
-        )
+            )
+        except IntegrityError as exc:
+            # Someone registered it in the same instant: take this account back.
+            api_initializer.user_manager.delete_account(str(user_data.user_id))
+            raise ApiError(ErrorCode.AUTH_EMAIL_TAKEN) from exc
+        if must_verify:
+            api_initializer.database_handler.await_email_verification(
+                str(user_data.user_id)
+            )
+        background.add_task(mailer.send, config, mail)
 
     if admission == PENDING:
         join_request = api_initializer.database_handler.create_join_request(
@@ -328,8 +338,26 @@ def signin_user_with_query(query: SigninQuery = Depends()):
     return _sign_in(query.username, query.password)
 
 
+def _username_for(identifier: str) -> str:
+    """The username meant by a username, or by an address its account has verified."""
+    if "@" in identifier and not api_initializer.user_manager.check_username(
+        username=identifier
+    ):
+        user_id = account_email.verified_owner(
+            api_initializer.database_handler, identifier
+        )
+        if user_id:
+            return api_initializer.database_handler.get_user(user_id=user_id).username
+    return identifier
+
+
+def _for_log(identifier: str) -> str:
+    """Addresses are not written to logs."""
+    return "an email address" if "@" in identifier else repr(identifier)
+
+
 def _sign_in(username: str, password: str) -> dict:
-    """Check the credentials and issue a session.
+    """Check the credentials and issue a session. ``username`` may be a verified email address.
 
     Failure modes:
 
@@ -345,12 +373,13 @@ def _sign_in(username: str, password: str) -> dict:
     # The server-side ``message`` field carries the specific reason
     # for logs so operators can still debug — only the public
     # surface stays generic.
+    username = _username_for(username)
     if username.lower().startswith(
         DELETED_PREFIX
     ) or not api_initializer.user_manager.check_username(username=username):
         raise ApiError(
             ErrorCode.AUTH_INVALID_CREDENTIALS,
-            message=f"Sign-in attempt for unknown username {username!r}",
+            message=f"Sign-in attempt for unknown account: {_for_log(username)}",
         )
 
     user, is_signin_successful, failure_reason = api_initializer.user_manager.sign_in(
@@ -379,7 +408,7 @@ def _sign_in(username: str, password: str) -> dict:
         # generic shape as "unknown username" above.
         raise ApiError(
             ErrorCode.AUTH_INVALID_CREDENTIALS,
-            message=f"Sign-in attempt with wrong password for {username!r}",
+            message=f"Sign-in attempt with wrong password for {_for_log(username)}",
         )
 
     api_initializer.database_handler.create_activity_audit_entry(
@@ -955,13 +984,9 @@ async def recover_account_route(
     _validate_password_strength(request.new_password)
     database = api_initializer.database_handler
     users = api_initializer.user_manager
-    user = (
-        database.get_user(username=request.username)
-        if users.check_username(request.username)
-        else None
-    )
+    user = _password_account(request.username)
     recovered = None
-    if account_recovery.can_recover(user, api_initializer.config):
+    if user is not None:
         recovered = await run_in_threadpool(
             account_recovery.recover,
             users,
@@ -972,7 +997,7 @@ async def recover_account_route(
     if recovered is None:
         raise ApiError(
             ErrorCode.AUTH_RECOVERY_FAILED,
-            message=f"Account recovery refused for {request.username!r}",
+            message=f"Account recovery refused for {_for_log(request.username)}",
         )
     await api_initializer.websockets_manager.disconnect_user(str(user.user_id))
     notice = account_email.recovered_mail(database, str(user.user_id), user.username)
@@ -1069,8 +1094,17 @@ def issue_reset_code_route(target_user_id: str, request: IssueResetCodeRequest) 
     }
 
 
-def _password_account(username: str):
-    """The account of this name that signs in here with a password, or ``None``."""
+def _check_new_address(email: str, *, user_id: str | None = None) -> None:
+    """Refuse an address the domain rules do not allow, or that another account has."""
+    if not account_email.domain_allowed(api_initializer.config, email):
+        raise ApiError(ErrorCode.AUTH_EMAIL_DOMAIN_REFUSED, details={"field": "email"})
+    if account_email.is_taken(api_initializer.database_handler, email, user_id=user_id):
+        raise ApiError(ErrorCode.AUTH_EMAIL_TAKEN, details={"field": "email"})
+
+
+def _password_account(identifier: str):
+    """The account (by username or verified address) that signs in here with a password, or ``None``."""
+    username = _username_for(identifier)
     if not api_initializer.user_manager.check_username(username):
         return None
     user = api_initializer.database_handler.get_user(username=username)
@@ -1126,9 +1160,13 @@ def set_email_route(request: SetEmailRequest, background: BackgroundTasks) -> di
         email = account_email.normalize(request.email)
         if email is None:
             raise ApiError(ErrorCode.AUTH_EMAIL_INVALID, details={"field": "email"})
-        mail = account_email.set_address(
-            database, str(user.user_id), user.username, email
-        )
+        _check_new_address(email, user_id=str(user.user_id))
+        try:
+            mail = account_email.set_address(
+                database, str(user.user_id), user.username, email
+            )
+        except IntegrityError as exc:
+            raise ApiError(ErrorCode.AUTH_EMAIL_TAKEN) from exc
     if mail:
         background.add_task(mailer.send, api_initializer.config, mail)
     return {"status_code": 202, "message": "Check your email for the code."}
@@ -1138,18 +1176,11 @@ def set_email_route(request: SetEmailRequest, background: BackgroundTasks) -> di
 def verify_email_route(request: VerifyEmailRequest) -> dict:
     """Verify your address with the code sent to it."""
     user = _password_account(request.username)
-    outcome = (
-        "bad_code"
-        if user is None
-        else account_email.verify(
-            api_initializer.database_handler,
-            str(user.user_id),
-            request.verification_code,
-        )
-    )
-    if outcome == "taken":
-        raise ApiError(ErrorCode.AUTH_EMAIL_TAKEN)
-    if outcome != "verified":
+    if user is None or not account_email.verify(
+        api_initializer.database_handler,
+        str(user.user_id),
+        request.verification_code,
+    ):
         raise ApiError(ErrorCode.AUTH_RECOVERY_FAILED)
     return {"status_code": 200, "message": "Email address verified."}
 
