@@ -541,6 +541,126 @@ class VoiceSessionManager:
                 details={"user_limit": user_limit},
             )
 
+    def _signaling_target(
+        self, db_session, region_hint: str | None
+    ) -> tuple[str, str | None]:
+        """Where a call should be: the signaling address and, if one was picked, the SFU instance."""
+        instance = self._select_sfu_instance(db_session, region_hint=region_hint)
+        if instance is None:
+            return self.signaling_url, None
+        return instance.signaling_url, instance.instance_id
+
+    def _new_session(
+        self,
+        db_session,
+        *,
+        channel_id: str,
+        server_id: str,
+        backend: str,
+        profile: str,
+        user_id: str,
+        region_hint: str | None,
+    ) -> VoiceSession:
+        signaling_url, instance_id = self._signaling_target(db_session, region_hint)
+        session_row = VoiceSession(
+            session_id=str(uuid.uuid4()),
+            channel_id=channel_id,
+            server_id=server_id,
+            backend=backend,
+            quality_profile=profile,
+            signaling_url=signaling_url,
+            sfu_instance_id=instance_id,
+            is_active=True,
+            created_by=user_id,
+        )
+        db_session.add(session_row)
+        db_session.flush()
+        return session_row
+
+    def _keep_reachable(
+        self, db_session, session_row: VoiceSession, region_hint: str | None
+    ) -> None:
+        """Move a running call off an SFU instance that has gone dark (dead or draining)."""
+        instance_id = session_row.sfu_instance_id
+        if instance_id is not None:
+            instance = db_session.get(MediaSFUInstance, instance_id)
+            if instance is None or instance.status != "active":
+                signaling_url, new_id = self._signaling_target(db_session, region_hint)
+                session_row.signaling_url = self._normalize_signaling_url(signaling_url)
+                session_row.sfu_instance_id = new_id
+                return
+        session_row.signaling_url = self._normalize_signaling_url(
+            session_row.signaling_url or self.signaling_url
+        )
+
+    def _find_participant(
+        self, db_session, session_id: str, user_id: str
+    ) -> VoiceSessionParticipant | None:
+        return db_session.execute(
+            select(VoiceSessionParticipant).where(
+                and_(
+                    VoiceSessionParticipant.session_id == session_id,
+                    VoiceSessionParticipant.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+
+    def _connect_participant(
+        self,
+        db_session,
+        participant: VoiceSessionParticipant | None,
+        session_id: str,
+        user_id: str,
+        username: str,
+    ) -> None:
+        if participant is None:
+            db_session.add(
+                VoiceSessionParticipant(
+                    session_id=session_id,
+                    user_id=user_id,
+                    username=username,
+                    is_connected=True,
+                    is_muted=False,
+                    is_deafened=False,
+                    is_speaking=False,
+                    joined_at=datetime.datetime.now(datetime.UTC),
+                    disconnected_at=None,
+                )
+            )
+            return
+        participant.username = username
+        participant.is_connected = True
+        participant.disconnected_at = None
+
+    def _issue_join_token(
+        self,
+        db_session,
+        *,
+        user_id: str,
+        username: str,
+        server_id: str,
+        channel_id: str,
+        session_id: str,
+    ) -> tuple[str, datetime.datetime]:
+        """A one-time token for the SFU. Only its hash is stored."""
+        token, payload, expires_at = self._create_join_token(
+            user_id=user_id,
+            username=username,
+            server_id=server_id,
+            channel_id=channel_id,
+            session_id=session_id,
+        )
+        db_session.add(
+            VoiceJoinToken(
+                token_id=payload["jti"],
+                session_id=session_id,
+                user_id=user_id,
+                token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                expires_at=expires_at,
+            )
+        )
+        return token, expires_at
+
     def _create_or_join_session_core(
         self,
         *,
@@ -578,74 +698,22 @@ class VoiceSessionManager:
 
         with self.database_handler.database_session() as db_session:
             session_row = self._active_session_by_channel(db_session, channel_id)
-
             if session_row is None:
-                chosen_instance = self._select_sfu_instance(
-                    db_session, region_hint=region_hint
-                )
-                session_row = VoiceSession(
-                    session_id=str(uuid.uuid4()),
+                session_row = self._new_session(
+                    db_session,
                     channel_id=channel_id,
                     server_id=str(server_id),
                     backend=backend,
-                    quality_profile=profile,
-                    signaling_url=(
-                        chosen_instance.signaling_url
-                        if chosen_instance is not None
-                        else self.signaling_url
-                    ),
-                    sfu_instance_id=(
-                        chosen_instance.instance_id
-                        if chosen_instance is not None
-                        else None
-                    ),
-                    is_active=True,
-                    created_by=str(user_id),
+                    profile=profile,
+                    user_id=str(user_id),
+                    region_hint=region_hint,
                 )
-                db_session.add(session_row)
-                db_session.flush()
             else:
-                # If the instance this session was placed on has gone dark
-                # (missed heartbeats -> "dead", or explicitly "draining"),
-                # pick a new one instead of handing out a signaling_url that
-                # no longer accepts joins. This is the session-migration path.
-                current_instance = (
-                    db_session.get(MediaSFUInstance, session_row.sfu_instance_id)
-                    if session_row.sfu_instance_id
-                    else None
-                )
-                instance_unusable = session_row.sfu_instance_id is not None and (
-                    current_instance is None or current_instance.status != "active"
-                )
+                self._keep_reachable(db_session, session_row, region_hint)
 
-                if instance_unusable:
-                    chosen_instance = self._select_sfu_instance(
-                        db_session, region_hint=region_hint
-                    )
-                    session_row.signaling_url = self._normalize_signaling_url(
-                        chosen_instance.signaling_url
-                        if chosen_instance is not None
-                        else self.signaling_url
-                    )
-                    session_row.sfu_instance_id = (
-                        chosen_instance.instance_id
-                        if chosen_instance is not None
-                        else None
-                    )
-                else:
-                    normalized_signaling_url = self._normalize_signaling_url(
-                        session_row.signaling_url or self.signaling_url
-                    )
-                    if session_row.signaling_url != normalized_signaling_url:
-                        session_row.signaling_url = normalized_signaling_url
-
-            participant_stmt = select(VoiceSessionParticipant).where(
-                and_(
-                    VoiceSessionParticipant.session_id == session_row.session_id,
-                    VoiceSessionParticipant.user_id == str(user_id),
-                )
+            participant = self._find_participant(
+                db_session, session_row.session_id, str(user_id)
             )
-            participant = db_session.execute(participant_stmt).scalar_one_or_none()
 
             if fixed_quality:
                 # The setting may have changed since the call began; it applies to whoever joins from now on.
@@ -654,24 +722,9 @@ class VoiceSessionManager:
             if user_limit > 0 and not (participant and participant.is_connected):
                 self._require_room(db_session, session_row.session_id, user_limit)
 
-            now = datetime.datetime.now(datetime.UTC)
-            if participant is None:
-                participant = VoiceSessionParticipant(
-                    session_id=session_row.session_id,
-                    user_id=str(user_id),
-                    username=username,
-                    is_connected=True,
-                    is_muted=False,
-                    is_deafened=False,
-                    is_speaking=False,
-                    joined_at=now,
-                    disconnected_at=None,
-                )
-                db_session.add(participant)
-            else:
-                participant.username = username
-                participant.is_connected = True
-                participant.disconnected_at = None
+            self._connect_participant(
+                db_session, participant, session_row.session_id, str(user_id), username
+            )
 
             self._record_session_event(
                 db_session=db_session,
@@ -681,23 +734,13 @@ class VoiceSessionManager:
                 payload={"channel_id": channel_id, "quality_profile": profile},
             )
 
-            join_token, token_payload, token_exp = self._create_join_token(
+            join_token, token_exp = self._issue_join_token(
+                db_session,
                 user_id=str(user_id),
                 username=username,
                 server_id=str(server_id),
                 channel_id=channel_id,
                 session_id=session_row.session_id,
-            )
-            join_token_hash = hashlib.sha256(join_token.encode("utf-8")).hexdigest()
-
-            db_session.add(
-                VoiceJoinToken(
-                    token_id=token_payload["jti"],
-                    session_id=session_row.session_id,
-                    user_id=str(user_id),
-                    token_hash=join_token_hash,
-                    expires_at=token_exp,
-                )
             )
 
             connected_count_stmt = select(func.count(VoiceSessionParticipant.id)).where(
