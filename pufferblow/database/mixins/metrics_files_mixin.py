@@ -492,6 +492,7 @@ class DatabaseMetricsFilesMixin:
         file_size: int,
         mime_type: str,
         verification_status: str = "unverified",
+        encrypted: bool | None = None,
     ) -> None:
         """Create a file object entry in the database
 
@@ -503,6 +504,7 @@ class DatabaseMetricsFilesMixin:
             file_size: File size in bytes
             mime_type: MIME type of the file
             verification_status: Verification status
+            encrypted: Whether the stored bytes are encrypted
         """
         file_obj = FileObjects(
             file_hash=file_hash,
@@ -512,10 +514,20 @@ class DatabaseMetricsFilesMixin:
             file_size=file_size,
             mime_type=mime_type,
             verification_status=verification_status,
+            encrypted=encrypted,
         )
 
         with self.database_session() as session:
             session.add(file_obj)
+            session.commit()
+
+    def set_file_object_encrypted(self, file_hash: str, encrypted: bool) -> None:
+        with self.database_session() as session:
+            session.execute(
+                update(FileObjects)
+                .values(encrypted=encrypted)
+                .where(FileObjects.file_hash == file_hash)
+            )
             session.commit()
 
     def create_file_reference(

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 # Base
@@ -60,6 +60,9 @@ class FileObjects(Base):
     # (non-image, or not yet generated) or "the derivative was
     # cleaned up". Served via `/storage/{file_hash}?variant=lqip`.
     lqip_path: Mapped[str | None] = mapped_column(String, nullable=True)
+
+    # Whether the stored bytes are encrypted. NULL for files stored before this was recorded.
+    encrypted: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     def __repr__(self) -> str:
         return (

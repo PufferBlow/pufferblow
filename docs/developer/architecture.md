@@ -350,6 +350,10 @@ Releases from before `PBSE2` wrote it. It is still read, by loading the whole fi
 
 Low-quality image placeholders are stored unencrypted.
 
+`file_objects.encrypted` records how each file was written, and it is read that way whatever `sse_enabled` says now.
+A file recorded as encrypted must open with the key, so a swapped-in plain file is refused. Files stored before the
+column existed have no record and are recognised by their first bytes.
+
 This is **server-at-rest** encryption: the server has the key.
 End-to-end encryption is on the roadmap, not implemented — see
 [the roadmap](../roadmap.md).

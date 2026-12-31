@@ -133,3 +133,64 @@ def test_s3_is_asked_only_for_the_part_that_is_wanted():
     assert b"".join(backend.iter_range("documents/a.txt", 2, 5)) == b"cde"
     assert asked["Range"] == "bytes=2-4"
     assert list(backend.iter_range("documents/a.txt", 3, 3)) == []
+
+
+@pytest.mark.parametrize("on_at_upload", [True, False])
+def test_a_file_reads_back_after_the_setting_is_changed(
+    client, owner, monkeypatch, on_at_upload
+):
+    storage = api_initializer.storage_manager
+    monkeypatch.setattr(storage, "sse_enabled", on_at_upload)
+    content = b"0123456789" * 30_000
+    url = _upload(client, owner, content)
+    assert _stored_file(url).read_bytes().startswith(encryption.MAGIC) is on_at_upload
+
+    monkeypatch.setattr(storage, "sse_enabled", not on_at_upload)
+
+    assert client.get(url).content == content
+    assert client.get(url, headers={"Range": "bytes=5-9"}).content == content[5:10]
+
+
+def test_a_file_swapped_for_a_plain_one_is_refused(client, owner):
+    url = _upload(client, owner, b"the real notes " * 100)
+    _stored_file(url).write_bytes(b"something else entirely " * 100)
+
+    assert client.get(url).status_code == 500
+
+
+def _forget_how_it_was_stored(url: str) -> None:
+    api_initializer.database_handler.set_file_object_encrypted(
+        url.rsplit("/", 1)[-1], None
+    )
+
+
+@pytest.mark.parametrize("on_at_upload", [True, False])
+def test_a_file_stored_before_this_was_recorded(
+    client, owner, monkeypatch, on_at_upload
+):
+    storage = api_initializer.storage_manager
+    monkeypatch.setattr(storage, "sse_enabled", on_at_upload)
+    content = b"an old file " * 100
+    url = _upload(client, owner, content)
+    _forget_how_it_was_stored(url)
+    monkeypatch.setattr(storage, "sse_enabled", not on_at_upload)
+
+    assert client.get(url).content == content
+
+
+def test_a_plain_file_that_only_looks_encrypted_is_served(client, owner):
+    url = _upload(client, owner, b"placeholder")
+    content = b"PBSE2 is the name of the format, this text explains it. " * 10
+    _stored_file(url).write_bytes(content)
+    _forget_how_it_was_stored(url)
+
+    assert client.get(url).content == content
+
+
+def test_without_the_key_an_encrypted_file_is_not_handed_out(
+    client, owner, monkeypatch
+):
+    url = _upload(client, owner, b"secret notes " * 100)
+    monkeypatch.setattr(api_initializer.storage_manager, "sse_key", None)
+
+    assert client.get(url).status_code == 500
