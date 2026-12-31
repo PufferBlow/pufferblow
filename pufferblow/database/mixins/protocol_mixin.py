@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
+from pufferblow.database.tables.bot_commands import BotCommands
 from pufferblow.database.tables.bots import Bots
 from pufferblow.database.tables.channel_event_seq import ChannelEventSeq
 from pufferblow.database.tables.command_idempotency import CommandIdempotency
+from pufferblow.database.tables.interaction_replies import InteractionReplies
 
 #: A ``pending`` reservation older than this belongs to a command whose process died.
 PENDING_TAKEOVER_AFTER = timedelta(seconds=60)
@@ -153,6 +156,69 @@ class DatabaseProtocolMixin:
             for row in rows:
                 session.expunge(row)
             return rows
+
+    def set_bot_seen(self, bot_id: str, seen_at: datetime | None) -> None:
+        with self.database_session() as session:
+            row = session.get(Bots, bot_id)
+            if row is not None:
+                row.seen_at = seen_at
+                session.commit()
+
+    def replace_bot_commands(
+        self, bot_id: str, commands: list[dict], channels: list[str] | None
+    ) -> None:
+        with self.database_session() as session:
+            session.query(BotCommands).filter(BotCommands.bot_id == bot_id).delete()
+            session.add_all(BotCommands(bot_id=bot_id, **each) for each in commands)
+            session.get(Bots, bot_id).command_channels = channels
+            session.commit()
+
+    def get_bot_command(self, bot_id: str, name: str) -> BotCommands | None:
+        with self.database_session() as session:
+            row = session.get(BotCommands, (bot_id, name))
+            if row is not None:
+                session.expunge(row)
+            return row
+
+    def list_bot_commands(self) -> list[tuple[Bots, BotCommands]]:
+        """Every registered command with its bot, by command name."""
+        with self.database_session() as session:
+            rows = (
+                session.query(Bots, BotCommands)
+                .join(BotCommands, BotCommands.bot_id == Bots.bot_id)
+                .order_by(BotCommands.name, Bots.name)
+                .all()
+            )
+            session.expunge_all()
+            return [(bot, command) for bot, command in rows]
+
+    def add_interaction_reply(self, reply: InteractionReplies) -> None:
+        """Store a private answer, its text encrypted."""
+        reply.content = self.seal_payload(reply.content)
+        with self.database_session() as session:
+            session.add(reply)
+            session.commit()
+
+    def list_interaction_replies(
+        self, user_id: str, channel_id: str, limit: int
+    ) -> list[tuple[InteractionReplies, str]]:
+        """This person's newest private answers in a channel, oldest first, each with its bot's name."""
+        with self.database_session() as session:
+            rows = (
+                session.query(InteractionReplies, Bots.name)
+                .join(Bots, Bots.bot_id == InteractionReplies.bot_id)
+                .filter(
+                    InteractionReplies.user_id == UUID(str(user_id)),
+                    InteractionReplies.channel_id == channel_id,
+                )
+                .order_by(InteractionReplies.created_at.desc())
+                .limit(limit)
+                .all()
+            )
+            session.expunge_all()
+        for reply, _ in rows:
+            reply.content = self.open_payload(reply.content)
+        return [(reply, name) for reply, name in reversed(rows)]
 
     def revoke_bot(self, bot_id: str) -> bool:
         with self.database_session() as session:

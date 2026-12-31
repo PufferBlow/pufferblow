@@ -77,6 +77,10 @@ class BotPrincipalResolver:
         if bot is None:
             raise ApiError(ErrorCode.AUTH_INVALID_TOKEN)
 
+        return self.principal_of(bot)
+
+    def principal_of(self, bot) -> Principal:
+        """What a bot may do; ``bot`` is its row or the identity its token gave."""
         owner_privileges = set(
             self._users.get_user_privileges(user_id=bot.owner_user_id)
         )

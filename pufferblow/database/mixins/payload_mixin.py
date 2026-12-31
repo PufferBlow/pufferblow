@@ -1,4 +1,4 @@
-"""Encrypting stored activities, which hold the text of direct messages (as ``messages`` does, keys in ``keys``)."""
+"""Encrypting stored text that is not in ``messages``: activities (which hold direct messages) and private answers."""
 
 from __future__ import annotations
 

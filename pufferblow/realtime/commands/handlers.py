@@ -32,6 +32,7 @@ from pufferblow.realtime.protocol.events import (
     TYPING_STARTED,
     DomainEvent,
 )
+from pufferblow.services.bots.slash_commands import SlashCommands
 from pufferblow.services.messages.service import MessageService
 from pufferblow.services.principals.authorizer import Authorizer
 from pufferblow.storage.staging import CHUNK_BYTES, UploadStaging
@@ -47,6 +48,65 @@ class _Handlers:
     dm_peer: Callable[[str, str], str | None] | None
     staging: UploadStaging | None
     store_attachments: Callable | None
+    slash_commands: SlashCommands | None
+
+    async def commands_register(
+        self, ctx: ConnectionContext, data: schema.CommandsRegister
+    ) -> HandlerOutput:
+        await asyncio.to_thread(
+            self.slash_commands.register,
+            ctx.principal,
+            [command.model_dump() for command in data.commands],
+            data.channels,
+        )
+        return HandlerOutput(result={"registered": len(data.commands)})
+
+    async def commands_list(
+        self, ctx: ConnectionContext, data: schema.ChannelRef
+    ) -> HandlerOutput:
+        commands = await asyncio.to_thread(
+            self.slash_commands.list_for_channel, ctx.principal, data.channel_id
+        )
+        return HandlerOutput(
+            result={"channel_id": data.channel_id, "commands": commands}
+        )
+
+    async def command_invoke(
+        self, ctx: ConnectionContext, data: schema.CommandInvoke
+    ) -> HandlerOutput:
+        interaction_id, event = await asyncio.to_thread(
+            self.slash_commands.invoke,
+            ctx.principal,
+            data.channel_id,
+            data.bot_id,
+            data.name,
+            data.options,
+        )
+        return HandlerOutput(result={"interaction_id": interaction_id}, events=[event])
+
+    async def interaction_reply(
+        self, ctx: ConnectionContext, data: schema.InteractionReply
+    ) -> HandlerOutput:
+        event = await asyncio.to_thread(
+            self.slash_commands.reply,
+            ctx.principal,
+            data.interaction_id,
+            data.content,
+        )
+        return HandlerOutput(
+            result={"interaction_id": data.interaction_id}, events=[event]
+        )
+
+    async def interaction_replies(
+        self, ctx: ConnectionContext, data: schema.InteractionReplies
+    ) -> HandlerOutput:
+        replies = await asyncio.to_thread(
+            self.slash_commands.replies_for,
+            ctx.principal,
+            data.channel_id,
+            data.limit,
+        )
+        return HandlerOutput(result={"channel_id": data.channel_id, "replies": replies})
 
     async def message_create(
         self, ctx: ConnectionContext, data: schema.MessageCreate
@@ -267,6 +327,7 @@ def build_registry(
     dm_peer: Callable[[str, str], str | None] | None = None,
     staging: UploadStaging | None = None,
     store_attachments: Callable | None = None,
+    slash_commands: SlashCommands | None = None,
 ) -> dict[str, CommandSpec]:
     """``dm_peer(conversation_id, user_id)`` returns the other, local participant of a DM the
     user is part of, or ``None``; without it, typing in DMs is accepted but not delivered.
@@ -276,7 +337,13 @@ def build_registry(
     ``upload_ids`` on ``message.create``. Without them those commands are not registered.
     """
     handlers = _Handlers(
-        messages, authorizer, publisher, dm_peer, staging, store_attachments
+        messages,
+        authorizer,
+        publisher,
+        dm_peer,
+        staging,
+        store_attachments,
+        slash_commands,
     )
     specs = [
         CommandSpec(
@@ -301,5 +368,27 @@ def build_registry(
             CommandSpec("upload.begin", schema.UploadBegin, handlers.upload_begin),
             CommandSpec("upload.chunk", schema.UploadChunk, handlers.upload_chunk),
             CommandSpec("upload.abort", schema.UploadAbort, handlers.upload_abort),
+        ]
+    if slash_commands is not None:
+        specs += [
+            CommandSpec(
+                "commands.register",
+                schema.CommandsRegister,
+                handlers.commands_register,
+            ),
+            CommandSpec("commands.list", schema.ChannelRef, handlers.commands_list),
+            CommandSpec(
+                "command.invoke", schema.CommandInvoke, handlers.command_invoke
+            ),
+            CommandSpec(
+                "interaction.reply",
+                schema.InteractionReply,
+                handlers.interaction_reply,
+            ),
+            CommandSpec(
+                "interaction.replies",
+                schema.InteractionReplies,
+                handlers.interaction_replies,
+            ),
         ]
     return {spec.name: spec for spec in specs}

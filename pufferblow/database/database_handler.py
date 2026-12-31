@@ -32,6 +32,9 @@ from pufferblow.database.mixins.server_mixin import DatabaseServerMixin
 from pufferblow.database.mixins.stickers_mixin import DatabaseStickersMixin
 from pufferblow.database.mixins.tokens_and_keys_mixin import DatabaseTokensAndKeysMixin
 from pufferblow.database.mixins.users_mixin import DatabaseUsersMixin
+from pufferblow.database.tables.bot_commands import (  # noqa: F401  (registers the table)
+    BotCommands,
+)
 from pufferblow.database.tables.bots import (  # noqa: F401  (registers the table)
     Bots,
 )
@@ -39,6 +42,9 @@ from pufferblow.database.tables.command_idempotency import (  # noqa: F401  (reg
     CommandIdempotency,
 )
 from pufferblow.database.tables.declarative_base import Base
+from pufferblow.database.tables.interaction_replies import (  # noqa: F401  (registers the table)
+    InteractionReplies,
+)
 from pufferblow.database.tables.media_sfu_instances import (  # noqa: F401  (registers the table)
     MediaSFUInstance,
 )
