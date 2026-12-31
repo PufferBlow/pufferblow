@@ -14,8 +14,11 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 
 ### Accounts and access
 
-- Username and password accounts. There is **no email address** on an account: no email sign-in, no verification
-  and no emailed password reset. Passwords are stored as salted scrypt digests.
+- Username and password accounts. Passwords are stored as salted scrypt digests. Sign-in is by username; there
+  is no email sign-in.
+- Account recovery: recovery codes given at sign-up, a reset code from the server owner, and `pufferblow recover`.
+- Optional email (the operator's SMTP server): verified addresses, password reset by email, and a setting that
+  requires verification for new accounts.
 - Access and refresh tokens, token reset, and node sessions for bots and servers (challenge, signed response,
   session token, introspection, revocation).
 - Three built-in roles, `owner`, `moderator` and `user`, over 31 privileges granted server-wide, plus custom roles
@@ -80,7 +83,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 - Migrations run automatically at boot (Alembic revisions on top of the older hand-written ones).
 - `/healthz` and `/readyz`, instance health incidents, and background tasks for cleanup, stats and backups.
 - A Python SDK and bot framework (`pypufferblow`).
-- About 980 server tests, grouped by area under `pufferblow/tests/`.
+- About 1300 server tests, grouped by area under `pufferblow/tests/`.
 
 ---
 
@@ -88,8 +91,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 
 - **Transport security.** The server speaks plain HTTP and WebSocket and does not terminate TLS itself. Run it
   behind a reverse proxy that does. The Compose stack does not include one.
-- **Account recovery.** With no email address there is no way to recover a forgotten password. An owner or
-  moderator cannot reset it for someone either.
+- **Recovery screens.** The server side is done; the client and SDK do not offer recovery or email yet.
 - **Federation switches.** Of the per-peer switches only `media` is enforced. `voice` and `discover` are
   recorded but nothing acts on them.
 - **Federation delivery.** A delivery that still fails after about three days is marked `failed` and not sent
@@ -101,8 +103,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
   caught by them.
 - **TURN.** STUN alone fails for people behind carrier-grade NAT or strict firewalls. The bundled coturn needs
   credentials set.
-- **Search.** No stemming or prefix matching, and the plaintext search index is a deliberate exception to
-  "encrypted at rest".
+- **Search.** No stemming or prefix matching.
 - **SDK.** The SDK has no voice support yet and lags the server in other areas; see `SDK_ROADMAP.md` in the SDK repo.
 - **Test coverage.** Weakest areas: the interactive `setup` command, `migrate`, the background-task manager, the
   ping manager's federated path and parts of ActivityPub.
@@ -113,8 +114,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 
 This is the proposed scope for the first minor release. Edit it as priorities change.
 
-1. **Account recovery.** Decide how a forgotten password is handled without email (owner-initiated reset, or
-   recovery codes issued at signup) and build it.
+1. **Recovery and email in the client.** Show recovery codes at sign-up, and add the recover and verify screens.
 2. **Documented TLS setup.** Ship a reverse-proxy example (Caddy or nginx) in the Compose stack and document it.
 3. **Move the client to `/api/v1/voice`.** The old per-channel `join-audio` routes and the `/api/v2/voice` path are
    gone.

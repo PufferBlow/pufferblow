@@ -26,6 +26,15 @@ class Config:
     JWT_SECRET: str = "change-this-jwt-secret-in-production"
     JWT_ACCESS_TTL_MINUTES: int = 15
     JWT_REFRESH_TTL_DAYS: int = 30
+    # Mail, from [email] in config.toml. Without SMTP_HOST and SMTP_FROM no mail is sent.
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: str | None = None
+    SMTP_FROM: str | None = None
+    # ``starttls`` (port 587), ``tls`` (port 465) or ``none`` (a relay on the same machine).
+    SMTP_SECURITY: str = "starttls"
+    EMAIL_REQUIRE_VERIFICATION: bool = False
     CORS_ALLOWED_ORIGINS: tuple[str, ...] = ()
     CORS_ALLOWED_ORIGIN_REGEX: str | None = None
     CORS_ALLOWED_METHODS: tuple[str, ...] = (

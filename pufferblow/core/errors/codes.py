@@ -117,6 +117,11 @@ class ErrorCode:
     # form where they JUST entered their old password).
     AUTH_RESET_COOLDOWN = "auth.reset_cooldown"
     AUTH_RESET_PASSWORD_WRONG = "auth.reset_password_wrong"
+    AUTH_RECOVERY_FAILED = "auth.recovery_failed"
+    AUTH_EMAIL_INVALID = "auth.email_invalid"
+    AUTH_EMAIL_UNVERIFIED = "auth.email_unverified"
+    AUTH_EMAIL_TAKEN = "auth.email_taken"
+    AUTH_EMAIL_NOT_CONFIGURED = "auth.email_not_configured"
 
     # ── Validation (400 / 422) ──────────────────────────────────
     VALIDATION_FIELD_REQUIRED = "validation.field_required"
@@ -377,6 +382,37 @@ ERROR_REGISTRY: dict[str, ErrorSpec] = {
         "form the user just typed their current password and "
         "deserves a specific 'that's wrong' message, not the "
         "enumeration-safe generic one.",
+    ),
+    ErrorCode.AUTH_EMAIL_INVALID: ErrorSpec(
+        ErrorCode.AUTH_EMAIL_INVALID,
+        400,
+        "Enter a valid email address.",
+        description="The address is missing where one is required, or is not an email address.",
+    ),
+    ErrorCode.AUTH_EMAIL_UNVERIFIED: ErrorSpec(
+        ErrorCode.AUTH_EMAIL_UNVERIFIED,
+        403,
+        "Verify your email address before signing in.",
+        description="The server requires verified addresses and this account's is not verified yet.",
+    ),
+    ErrorCode.AUTH_EMAIL_TAKEN: ErrorSpec(
+        ErrorCode.AUTH_EMAIL_TAKEN,
+        409,
+        "That address is already used by another account.",
+        description="Said only to someone who proved they receive mail at the address.",
+    ),
+    ErrorCode.AUTH_EMAIL_NOT_CONFIGURED: ErrorSpec(
+        ErrorCode.AUTH_EMAIL_NOT_CONFIGURED,
+        503,
+        "This server does not send email.",
+        description="The operator has not set up [email] in config.toml.",
+    ),
+    ErrorCode.AUTH_RECOVERY_FAILED: ErrorSpec(
+        ErrorCode.AUTH_RECOVERY_FAILED,
+        401,
+        "That username and code don't match.",
+        description="Account recovery with an unknown username, or a code that is wrong, used or expired. "
+        "All look the same, so this cannot be used to find out who has an account.",
     ),
     # ── Validation ──────────────────────────────────────────────
     ErrorCode.VALIDATION_FIELD_REQUIRED: ErrorSpec(

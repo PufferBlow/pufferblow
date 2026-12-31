@@ -23,6 +23,8 @@ PARAMS_TO_SKIP: frozenset[str] = frozenset(
         "password",
         "old_password",
         "new_password",
+        "recovery_code",
+        "verification_code",
     }
 )
 

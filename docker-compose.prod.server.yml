@@ -24,6 +24,14 @@ services:
       PUFFERBLOW_MEMCACHE_PORT: ${PUFFERBLOW_MEMCACHE_PORT:-11211}
       # Key of the message search index. Left empty, one is made in the data volume.
       PUFFERBLOW_SEARCH_KEY: ${PUFFERBLOW_SEARCH_KEY:-}
+      # Mail for verification and password resets. Leave the host empty to send none.
+      PUFFERBLOW_SMTP_HOST: ${PUFFERBLOW_SMTP_HOST:-}
+      PUFFERBLOW_SMTP_PORT: ${PUFFERBLOW_SMTP_PORT:-587}
+      PUFFERBLOW_SMTP_USERNAME: ${PUFFERBLOW_SMTP_USERNAME:-}
+      PUFFERBLOW_SMTP_PASSWORD: ${PUFFERBLOW_SMTP_PASSWORD:-}
+      PUFFERBLOW_SMTP_FROM: ${PUFFERBLOW_SMTP_FROM:-}
+      PUFFERBLOW_SMTP_SECURITY: ${PUFFERBLOW_SMTP_SECURITY:-starttls}
+      PUFFERBLOW_EMAIL_REQUIRE_VERIFICATION: ${PUFFERBLOW_EMAIL_REQUIRE_VERIFICATION:-false}
     volumes:
       - pufferblow_data:/root/.pufferblow
     depends_on:

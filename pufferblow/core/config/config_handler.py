@@ -271,6 +271,36 @@ class ConfigHandler:
                 config.ACTIVITYPUB_REQUIRE_HTTP_SIGNATURES,
             )
 
+        # Mail: [email] in config.toml, else PUFFERBLOW_SMTP_* (what the Compose stack sets).
+        email_section = config_toml.get("email", {})
+        if not isinstance(email_section, dict):
+            email_section = {}
+
+        def mail_value(key: str, variable: str) -> str:
+            return str(email_section.get(key) or os.getenv(variable, "")).strip()
+
+        config.SMTP_HOST = mail_value("smtp_host", "PUFFERBLOW_SMTP_HOST") or None
+        config.SMTP_PORT = int(
+            mail_value("smtp_port", "PUFFERBLOW_SMTP_PORT") or config.SMTP_PORT
+        )
+        config.SMTP_USERNAME = (
+            mail_value("smtp_username", "PUFFERBLOW_SMTP_USERNAME") or None
+        )
+        config.SMTP_PASSWORD = (
+            mail_value("smtp_password", "PUFFERBLOW_SMTP_PASSWORD") or None
+        )
+        config.SMTP_FROM = mail_value("from_address", "PUFFERBLOW_SMTP_FROM") or None
+        security = mail_value("smtp_security", "PUFFERBLOW_SMTP_SECURITY").lower()
+        if security in {"starttls", "tls", "none"}:
+            config.SMTP_SECURITY = security
+        config.EMAIL_REQUIRE_VERIFICATION = _config_bool(
+            email_section.get(
+                "require_verification",
+                os.getenv("PUFFERBLOW_EMAIL_REQUIRE_VERIFICATION"),
+            ),
+            False,
+        )
+
         # Backup settings
         backup_section = config_toml.get("backup", {})
         if isinstance(backup_section, dict):

@@ -1,21 +1,35 @@
 import json
 import uuid
 
-from fastapi import APIRouter, Body, Depends, Form, UploadFile, exceptions
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    Depends,
+    Form,
+    UploadFile,
+    exceptions,
+)
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from loguru import logger
 
-from pufferblow.api.dependencies import get_current_user
+from pufferblow.api.dependencies import get_current_user, require_server_owner
 from pufferblow.api.schemas import (
     AuthTokenQuery,
     DeleteAccountRequest,
     EditProfileRequest,
+    EmailResetRequest,
+    IssueResetCodeRequest,
     JoinServerRequest,
+    NewRecoveryCodesRequest,
+    RecoverAccountRequest,
     ResetTokenRequest,
+    SetEmailRequest,
     SigninQuery,
     SignupRequest,
     UserProfileRequest,
+    VerifyEmailRequest,
 )
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.errors import ApiError, ErrorCode
@@ -41,6 +55,9 @@ from pufferblow.services.appearance.profile_settings import (
     effective_profile_settings,
     merge_profile_settings,
 )
+from pufferblow.services.audit.recorder import record
+from pufferblow.services.auth import account_email, account_recovery
+from pufferblow.services.email import mailer
 from pufferblow.services.instance.join_announce import announce_join_request
 from pufferblow.services.instance.join_policy import ACTIVE, PENDING, JoinPolicy
 from pufferblow.services.notifications.notifications_manager import is_reserved_username
@@ -145,7 +162,7 @@ def users_route():
 
 
 @router.post("/signup", status_code=201)
-async def signup_new_user(request: SignupRequest):
+async def signup_new_user(request: SignupRequest, background: BackgroundTasks):
     """Create a new account on this instance.
 
     Pufferblow accounts are LOCAL to the instance they're created
@@ -182,6 +199,14 @@ async def signup_new_user(request: SignupRequest):
     _validate_username_format(request.username)
     _validate_password_strength(request.password)
 
+    config = api_initializer.config
+    email = account_email.normalize(request.email)
+    if request.email and not mailer.configured(config):
+        raise ApiError(ErrorCode.AUTH_EMAIL_NOT_CONFIGURED)
+    must_verify = config.EMAIL_REQUIRE_VERIFICATION and mailer.configured(config)
+    if (request.email or must_verify) and email is None:
+        raise ApiError(ErrorCode.AUTH_EMAIL_INVALID, details={"field": "email"})
+
     if api_initializer.user_manager.check_username(
         request.username
     ) or api_initializer.activitypub_manager.is_community_name(request.username):
@@ -202,6 +227,21 @@ async def signup_new_user(request: SignupRequest):
     )
 
     logger.info(info.INFO_NEW_USER_SIGNUP_SUCCESSFULLY(user=user_data))
+    # Shown this once: the only way back in without the owner if the password is lost.
+    recovery_codes = account_recovery.new_recovery_codes(
+        api_initializer.database_handler, str(user_data.user_id)
+    )
+    if email:
+        background.add_task(
+            mailer.send,
+            config,
+            account_email.set_address(
+                api_initializer.database_handler,
+                str(user_data.user_id),
+                request.username,
+                email,
+            ),
+        )
 
     if admission == PENDING:
         join_request = api_initializer.database_handler.create_join_request(
@@ -213,11 +253,13 @@ async def signup_new_user(request: SignupRequest):
         await announce_join_request(join_request)
         return JSONResponse(
             status_code=202,
+            background=background,
             content={
                 "status_code": 202,
                 "status": "pending",
                 "message": "Your request to join was sent. You can sign in once a moderator approves it.",
                 "request_id": join_request["request_id"],
+                "recovery_codes": recovery_codes,
             },
         )
 
@@ -238,6 +280,18 @@ async def signup_new_user(request: SignupRequest):
         )
     )
 
+    if must_verify:
+        return JSONResponse(
+            status_code=202,
+            background=background,
+            content={
+                "status_code": 202,
+                "status": "verify_email",
+                "message": "Enter the code sent to your email address, then sign in.",
+                "recovery_codes": recovery_codes,
+            },
+        )
+
     session_tokens = api_initializer.auth_token_manager.issue_session_tokens(
         user_id=str(user_data.user_id),
         origin_server=user_data.origin_server,
@@ -246,6 +300,7 @@ async def signup_new_user(request: SignupRequest):
     return {
         "status_code": 201,
         "message": "Account created successfully",
+        "recovery_codes": recovery_codes,
         "auth_token": session_tokens["access_token"],
         "refresh_token": session_tokens["refresh_token"],
         "token_type": session_tokens["token_type"],
@@ -311,6 +366,8 @@ def _sign_in(username: str, password: str) -> dict:
             raise ApiError(ErrorCode.AUTH_MEMBERSHIP_PENDING)
         if failure_reason == "membership_denied":
             raise ApiError(ErrorCode.AUTH_MEMBERSHIP_DENIED)
+        if failure_reason == "email_unverified":
+            raise ApiError(ErrorCode.AUTH_EMAIL_UNVERIFIED)
         if failure_reason == "membership_removed":
             raise ApiError(ErrorCode.AUTH_MEMBERSHIP_REMOVED)
         if failure_reason == "banned":
@@ -882,3 +939,231 @@ async def delete_account_route(request: DeleteAccountRequest) -> dict:
         )
     )
     return {"status_code": 200, "deleted": True}
+
+
+@router.post("/recover", status_code=200)
+async def recover_account_route(
+    request: RecoverAccountRequest, background: BackgroundTasks
+) -> dict:
+    """Set a new password with a recovery code, a reset code from the server owner, or one sent by email.
+
+    No sign-in is needed.
+
+    Every device is signed out: refresh tokens and node sessions are revoked, and access tokens already handed out
+    run out within minutes. After a reset code the answer carries a new set of recovery codes.
+    """
+    _validate_password_strength(request.new_password)
+    database = api_initializer.database_handler
+    users = api_initializer.user_manager
+    user = (
+        database.get_user(username=request.username)
+        if users.check_username(request.username)
+        else None
+    )
+    recovered = None
+    if account_recovery.can_recover(user, api_initializer.config):
+        recovered = await run_in_threadpool(
+            account_recovery.recover,
+            users,
+            str(user.user_id),
+            request.recovery_code,
+            request.new_password,
+        )
+    if recovered is None:
+        raise ApiError(
+            ErrorCode.AUTH_RECOVERY_FAILED,
+            message=f"Account recovery refused for {request.username!r}",
+        )
+    await api_initializer.websockets_manager.disconnect_user(str(user.user_id))
+    notice = account_email.recovered_mail(database, str(user.user_id), user.username)
+    if notice and mailer.configured(api_initializer.config):
+        background.add_task(mailer.send, api_initializer.config, notice)
+    record(
+        database,
+        "account_recovered",
+        user.user_id,
+        f"{user.username} set a new password with a "
+        + {"reset": "reset code", "mail": "code sent by email"}.get(
+            recovered.kind, "recovery code"
+        ),
+        target_user_id=str(user.user_id),
+        target_username=user.username,
+    )
+    response = {
+        "status_code": 200,
+        "message": "Password updated. Sign in with the new one.",
+        "recovery_codes_left": recovered.codes_left,
+    }
+    if recovered.recovery_codes:
+        response["recovery_codes"] = recovered.recovery_codes
+    return response
+
+
+@router.get("/recovery-codes", status_code=200)
+def recovery_codes_status_route(auth_token: str) -> dict:
+    """How many of your recovery codes are unused. The codes themselves cannot be shown again."""
+    user_id = get_current_user(auth_token)
+    left, made = api_initializer.database_handler.count_recovery_codes(user_id)
+    return {
+        "status_code": 200,
+        "recovery_codes_left": left,
+        "created_at": made.isoformat() if made else None,
+    }
+
+
+@router.post("/recovery-codes", status_code=201)
+async def new_recovery_codes_route(request: NewRecoveryCodesRequest) -> dict:
+    """Replace your recovery codes. Your password is needed, so a stolen session cannot do this."""
+    user_id = await run_in_threadpool(get_current_user, request.auth_token)
+    if not await run_in_threadpool(
+        api_initializer.user_manager.check_user_password,
+        user_id=user_id,
+        password=request.password,
+    ):
+        raise ApiError(ErrorCode.AUTH_RESET_PASSWORD_WRONG)
+    codes = account_recovery.new_recovery_codes(
+        api_initializer.database_handler, user_id
+    )
+    return {"status_code": 201, "recovery_codes": codes}
+
+
+@router.post("/{target_user_id}/reset-code", status_code=201)
+def issue_reset_code_route(target_user_id: str, request: IssueResetCodeRequest) -> dict:
+    """Server owner only: a code, good once and for a day, with which this person can set a new password.
+
+    Hand it to them yourself; the server cannot send it. It is written to the audit log, and they get a
+    notification. It does not change their password, and stops working if they set one first.
+    """
+    owner_id = require_server_owner(request.auth_token)
+    database = api_initializer.database_handler
+    users = api_initializer.user_manager
+    user = (
+        database.get_user(user_id=target_user_id)
+        if users.check_user(user_id=target_user_id)
+        else None
+    )
+    if not account_recovery.can_recover(user, api_initializer.config):
+        raise exceptions.HTTPException(
+            status_code=404, detail="No account here with a password has that id."
+        )
+    if users.is_server_owner(user_id=target_user_id):
+        raise exceptions.HTTPException(
+            status_code=403,
+            detail="An owner's password is reset from the server: pufferblow recover <username>.",
+        )
+    code, expires_at = account_recovery.issue_reset_code(
+        database, target_user_id, issued_by=owner_id
+    )
+    record(
+        database,
+        "password_reset_code_issued",
+        owner_id,
+        f"Reset code issued for {user.username}",
+        target_user_id=str(user.user_id),
+        target_username=user.username,
+    )
+    return {
+        "status_code": 201,
+        "reset_code": code,
+        "expires_at": expires_at.isoformat(),
+    }
+
+
+def _password_account(username: str):
+    """The account of this name that signs in here with a password, or ``None``."""
+    if not api_initializer.user_manager.check_username(username):
+        return None
+    user = api_initializer.database_handler.get_user(username=username)
+    if account_recovery.can_recover(user, api_initializer.config):
+        return user
+    return None
+
+
+def _require_mail() -> None:
+    if not mailer.configured(api_initializer.config):
+        raise ApiError(ErrorCode.AUTH_EMAIL_NOT_CONFIGURED)
+
+
+@router.post("/recover/email", status_code=200)
+def email_reset_code_route(
+    request: EmailResetRequest, background: BackgroundTasks
+) -> dict:
+    """Send a password reset code to the account's verified address; use it at ``/recover`` within an hour.
+
+    The answer is the same whether or not there is such an account or address.
+    """
+    _require_mail()
+    user = _password_account(request.username)
+    if user is not None:
+        mail = account_email.reset_mail(
+            api_initializer.database_handler, str(user.user_id), user.username
+        )
+        if mail:
+            background.add_task(mailer.send, api_initializer.config, mail)
+    return {
+        "status_code": 200,
+        "message": "If that account has a verified address, a code is on its way.",
+    }
+
+
+@router.post("/email", status_code=202)
+def set_email_route(request: SetEmailRequest, background: BackgroundTasks) -> dict:
+    """Set or change your email address, or (without ``email``) send the verification message again.
+
+    Takes your username and password rather than a session, so it works before the address is verified. A verified
+    address stays in use until the new one is verified.
+    """
+    _require_mail()
+    user = _password_account(request.username)
+    if user is None or not api_initializer.user_manager.check_user_password(
+        user_id=str(user.user_id), password=request.password
+    ):
+        raise ApiError(ErrorCode.AUTH_INVALID_CREDENTIALS)
+    database = api_initializer.database_handler
+    if request.email is None:
+        mail = account_email.resend(database, str(user.user_id), user.username)
+    else:
+        email = account_email.normalize(request.email)
+        if email is None:
+            raise ApiError(ErrorCode.AUTH_EMAIL_INVALID, details={"field": "email"})
+        mail = account_email.set_address(
+            database, str(user.user_id), user.username, email
+        )
+    if mail:
+        background.add_task(mailer.send, api_initializer.config, mail)
+    return {"status_code": 202, "message": "Check your email for the code."}
+
+
+@router.post("/email/verify", status_code=200)
+def verify_email_route(request: VerifyEmailRequest) -> dict:
+    """Verify your address with the code sent to it."""
+    user = _password_account(request.username)
+    outcome = (
+        "bad_code"
+        if user is None
+        else account_email.verify(
+            api_initializer.database_handler,
+            str(user.user_id),
+            request.verification_code,
+        )
+    )
+    if outcome == "taken":
+        raise ApiError(ErrorCode.AUTH_EMAIL_TAKEN)
+    if outcome != "verified":
+        raise ApiError(ErrorCode.AUTH_RECOVERY_FAILED)
+    return {"status_code": 200, "message": "Email address verified."}
+
+
+@router.get("/email", status_code=200)
+def email_status_route(auth_token: str) -> dict:
+    """Your own addresses. Nobody else can see them."""
+    user_id = get_current_user(auth_token)
+    verified, pending = account_email.addresses(
+        api_initializer.database_handler, user_id
+    )
+    return {
+        "status_code": 200,
+        "email": verified,
+        "pending_email": pending,
+        "available": mailer.configured(api_initializer.config),
+    }

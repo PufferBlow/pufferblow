@@ -33,6 +33,7 @@ from pufferblow.database.mixins.metrics_files_mixin import DatabaseMetricsFilesM
 from pufferblow.database.mixins.payload_mixin import DatabasePayloadMixin
 from pufferblow.database.mixins.protocol_mixin import DatabaseProtocolMixin
 from pufferblow.database.mixins.realtime_bus_mixin import DatabaseRealtimeBusMixin
+from pufferblow.database.mixins.recovery_mixin import DatabaseRecoveryMixin
 from pufferblow.database.mixins.runtime_config_mixin import DatabaseRuntimeConfigMixin
 from pufferblow.database.mixins.server_access_mixin import DatabaseServerAccessMixin
 from pufferblow.database.schema import search_index as search_index_schema
@@ -146,6 +147,7 @@ class DatabaseHandler(
     DatabaseServerAccessMixin,
     DatabaseCommunityMixin,
     DatabaseMembersMixin,
+    DatabaseRecoveryMixin,
 ):
     """Database handler for PufferBlow's API"""
 
