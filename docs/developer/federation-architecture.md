@@ -68,7 +68,7 @@ separate display name. The picture is linked, not copied, like attachments, so a
 When they delete their account the record is erased, unless they are a member who signs in here.
 
 A person who chooses to approve followers (`PUT /api/v1/federation/followers/approval`) answers them under
-`/api/v1/federation/followers/requests`. There is no client screen for this yet.
+`/api/v1/federation/followers/requests`. In the app this is under Settings, Privacy.
 
 Changes and deletions go to followers, the people they follow and those they have exchanged messages with. A deletion
 is sent once, at once: a server that is down then does not hear of it.

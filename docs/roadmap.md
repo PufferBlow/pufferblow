@@ -40,7 +40,7 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 - Notifications for mentions, with per-channel preferences, mark-as-read and unread counts.
 - Pings between people on one instance.
 - Custom stickers and emoji with their own catalog and management routes.
-- Bots over the API, with slash commands. The desktop app does not offer them yet.
+- Bots over the API, with slash commands, which the app offers when someone types `/`.
 - Real-time WebSocket protocol v1 (`/ws?protocol=1`) with sequence numbers, resync and command rate limits.
 
 ### Voice
@@ -93,12 +93,12 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 
 - **Transport security.** The server speaks plain HTTP and WebSocket and does not terminate TLS itself. Run it
   behind a reverse proxy that does. The Compose stack does not include one.
-- **Recovery screens.** The server side is done; the client and SDK do not offer recovery or email yet.
+- **Recovery in the SDK.** The server and the client have recovery codes and email; the SDK does not offer them yet.
 - **Federation switches.** Of the per-peer switches only `media` is enforced. `voice` and `discover` are
   recorded but nothing acts on them.
 - **Federation delivery.** A delivery that still fails after about three days is marked `failed` and not sent
   again. Chat across instances is slower than local chat.
-- **Federation keys.** No key rotation for actors, and approving followers has an API but no screen.
+- **Federation keys.** No key rotation for actors.
 - **Voice adaptation.** The SFU forwards the publisher's single stream. There is no TWCC and no simulcast or SVC,
   so one slow receiver can pull everyone's video bitrate down. Opus does not negotiate REMB, so this is video only.
 - **SFU media testing.** The tests do not carry real RTP media, so a media-forwarding regression would not be
@@ -116,15 +116,14 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 
 This is the proposed scope for the first minor release. Edit it as priorities change.
 
-1. **Recovery and email in the client.** Show recovery codes at sign-up, and add the recover and verify screens.
-2. **Documented TLS setup.** Ship a reverse-proxy example (Caddy or nginx) in the Compose stack and document it.
-3. **Move the client to `/api/v1/voice`.** The old per-channel `join-audio` routes and the `/api/v2/voice` path are
+1. **Documented TLS setup.** Ship a reverse-proxy example (Caddy or nginx) in the Compose stack and document it.
+2. **Move the client to `/api/v1/voice`.** The old per-channel `join-audio` routes and the `/api/v2/voice` path are
    gone.
-4. **Enforce the federation `voice` and `discover` switches**, or remove them from the API until they do something.
-5. **Close the test gaps** listed above, and test the SFU with real RTP.
-6. **Keep CI green.** Lint (ruff, black, isort) and the test suite must pass on every pull request.
-7. **SDK parity for voice, reactions and moderation**, with the SDK's own CI.
-8. **Release notes and a changelog** for 0.1.0, listing breaking changes since `0.0.1-beta`.
+3. **Enforce the federation `voice` and `discover` switches**, or remove them from the API until they do something.
+4. **Close the test gaps** listed above, and test the SFU with real RTP.
+5. **Keep CI green.** Lint (ruff, black, isort) and the test suite must pass on every pull request.
+6. **SDK parity for voice, reactions and moderation**, with the SDK's own CI.
+7. **Release notes and a changelog** for 0.1.0, listing breaking changes since `0.0.1-beta`.
 
 ## After v0.1.0
 
@@ -132,7 +131,7 @@ This is the proposed scope for the first minor release. Edit it as priorities ch
   for channels.
 - Group DMs.
 - TWCC and simulcast or SVC in the SFU.
-- Per-actor key rotation, and a client screen for approving followers.
+- Per-actor key rotation.
 - Public instance discovery.
 - OAuth login.
 - A Helm chart. Docker Compose is the only supported deployment today.
