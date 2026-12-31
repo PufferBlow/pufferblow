@@ -947,20 +947,8 @@ class UserManager:
         return updated_user
 
     def check_username(self, username: str) -> bool:
-        """Check if the `username` already exists or not
-
-        Args:
-            username: A `username` to check its existens.
-
-        Returns:
-            bool: True is the username exists, otherwise False.
-        """
-        try:
-            usernames = self.database_handler.get_usernames()
-        except Exception:
-            return False
-
-        return username in usernames
+        """Whether an account already has this username."""
+        return self.database_handler.username_exists(username)
 
     def check_user_password(self, user_id: str, password: str) -> bool:
         """Check if the given `password` matches the user's saved hashed `password`

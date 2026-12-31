@@ -20,6 +20,7 @@ from pufferblow.core.security import search_index
 from pufferblow.core.security.encrypt import Encrypt
 from pufferblow.core.security.password_digest import hash_password
 from pufferblow.core.utils.current_date import date_in_gmt
+from pufferblow.database import default_roles
 from pufferblow.database.mixins.audit_mixin import DatabaseAuditMixin
 from pufferblow.database.mixins.boot_upgrades_mixin import DatabaseBootUpgradesMixin
 from pufferblow.database.mixins.channel_org_mixin import DatabaseChannelOrgMixin
@@ -829,24 +830,17 @@ class DatabaseHandler(
 
         return users_id
 
-    def get_usernames(self) -> list[str]:
-        """Fetch a list of all the `username`s in the database
-
-        Returns:
-            list[str]: A list containing all the usernames in the database.
-        """
-        usernames = []
-
+    def username_exists(self, username: str, *, ignore_case: bool = False) -> bool:
+        """Whether an account has this name. One indexed lookup, not a read of every name."""
+        if ignore_case:
+            matches = func.lower(Users.username) == username.lower()
+        else:
+            matches = Users.username == username
         with self.database_session() as session:
-            stmt = select(Users.username)
-
-            response = session.execute(stmt).fetchall()
-
-            usernames = [response[i][0] for i in range(len(response))]
-
-        logger.debug(debug.DEBUG_FETCH_USERNAMES(usernames=usernames))
-
-        return usernames
+            return (
+                session.scalar(select(Users.user_id).where(matches).limit(1))
+                is not None
+            )
 
     def get_auth_tokens_updated_at(self, user_id: str) -> str:
         """Fetch the value of the column `updated_at`
@@ -3963,221 +3957,27 @@ class DatabaseHandler(
         logger.info(f"Server settings updated: {list(settings_updates.keys())}")
 
     def initialize_default_roles_and_privileges(self) -> None:
-        """Initialize the built-in role and privilege catalog."""
-        # Default privileges data
-        default_privileges = [
-            # Channel Management
-            {
-                "id": "create_channels",
-                "name": "Create Channels",
-                "category": "channel_management",
-            },
-            {
-                "id": "delete_channels",
-                "name": "Delete Channels",
-                "category": "channel_management",
-            },
-            {
-                "id": "edit_channels",
-                "name": "Edit Channels",
-                "category": "channel_management",
-            },
-            {
-                "id": "manage_channel_users",
-                "name": "Manage Channel Users",
-                "category": "channel_management",
-            },
-            {
-                "id": "view_private_channels",
-                "name": "View Private Channels",
-                "category": "channel_management",
-            },
-            # Message Management
-            {
-                "id": "send_messages",
-                "name": "Send Messages",
-                "category": "message_management",
-            },
-            {
-                "id": "delete_messages",
-                "name": "Delete Messages",
-                "category": "message_management",
-            },
-            # Server Management
-            {
-                "id": "manage_server_settings",
-                "name": "Manage Server Settings",
-                "category": "server_management",
-            },
-            {
-                "id": "manage_server_privileges",
-                "name": "Manage Roles",
-                "category": "server_management",
-            },
-            {
-                "id": "manage_storage",
-                "name": "Manage Storage",
-                "category": "server_management",
-            },
-            {
-                "id": "view_server_stats",
-                "name": "View Server Stats",
-                "category": "server_management",
-            },
-            # Moderation
-            {"id": "ban_users", "name": "Ban Users", "category": "moderation"},
-            {"id": "mute_users", "name": "Mute Users", "category": "moderation"},
-            {
-                "id": "moderate_content",
-                "name": "Moderate Content",
-                "category": "moderation",
-            },
-            {
-                "id": "view_audit_logs",
-                "name": "View Audit Logs",
-                "category": "moderation",
-            },
-            {
-                "id": "manage_blocked_ips",
-                "name": "Manage Blocked IPs",
-                "category": "moderation",
-            },
-            # Storage Management
-            {
-                "id": "upload_files",
-                "name": "Upload Files",
-                "category": "storage_management",
-            },
-            {
-                "id": "delete_files",
-                "name": "Delete Files",
-                "category": "storage_management",
-            },
-            {
-                "id": "view_files",
-                "name": "View Files",
-                "category": "storage_management",
-            },
-            {
-                "id": "manage_background_tasks",
-                "name": "Manage Background Tasks",
-                "category": "server_management",
-            },
-            # Sticker library management. Distinct from ``upload_files``
-            # (which is broadly granted to every regular user so they
-            # can attach files to messages); ``manage_stickers`` gates
-            # the curated, instance-wide sticker library that everyone
-            # shares — only admins / owner should be touching it.
-            {
-                "id": "manage_stickers",
-                "name": "Manage Stickers",
-                "category": "server_management",
-            },
-            # Who comes in: invitation codes, and approving requests to join.
-            {
-                "id": "manage_invites",
-                "name": "Manage Invitation Codes",
-                "category": "moderation",
-            },
-            {
-                "id": "manage_join_requests",
-                "name": "Manage Join Requests",
-                "category": "moderation",
-            },
-            {"id": "kick_users", "name": "Kick Users", "category": "moderation"},
-        ]
-
-        # Default roles data
-        default_roles = [
-            {
-                "id": "owner",
-                "name": "Server Owner",
-                "privileges": [
-                    # All privileges for owner
-                    "create_channels",
-                    "delete_channels",
-                    "edit_channels",
-                    "manage_channel_users",
-                    "view_private_channels",
-                    "send_messages",
-                    "delete_messages",
-                    "manage_server_settings",
-                    "manage_server_privileges",
-                    "manage_storage",
-                    "view_server_stats",
-                    "ban_users",
-                    "mute_users",
-                    "moderate_content",
-                    "view_audit_logs",
-                    "manage_blocked_ips",
-                    "upload_files",
-                    "delete_files",
-                    "view_files",
-                    "manage_background_tasks",
-                    "manage_stickers",
-                    "manage_invites",
-                    "manage_join_requests",
-                    "kick_users",
-                ],
-            },
-            {
-                "id": "moderator",
-                "name": "Moderator",
-                "privileges": [
-                    # Moderation and basic management
-                    "create_channels",
-                    "edit_channels",
-                    "manage_channel_users",
-                    "send_messages",
-                    "delete_messages",
-                    "view_private_channels",
-                    "ban_users",
-                    "mute_users",
-                    "moderate_content",
-                    "upload_files",
-                    "manage_invites",
-                    "manage_join_requests",
-                    "kick_users",
-                ],
-            },
-            {
-                "id": "user",
-                "name": "Regular User",
-                "privileges": [
-                    # Basic user privileges
-                    "send_messages",
-                    "upload_files",
-                ],
-            },
-        ]
-
+        """Write the built-in roles and privileges into a database that has none."""
         with self.database_session() as session:
-            existing_privileges_count = session.query(Privileges).count()
-            existing_roles_count = session.query(Roles).count()
-
-            if existing_privileges_count > 0 or existing_roles_count > 0:
+            if session.query(Privileges).count() or session.query(Roles).count():
                 logger.info(
                     "Default roles/privileges already exist, skipping initialization"
                 )
                 return
 
-            for privilege_data in default_privileges:
-                privilege = Privileges(
-                    privilege_id=privilege_data["id"],
-                    privilege_name=privilege_data["name"],
-                    category=privilege_data["category"],
+            for category, privileges in default_roles.PRIVILEGES.items():
+                session.add_all(
+                    Privileges(
+                        privilege_id=privilege_id,
+                        privilege_name=name,
+                        category=category,
+                    )
+                    for privilege_id, name in privileges.items()
                 )
-                session.add(privilege)
-
-            # Add all roles
-            for role_data in default_roles:
-                role = Roles(
-                    role_id=role_data["id"],
-                    role_name=role_data["name"],
-                    privileges_ids=role_data["privileges"],
-                )
-                session.add(role)
-
+            session.add_all(
+                Roles(role_id=role_id, role_name=name, privileges_ids=privileges)
+                for role_id, (name, privileges) in default_roles.ROLES.items()
+            )
             session.commit()
             logger.info("Default roles and privileges initialized successfully")
 
