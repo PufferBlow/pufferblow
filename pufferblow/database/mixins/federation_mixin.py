@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
+from pufferblow.core.config.config_model import instance_id_of
 from pufferblow.database.tables.peer_instances import (
     FederationSettings,
     PeerInstances,
 )
+from pufferblow.database.tables.users import Users
 from pufferblow.federation.peers import (
     DEFAULT_MODE,
     MODES,
@@ -89,6 +91,22 @@ class DatabaseFederationMixin:
         for peer in peers:
             peer["follows"] = follows.get(peer["host"], {}).get("follows", 0)
         return peers
+
+    def is_home_blocked(self, user) -> bool:
+        """Whether this person came from a server that is now blocked. This server's own people never do."""
+        home = str(getattr(user, "origin_server", "") or "").lower().rstrip(".")
+        if not home or home == instance_id_of(self.config).lower():
+            return False
+        peer = self.get_peer(home)
+        return peer is not None and peer["status"] == "blocked"
+
+    def user_ids_from_host(self, host: str) -> list[str]:
+        """The accounts here of people whose home server is ``host``."""
+        stmt = select(Users.user_id).where(
+            func.rtrim(func.lower(Users.origin_server), ".") == host
+        )
+        with self.database_session() as session:
+            return [str(user_id) for user_id in session.execute(stmt).scalars()]
 
     def upsert_peer(
         self, host: str, status: str, added_by: str | None = None

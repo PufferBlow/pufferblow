@@ -30,6 +30,13 @@ FUNCTIONS = {
           RETURN NEW;
         END $$;
     """,
+    "pufferblow_notify_peer": """
+        CREATE OR REPLACE FUNCTION pufferblow_notify_peer() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          PERFORM pg_notify('pufferblow_cache', json_build_object('t', 'peer', 'id', NEW.host)::text);
+          RETURN NEW;
+        END $$;
+    """,
     "pufferblow_notify_role": """
         CREATE OR REPLACE FUNCTION pufferblow_notify_role() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -76,6 +83,13 @@ TRIGGERS = (
         "users",
         "pufferblow_users_removed",
         "AFTER DELETE ON users FOR EACH ROW EXECUTE FUNCTION pufferblow_notify_user()",
+    ),
+    (
+        "peer_instances",
+        "pufferblow_peers_blocked",
+        """AFTER INSERT OR UPDATE OF status ON peer_instances FOR EACH ROW
+           WHEN (NEW.status = 'blocked')
+           EXECUTE FUNCTION pufferblow_notify_peer()""",
     ),
     (
         "roles",

@@ -661,7 +661,8 @@ class UserManager:
         return user_data
 
     def membership_error(self, user_id: str) -> str | None:
-        """The error code to refuse this person with when they are not an active member (waiting, declined, or left), else None.
+        """The error code to refuse this person with when they may not be here (waiting, declined, left, or their home
+        server is blocked), else None.
 
         One place for every way in (routes, realtime, refreshing a session) to ask, so none of them is a way round it.
         """
@@ -681,6 +682,9 @@ class UserManager:
             return ErrorCode.AUTH_MEMBERSHIP_REMOVED
         if status == "deleted":
             return ErrorCode.AUTH_INVALID_TOKEN
+        # Nothing about the account changes, so lifting the block lets them straight back in.
+        if user is not None and self.database_handler.is_home_blocked(user):
+            return ErrorCode.AUTH_MEMBERSHIP_REMOVED
         return None
 
     def check_user(

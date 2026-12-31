@@ -7,8 +7,10 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.config.config_model import instance_id_of
 from pufferblow.federation.nodeinfo import (
     UnsafeHost,
     assert_public,
@@ -478,3 +480,84 @@ def test_fetch_peer_info_reads_nodeinfo_and_ignores_off_host_links():
                 allow_private=False,
             )
         )
+
+
+# ── blocking cuts off the people from that server ─────────────────
+
+
+def _member_from(host: str):
+    """Someone who joined from ``host``, with a session here, as ``/join`` makes one."""
+    user, _ = _user("visitor")
+    database = api_initializer.database_handler
+    database.update_user_origin_server(user_id=str(user.user_id), origin_server=host)
+    tokens = api_initializer.auth_token_manager.issue_session_tokens(
+        user_id=str(user.user_id),
+        origin_server=instance_id_of(api_initializer.config),
+    )
+    return user, tokens
+
+
+def _channels(client: TestClient, token: str):
+    return client.post("/api/v1/channels/list/", json={"auth_token": token})
+
+
+def _block(client: TestClient, owner_token: str, host: str, how: str):
+    """Block a host in one of the three ways the owner can."""
+    body = {"auth_token": owner_token, "status": "blocked"}
+    if how == "status":
+        api_initializer.database_handler.upsert_peer(host, "federating")
+        return client.put(f"/api/v1/federation/peers/{host}/status", json=body)
+    if how == "add":
+        return client.post("/api/v1/federation/peers", json=body | {"host": host})
+    return client.post("/api/v1/federation/peers/import", json=body | {"hosts": [host]})
+
+
+@pytest.mark.parametrize("how", ["status", "add", "import"])
+def test_blocking_cuts_off_its_members_at_once(client: TestClient, how):
+    _, owner = _user("owner", owner=True)
+    host = _host()
+    member, tokens = _member_from(host.title() + ".")  # however the address was written
+    _, other = _member_from(_host())
+    _, local = _user("local")
+    token = tokens["access_token"]
+    assert _channels(client, token).status_code == 200
+
+    with client.websocket_connect(f"/ws?protocol=1&auth_token={token}") as socket:
+        socket.receive_json()  # the greeting
+        assert _block(client, owner, host, how).status_code in (200, 201)
+        manager = api_initializer.websockets_manager
+        assert manager._count_connections_for_user(str(member.user_id)) == 0
+
+    assert _channels(client, token).status_code == 403
+    refreshed = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}
+    )
+    assert refreshed.status_code == 403
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/ws?protocol=1&auth_token={token}") as socket:
+            socket.receive_json()
+    assert _channels(client, other["access_token"]).status_code == 200
+    assert _channels(client, local).status_code == 200
+
+
+def test_unblocking_lets_them_back_in(client: TestClient):
+    _, owner = _user("owner", owner=True)
+    host = _host()
+    _, tokens = _member_from(host)
+    _block(client, owner, host, "add")
+
+    client.put(
+        f"/api/v1/federation/peers/{host}/status",
+        json={"auth_token": owner, "status": "federating"},
+    )
+
+    assert _channels(client, tokens["access_token"]).status_code == 200
+
+
+def test_blocking_this_server_by_mistake_locks_nobody_out(client: TestClient):
+    _, local = _user("local")
+    ours = instance_id_of(api_initializer.config).lower()
+
+    api_initializer.database_handler.upsert_peer(ours, "blocked")
+
+    assert _channels(client, local).status_code == 200

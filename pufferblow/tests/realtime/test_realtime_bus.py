@@ -252,6 +252,7 @@ def test_the_triggers_cover_the_tables_that_matter():
         "roles",
         "server_settings",
         "blocked_ips",
+        "peer_instances",
     }
     assert CACHE_CHANNEL in "".join(bus_setup.FUNCTIONS.values())
 
@@ -353,6 +354,20 @@ async def test_every_worker_closes_the_sockets_of_someone_who_was_removed(
     other_worker._on_notification(CACHE_CHANNEL, json.dumps({"t": "user", "id": "u7"}))
     await settle()
     assert sockets.disconnected == (["u7"] if closed else [])
+
+
+@pytest.mark.asyncio
+async def test_every_worker_closes_the_sockets_of_a_blocked_servers_people():
+    class BlockedHost(FakeDatabase):
+        def user_ids_from_host(self, host):
+            return ["u7", "u8"] if host == "bad.example" else []
+
+    other_worker, sockets = worker(BlockedHost())
+    other_worker._on_notification(
+        CACHE_CHANNEL, json.dumps({"t": "peer", "id": "bad.example"})
+    )
+    await settle()
+    assert sockets.disconnected == ["u7", "u8"]
 
 
 def test_a_parked_frame_is_sealed_in_the_database_and_cleared_when_old(client):
