@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from fastapi import UploadFile, exceptions
 from loguru import logger
 
+from pufferblow.storage.images import with_extension
+
 
 def measure_upload_size(file: UploadFile) -> int:
     """Measure an uploaded file without consuming its stream permanently."""
@@ -110,6 +112,8 @@ async def store_attachments(
             # to this message (it carries the SPOILER_ marker), so a repeat keeps the name it was sent with.
             if is_duplicate:
                 filename = file.filename
+            if mime_type == "image/avif":  # it may have arrived as something else
+                filename = with_extension(filename, "avif")
             attachment = {
                 "url": storage_url,
                 "lqip_url": lqip_url,
