@@ -140,6 +140,13 @@ class MemcacheCache:
             logger.debug("memcache deserialize failed: {err}", err=str(exc))
             return None
 
+    def flush(self) -> None:
+        """Drop every key."""
+        try:
+            self._ensure_client().flush_all(noreply=False)
+        except Exception as exc:
+            logger.debug("memcache flush failed: {err}", err=str(exc))
+
     def set(self, key: str, value: Any, ttl: int | None = None) -> None:
         try:
             payload = pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL)

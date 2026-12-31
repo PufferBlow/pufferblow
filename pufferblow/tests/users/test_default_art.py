@@ -160,11 +160,7 @@ def test_a_solid_banner_clears_the_banner_image():
 # ── through the application ───────────────────────────────────────
 
 
-def _signup(client: TestClient, monkeypatch) -> tuple[str, str]:
-    # The SQLite test database has no `server` row, yet signup refuses to run without one.
-    monkeypatch.setattr(
-        api_initializer.database_handler, "get_server", lambda: object(), raising=False
-    )
+def _signup(client: TestClient) -> tuple[str, str]:
     response = client.post(
         "/api/v1/users/signup",
         json={"username": f"art_{uuid.uuid4().hex[:8]}", "password": "12345678"},
@@ -210,7 +206,7 @@ def test_the_asset_route_serves_nothing_else(client: TestClient, path: str):
 
 
 def test_a_new_account_gets_default_art_in_its_profile(client: TestClient, monkeypatch):
-    token, _ = _signup(client, monkeypatch)
+    token, _ = _signup(client)
     profile = client.post("/api/v1/users/profile", json={"auth_token": token}).json()[
         "user_data"
     ]
@@ -225,7 +221,7 @@ def test_a_new_account_gets_default_art_in_its_profile(client: TestClient, monke
 def test_shuffling_through_the_appearance_route_changes_the_hosted_art(
     client: TestClient, monkeypatch
 ):
-    token, _ = _signup(client, monkeypatch)
+    token, _ = _signup(client)
     before = client.post("/api/v1/users/profile", json={"auth_token": token}).json()[
         "user_data"
     ]
@@ -249,7 +245,7 @@ def test_shuffling_through_the_appearance_route_changes_the_hosted_art(
 def test_a_solid_banner_clears_the_url_and_default_brings_it_back(
     client: TestClient, monkeypatch
 ):
-    token, _ = _signup(client, monkeypatch)
+    token, _ = _signup(client)
     client.put(
         "/api/v1/users/profile/appearance",
         json={"auth_token": token, "banner_kind": "solid"},

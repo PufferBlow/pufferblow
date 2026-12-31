@@ -110,11 +110,7 @@ def test_the_original_scope_is_left_alone():
 # ── through the application ───────────────────────────────────────
 
 
-def _signup(client: TestClient, monkeypatch) -> str:
-    # The SQLite test database has no `server` row, yet signup refuses to run without one.
-    monkeypatch.setattr(
-        api_initializer.database_handler, "get_server", lambda: object(), raising=False
-    )
+def _signup(client: TestClient) -> str:
     response = client.post(
         "/api/v1/users/signup",
         json={"username": f"hdr_{uuid.uuid4().hex[:8]}", "password": "12345678"},
@@ -126,7 +122,7 @@ def _signup(client: TestClient, monkeypatch) -> str:
 def test_a_route_accepts_the_bearer_header_with_no_token_in_the_url(
     client: TestClient, monkeypatch
 ):
-    token = _signup(client, monkeypatch)
+    token = _signup(client)
     by_header = client.get(
         "/api/v1/users/list", headers={"Authorization": f"Bearer {token}"}
     )
@@ -139,7 +135,7 @@ def test_a_route_accepts_the_bearer_header_with_no_token_in_the_url(
 def test_the_protocol_socket_accepts_a_bearer_subprotocol_instead_of_a_url_token(
     client: TestClient, monkeypatch
 ):
-    token = _signup(client, monkeypatch)
+    token = _signup(client)
     with client.websocket_connect(
         "/ws?protocol=1", subprotocols=["pufferblow.v1", f"bearer.{token}"]
     ) as ws:

@@ -82,9 +82,6 @@ def _clean_state():
 
 
 def _signup(client: TestClient) -> str:
-    # The SQLite test database never gets a `server` row (create_server_row skips SQLite), yet signup
-    # refuses to run without one. Present a stand-in so the real signup route is still exercised.
-    api_initializer.database_handler.get_server = lambda: object()
     username = f"proto_{uuid.uuid4().hex[:8]}"
     response = client.post(
         "/api/v1/users/signup", json={"username": username, "password": "12345678"}
