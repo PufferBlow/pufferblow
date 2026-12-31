@@ -302,7 +302,7 @@ def test_the_canonical_address_comes_from_the_instance_not_a_request():
 
 
 def _manager(ring_timeout_seconds: int = 45) -> DmCallManager:
-    friends = types.SimpleNamespace(is_viewer_blocked_by=lambda **_: False)
+    friends = types.SimpleNamespace(either_blocked=lambda *_: False)
     return DmCallManager(
         friends_manager=friends,
         voice_session_manager=types.SimpleNamespace(),

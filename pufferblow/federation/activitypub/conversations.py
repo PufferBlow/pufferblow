@@ -6,6 +6,9 @@ import hashlib
 
 from loguru import logger
 
+#: The same words whichever of the two blocked the other, so nobody learns that they were blocked.
+CANNOT_WRITE = "You can't message this person."
+
 
 def call_preview(call: dict) -> str:
     """What the conversation list shows for a call's line: the same for both people, in a few words."""
@@ -58,15 +61,35 @@ class ConversationMixin:
             conversation_id=conversation_id, viewer_user_id=viewer_user_id
         ) or self.database_handler.get_dm_other_member(conversation_id, viewer_user_id)
 
+    def _is_blocked_between(self, user_a: str, user_b: str | None) -> bool:
+        """Whether one of the two blocked the other, so that nothing new passes between them."""
+        return bool(
+            self.friends_manager is not None
+            and user_b
+            and self.friends_manager.either_blocked(str(user_a), str(user_b))
+        )
+
+    def _is_blocked_in(self, conversation_id: str, user_id: str) -> bool:
+        return self.friends_manager is not None and self._is_blocked_between(
+            user_id, self._other_dm_member(conversation_id, user_id)
+        )
+
+    def require_may_write(self, conversation_id: str, user_id: str) -> None:
+        """Raise ``PermissionError`` when a block stands between the two people in this conversation."""
+        if self._is_blocked_in(conversation_id, user_id):
+            raise PermissionError(CANNOT_WRITE)
+
     def local_dm_peer(self, conversation_id: str, viewer_user_id: str) -> str | None:
         """The other participant of a DM, if ``viewer_user_id`` is in it and the peer is local.
 
         A conversation id is derived from both participants' actor URIs, so recomputing it
         proves the viewer belongs to the conversation without trusting the caller. Returns
-        ``None`` for a conversation the viewer is not in, or a remote peer.
+        ``None`` for a conversation the viewer is not in, a remote peer, or when one blocked the other.
         """
         peer_user_id = self._other_dm_member(conversation_id, viewer_user_id)
-        if peer_user_id is None:
+        if peer_user_id is None or self._is_blocked_between(
+            viewer_user_id, peer_user_id
+        ):
             return None
         viewer = self.database_handler.get_activitypub_actor_by_user_id(
             user_id=viewer_user_id

@@ -110,6 +110,7 @@ class ReactionMixin:
             raise ValueError("Message not found or is not a direct message")
         if not self.user_can_access_dm_message(local_user_id, row, base_url):
             raise PermissionError("Not a participant in this conversation")
+        self.require_may_write(row.conversation_id, local_user_id)
 
         changed = self.messages_manager.add_reaction(
             message_id=message_id, user_id=local_user_id, emoji=emoji
@@ -214,6 +215,8 @@ class ReactionMixin:
         remote_actor = await self.fetch_remote_actor(actor_uri=request.author)
         reactor_user_id = self._ensure_remote_shadow_user(remote_actor=remote_actor)
         for row in rows:
+            if self._is_blocked_in(row.conversation_id, reactor_user_id):
+                continue
             if self.messages_manager.add_reaction(
                 message_id=row.message_id,
                 user_id=reactor_user_id,

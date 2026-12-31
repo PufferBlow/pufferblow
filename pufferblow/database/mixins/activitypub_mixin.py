@@ -8,6 +8,7 @@ import uuid
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
+from pufferblow.core.config.config_model import instance_id_of
 from pufferblow.database.tables.activitypub import (
     ActivityPubActor,
     ActivityPubFollow,
@@ -116,6 +117,24 @@ class DatabaseActivityPubMixin:
             select(ActivityPubActor)
             .where(ActivityPubActor.user_id == uuid.UUID(str(user_id)))
             .order_by(ActivityPubActor.is_local)  # a remote one first
+        )
+        with self.database_session() as session:
+            return session.execute(stmt).scalars().first()
+
+    def get_user_by_address(self, name: str, host: str) -> Users | None:
+        """Who ``name@host`` is, among the people known here. Someone from elsewhere is found under the name they
+        have there, not the one this server keeps for them."""
+        host = host.lower().rstrip(".")
+        if host == instance_id_of(self.config).lower():
+            return self.get_user(username=name)
+        stmt = (
+            select(Users)
+            .join(ActivityPubActor, ActivityPubActor.user_id == Users.user_id)
+            .where(
+                ActivityPubActor.is_local.is_(False),
+                func.lower(ActivityPubActor.preferred_username) == name.lower(),
+                func.rtrim(func.lower(Users.origin_server), ".") == host,
+            )
         )
         with self.database_session() as session:
             return session.execute(stmt).scalars().first()

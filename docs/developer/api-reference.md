@@ -926,7 +926,7 @@ which.
 | Parameter | Meaning |
 |---|---|
 | `from_user_id` | Only messages sent by this user (a bot's messages are `bot:<id>`). |
-| `mentions` | Only messages that `@mention` this username (case-insensitive). |
+| `mentions` | Only messages that `@mention` this person (case-insensitive): a username, or `name@host` for someone from another server. Either finds both ways of writing it. |
 | `has` | Comma-separated, all required: `link`, `file`, `image`, `video`, `sound`, `sticker`. `link` is a web address in the text; `file` is an attachment that is not a picture, video, audio or sticker. |
 | `after`, `before` | A day, `YYYY-MM-DD` (UTC). `after=2026-03-01` is messages sent once that day has ended; `before=2026-03-31` is messages sent before that day began. |
 | `author_type` | `user` or `bot`. |
@@ -1037,7 +1037,7 @@ two accounts; each request is a row that goes from `pending` to `accepted`.
 | `DELETE /requests/{friendship_id}` | The sender cancels, or the addressee rejects. |
 | `GET /` | Accepted friends, each with `other_user_id`. |
 | `DELETE /{other_user_id}` | Unfriend. Idempotent: `{ "removed": false }` for a stranger. |
-| `POST /blocks` | Block requests from `{ "target_user_id" }`. Drops any pending request from them. Accepted friendships stay. |
+| `POST /blocks` | Block `{ "target_user_id" }`: no friend requests from them, and no direct messages or calls between the two of you. Drops any pending request from them. Accepted friendships stay. |
 | `GET /blocks` | Who you have blocked. |
 | `DELETE /blocks/{blocked_user_id}` | Lift a block. Idempotent. |
 
@@ -2254,6 +2254,10 @@ The message is announced (`dm.message.created`) to the recipient and to every op
 other devices show it too. The sender's copy carries the `nonce`, which tells the device that sent it that this is its
 own message. Edits, deletions, reactions and pins are announced to both people the same way, whether or not the
 recipient has written back yet.
+
+Sending, forwarding, editing, reacting and pinning answer 403 when either person has blocked the other. The words are
+the same for both, and never say that there is a block. All but pinning also answer 403 (`messages.timed_out`) while the sender is
+in a timeout.
 
 `attachments` names files uploaded beforehand with `POST /api/v1/storage/upload`: URLs, or objects with a `url` and
 an optional `filename`. A request is refused (400) if a file was not uploaded by the sender, is an outside address, if

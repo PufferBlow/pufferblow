@@ -7,6 +7,7 @@ import mimetypes
 
 from loguru import logger
 
+from pufferblow.federation.activitypub.conversations import CANNOT_WRITE
 from pufferblow.federation.activitypub.events import (
     DeleteMessage,
     DirectMessage,
@@ -162,6 +163,8 @@ class DirectMessageMixin:
 
         local_actor = self.ensure_local_actor(user_id=local_user_id, base_url=base_url)
         peer_info = await self._resolve_peer(peer=peer, base_url=base_url)
+        if self._is_blocked_between(local_user_id, peer_info.user_id):
+            raise PermissionError(CANNOT_WRITE)
         conversation_id = self._conversation_id(
             local_actor.actor_uri, peer_info.actor_uri
         )
@@ -466,6 +469,9 @@ class DirectMessageMixin:
 
         delivered = 0
         for target in local_targets:
+            # Their server is not told: a block is never announced to the one it is about.
+            if self._is_blocked_between(sender_user_id, target.user_id):
+                continue
             # Always derived from the two people, never taken from the sender: otherwise a peer could
             # write into any conversation whose id it can work out.
             conversation_id = self._conversation_id(
@@ -536,6 +542,13 @@ class DirectMessageMixin:
                 "processed": True,
                 "activity_type": "Update",
                 "action": "message_not_found",
+            }
+
+        if self._is_blocked_in(row.conversation_id, str(row.sender_id)):
+            return {
+                "processed": True,
+                "activity_type": "Update",
+                "action": "edit_rejected",
             }
 
         try:

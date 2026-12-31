@@ -39,7 +39,7 @@ def test_build_filters_checks_and_normalises_what_a_client_sent():
     )
     assert (f.from_user_id, f.mentions, f.has, f.author_type) == (
         "u1",
-        "ada",
+        frozenset({"ada"}),
         ("link", "image"),
         "user",
     )
