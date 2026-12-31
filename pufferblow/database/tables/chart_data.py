@@ -61,7 +61,6 @@ class ChartData(Base):
     )
 
     def __repr__(self) -> str:
-        """Repr special method."""
         return (
             f"ChartData(id={self.id!r}, "
             f"chart_type={self.chart_type!r}, "
@@ -78,14 +77,13 @@ class ChartData(Base):
         value: float | int,
         additional_metrics: dict | None = None,
     ) -> ChartData:
-        """
-        Save a simple metric for today (daily period).
+        """Save a simple metric for today (daily period).
 
         Args:
-            chart_type (str): Chart type like 'user_registrations'
-            metric_name (str): Metric name like 'count'
-            value (float|int): The primary metric value
-            additional_metrics (dict, optional): Additional metrics
+            chart_type: Chart type like 'user_registrations'
+            metric_name: Metric name like 'count'
+            value: The primary metric value
+            additional_metrics: Additional metrics
 
         Returns:
             ChartData: The created chart data entry
@@ -118,15 +116,14 @@ class ChartData(Base):
         timestamp: datetime | None = None,
         additional_metrics: dict | None = None,
     ) -> ChartData:
-        """
-        Save an hourly metric.
+        """Save an hourly metric.
 
         Args:
-            chart_type (str): Chart type like 'online_users'
-            metric_name (str): Metric name like '_count'
-            value (float|int): The metric value
-            timestamp (datetime, optional): Specific timestamp, defaults to current hour
-            additional_metrics (dict, optional): Additional metrics
+            chart_type: Chart type like 'online_users'
+            metric_name: Metric name like '_count'
+            value: The metric value
+            timestamp: Specific timestamp, defaults to current hour
+            additional_metrics: Additional metrics
 
         Returns:
             ChartData: The created chart data entry

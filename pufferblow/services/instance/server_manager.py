@@ -25,7 +25,6 @@ class ServerManager:
     """
 
     def __init__(self, database_handler: DatabaseHandler) -> None:
-        """Initialize the instance."""
         self.database_handler = database_handler
 
     def create_server(
@@ -34,17 +33,13 @@ class ServerManager:
         server_welcome_message: str,
         description: str | None = None,
     ) -> None:
-        """
-        Creates a server which will contain all
+        """Creates a server which will contain all
         of the info about the server and initializes default roles, privileges, and settings.
 
         Args:
-            sever_name (str): The server's name.
-            server_description (str, default: None, Optional): The server's description.
-            server_welcome_message (str): The server's welcome for new members.
-
-        Returns:
-            None.
+            sever_name: The server's name.
+            server_description: The server's description.
+            server_welcome_message: The server's welcome for new members.
         """
         host_port = instance_id_of(self.database_handler.config)
         # `server_id` IS the instance's addressable identity.
@@ -98,16 +93,12 @@ class ServerManager:
         server_welcome_message: str,
         description: str | None = None,
     ) -> None:
-        """
-        Update the server's info.
+        """Update the server's info.
 
         Args:
-            sever_name (str): The server's name.
-            server_description (str, default: None, Optional): The server's description.
-            server_welcome_message (str): The server's welcome for new members.
-
-        Returns:
-            None.
+            sever_name: The server's name.
+            server_description: The server's description.
+            server_welcome_message: The server's welcome for new members.
         """
         self.database_handler.update_server_values(
             server_name=server_name,
@@ -116,12 +107,8 @@ class ServerManager:
         )
 
     def check_server_exists(self) -> bool:
-        """
-        Checks if the server already which means if it have already
+        """Checks if the server already which means if it have already
         been setup.
-
-        Args:
-            None.
 
         Returns:
             bool: True if it exists, otherwise False is returned.
@@ -131,11 +118,10 @@ class ServerManager:
         return server is not None
 
     def _generate_user_id(self, server_name: str) -> str:
-        """
-        Generate a unique `server_id` based of the server's name.
+        """Generate a unique `server_id` based of the server's name.
 
         Args:
-            server_name (str): The server's name.
+            server_name: The server's name.
 
         Returns:
             str: The generated id.

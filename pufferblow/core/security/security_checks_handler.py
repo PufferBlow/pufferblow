@@ -28,21 +28,16 @@ class SecurityChecksHandler:
         user_manager: UserManager,
         auth_token_manager: AuthTokenManager,
     ) -> None:
-        """Initialize the instance."""
         self.database_handler = database_handler
         self.channels_manager = channels_manager
         self.user_manager = user_manager
         self.auth_token_manager = auth_token_manager
 
     def check_user_id(self, user_id: str) -> None:
-        """
-        Checks if the user_id exists or not, an HTTPException will be raised if not.
+        """Checks if the user_id exists or not, an HTTPException will be raised if not.
 
         Args:
-            user_id (str): The user's user_id.
-
-        Returns:
-            None.
+            user_id: The user's user_id.
         """
         if not self.user_manager.check_user(user_id=user_id):
             return JSONResponse(
@@ -55,15 +50,11 @@ class SecurityChecksHandler:
     def check_user(
         self, auth_token: str | None = None, user_id: str | None = None
     ) -> None:
-        """
-        Checks if a user exists or not, if not an HTTPException will be raised.
+        """Checks if a user exists or not, if not an HTTPException will be raised.
 
         Args:
-            auth_token (str, optional, default: None): The user's auth_token.
-            user_id (str, optional, default: None): The user's user_id, if None then it will be extracted from the auth_token.
-
-        Returns:
-            None.
+            auth_token: The user's auth_token.
+            user_id: The user's user_id, if None then it will be extracted from the auth_token.
         """
         logger.debug(
             f"Security check_user called with auth_token_provided={auth_token is not None}, user_id_provided={user_id is not None}"
@@ -122,15 +113,11 @@ class SecurityChecksHandler:
     def check_auth_token_format(
         self, auth_token: str, check_user_existence: bool | None = True
     ) -> None:
-        """
-        Checks if the auth_token's format is valid, if not it will raise
+        """Checks if the auth_token's format is valid, if not it will raise
         an HTTPException.
 
         Args:
-            auth_token (str): The user's auth_token.
-
-        Returns:
-            None.
+            auth_token: The user's auth_token.
         """
         if not self.auth_token_manager.check_auth_token_format(auth_token=auth_token):
             return JSONResponse(
@@ -141,15 +128,11 @@ class SecurityChecksHandler:
             )
 
     def check_username_existence(self, username: str) -> None:
-        """
-        Checks if the username already exists, if that's the case
+        """Checks if the username already exists, if that's the case
         then an HTTPException will be raised.
 
         Args:
-            username (str): The user's username to check.
-
-        Returns:
-            None.
+            username: The user's username to check.
         """
         if self.user_manager.check_username(username=username):
             return JSONResponse(
@@ -160,15 +143,11 @@ class SecurityChecksHandler:
             )
 
     def check_user_status_value(self, status: str) -> None:
-        """
-        Checks if the status contains the supported values, it not then
+        """Checks if the status contains the supported values, it not then
         an HTTPException will be raised.
 
         Args:
             status (str) The status value to check.
-
-        Returns:
-            None.
         """
         try:
             normalize_user_status(status)
@@ -193,16 +172,12 @@ class SecurityChecksHandler:
     def check_user_password(
         self, password: str, user_id: str | None = None, auth_token: str | None = None
     ) -> None:
-        """
-        Checks if the user's password is correct or not, it not then
+        """Checks if the user's password is correct or not, it not then
         an HTTPException will be raised.
 
         Args:
-            user_id (str): The user's user_id.
-            password (str): The user's password.
-
-        Returns:
-            None.
+            user_id: The user's user_id.
+            password: The user's password.
         """
         if user_id is None:
             user_id = extract_user_id(auth_token)
@@ -222,15 +197,11 @@ class SecurityChecksHandler:
             )
 
     def check_user_suspended(self, user_id: str) -> None:
-        """
-        Checks if the user if suspende from reseting their auth_token,
+        """Checks if the user if suspende from reseting their auth_token,
         if that's the case then an HTTPException will be raised.
 
         Args:
-            user_id (str): The user's user_id.
-
-        Returns:
-            None.
+            user_id: The user's user_id.
         """
         updated_at = self.database_handler.get_auth_tokens_updated_at(user_id=user_id)
 
@@ -254,16 +225,12 @@ class SecurityChecksHandler:
         check_if_server_owner: bool | None = True,
         privilege_id: str | None = None,
     ) -> None:
-        """
-        Checks if the user is privileged weither that be he is the server owner, if not then an HTTPException will
+        """Checks if the user is privileged weither that be he is the server owner, if not then an HTTPException will
         be raised.
 
         Args:
-            user_id (str): The user's user_id.
-            check_if_server_owner (bool, optional, default: True): Check if the user is the sever owner.
-
-        Returns:
-            None.
+            user_id: The user's user_id.
+            check_if_server_owner: Check if the user is the sever owner.
         """
         if privilege_id is not None:
             if not self.user_manager.has_privilege(
@@ -288,15 +255,11 @@ class SecurityChecksHandler:
             )
 
     def check_channel_id(self, channel_id: str) -> None:
-        """
-        Checks if a channel_id is valid or not, if not then
+        """Checks if a channel_id is valid or not, if not then
         an HTTPException will be raised.
 
         Args:
-            channel_id (str): The channel's channel_id.
-
-        Returns:
-            None.
+            channel_id: The channel's channel_id.
         """
         if not self.channels_manager.check_channel(channel_id=channel_id):
             # logger.info(
@@ -314,15 +277,11 @@ class SecurityChecksHandler:
             )
 
     def check_channel_name(self, channel_name: str) -> None:
-        """
-        Checks if the channel_name already exists or not, it that's the case then
+        """Checks if the channel_name already exists or not, it that's the case then
         an HTTPException will be raised.
 
         Args:
-            channel_name (str): The channel's channel_name.
-
-        Returns:
-            None.
+            channel_name: The channel's channel_name.
         """
         channels_names = self.database_handler.get_channels_names()
 
@@ -335,15 +294,11 @@ class SecurityChecksHandler:
             )
 
     def check_message_id(self, message_id: str) -> None:
-        """
-        Checks if a message exists based on its message_id, if not
+        """Checks if a message exists based on its message_id, if not
         then an HTTPException will be returned.
 
         Args:
-            message_id (str): The message's message_id.
-
-        Returns:
-            None.
+            message_id: The message's message_id.
         """
         if not self.messages_manager.check_message(message_id=message_id):
             return JSONResponse(

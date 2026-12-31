@@ -82,7 +82,6 @@ class ServerStickers(Base):
         }
 
     def __repr__(self) -> str:
-        """Repr special method."""
         return (
             f"ServerStickers(sticker_id={self.sticker_id!r}, "
             f"display_name={self.display_name!r}, "
@@ -118,7 +117,6 @@ class ServerGIFs(Base):
     )
 
     def __repr__(self) -> str:
-        """Repr special method."""
         return (
             f"ServerGIFs(gif_id={self.gif_id!r}, "
             f"gif_url={self.gif_url!r}, "

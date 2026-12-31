@@ -87,7 +87,6 @@ class ActivityPubManager(
         messages_manager: MessagesManager,
         websockets_manager: WebSocketsManager,
     ) -> None:
-        """Initialize the instance."""
         self.database_handler = database_handler
         self.user_manager = user_manager
         self.messages_manager = messages_manager

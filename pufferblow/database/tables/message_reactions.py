@@ -63,7 +63,6 @@ class MessageReactions(Base):
     )
 
     def to_dict(self) -> dict:
-        """To dict."""
         return {
             "message_id": self.message_id,
             "user_id": str(self.user_id),
@@ -72,7 +71,6 @@ class MessageReactions(Base):
         }
 
     def __repr__(self) -> str:  # pragma: no cover - debug helper
-        """Repr special method."""
         return (
             f"MessageReactions(message_id={self.message_id!r}, "
             f"user_id={self.user_id!r}, emoji={self.emoji!r}, "

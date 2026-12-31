@@ -57,8 +57,8 @@ def build(bind, *, everything: bool, batch: int = 500) -> tuple[int, int]:
 
     Args:
         bind: An open SQLAlchemy connection.
-        everything (bool): Index every message again, not only those that have no tokens.
-        batch (int, optional): How many messages are read at a time.
+        everything: Index every message again, not only those that have no tokens.
+        batch: How many messages are read at a time.
 
     Returns:
         tuple[int, int]: How many messages were indexed, and how many could not be read.

@@ -20,11 +20,10 @@ _STATUS_ALIASES: Final[dict[str, str]] = {
 
 
 def normalize_user_status(status: str) -> str:
-    """
-    Normalize a raw status value to a canonical status.
+    """Normalize a raw status value to a canonical status.
 
     Args:
-        status (str): Raw user status.
+        status: Raw user status.
 
     Returns:
         str: Canonical status.

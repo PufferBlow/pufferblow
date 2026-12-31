@@ -17,7 +17,6 @@ class AuthTokenManager:
     def __init__(
         self, database_handler: DatabaseHandler, encrypt_manager: Encrypt
     ) -> None:
-        """Initialize the instance."""
         self.database_handler = database_handler
         self.encrypt_manager = encrypt_manager
         config = self.database_handler.config
@@ -28,23 +27,19 @@ class AuthTokenManager:
         self.refresh_ttl_days = int(getattr(config, "JWT_REFRESH_TTL_DAYS", 30))
 
     def _instance_id(self) -> str:
-        """Instance id."""
         config = self.database_handler.config
         return instance_id_of(config)
 
     @staticmethod
     def _b64url_encode(data: bytes) -> str:
-        """B64url encode."""
         return base64.urlsafe_b64encode(data).rstrip(b"=").decode("utf-8")
 
     @staticmethod
     def _b64url_decode(data: str) -> bytes:
-        """B64url decode."""
         padding = "=" * (-len(data) % 4)
         return base64.urlsafe_b64decode((data + padding).encode("utf-8"))
 
     def _sign(self, signing_input: str) -> str:
-        """Sign."""
         signature = hmac.new(
             self.jwt_secret.encode("utf-8"),
             signing_input.encode("utf-8"),
@@ -53,7 +48,6 @@ class AuthTokenManager:
         return self._b64url_encode(signature)
 
     def create_access_token(self, user_id: str, origin_server: str) -> str:
-        """Create access token."""
         now = datetime.datetime.now(datetime.UTC)
         exp = now + datetime.timedelta(minutes=self.access_ttl_minutes)
         header = {"alg": "HS256", "typ": "JWT"}
@@ -79,7 +73,6 @@ class AuthTokenManager:
     def decode_access_token(
         self, auth_token: str, verify_exp: bool = True
     ) -> dict[str, Any]:
-        """Decode access token."""
         parts = auth_token.split(".")
         if len(parts) != 3:
             raise ValueError("Invalid JWT format")
@@ -112,7 +105,6 @@ class AuthTokenManager:
         return payload
 
     def create_refresh_token(self, user_id: str, origin_server: str) -> str:
-        """Create refresh token."""
         now = datetime.datetime.now(datetime.UTC)
         exp = now + datetime.timedelta(days=self.refresh_ttl_days)
         payload = {
@@ -126,11 +118,9 @@ class AuthTokenManager:
         )
 
     def _hash_refresh_token(self, refresh_token: str) -> str:
-        """Hash refresh token."""
         return hashlib.sha256(refresh_token.encode("utf-8")).hexdigest()
 
     def save_refresh_token(self, user_id: str, refresh_token: str) -> None:
-        """Save refresh token."""
         token_hash = self._hash_refresh_token(refresh_token)
         expires_at = datetime.datetime.now(datetime.UTC) + datetime.timedelta(
             days=self.refresh_ttl_days
@@ -142,7 +132,6 @@ class AuthTokenManager:
         )
 
     def validate_refresh_token(self, refresh_token: str) -> dict[str, Any]:
-        """Validate refresh token."""
         try:
             payload = json.loads(self._b64url_decode(refresh_token).decode("utf-8"))
         except Exception as e:
@@ -167,12 +156,10 @@ class AuthTokenManager:
         return payload
 
     def revoke_refresh_token(self, refresh_token: str) -> None:
-        """Revoke refresh token."""
         token_hash = self._hash_refresh_token(refresh_token)
         self.database_handler.delete_refresh_token(token_hash=token_hash)
 
     def issue_session_tokens(self, user_id: str, origin_server: str) -> dict[str, Any]:
-        """Issue session tokens."""
         access_token = self.create_access_token(
             user_id=str(user_id), origin_server=origin_server
         )
@@ -195,7 +182,6 @@ class AuthTokenManager:
         }
 
     def check_auth_token_format(self, auth_token: str) -> bool:
-        """Check auth token format."""
         if auth_token.count(".") != 2:
             return False
         try:
@@ -205,7 +191,6 @@ class AuthTokenManager:
             return False
 
     def check_users_auth_token(self, user_id: str, raw_auth_token: str) -> bool:
-        """Check users auth token."""
         try:
             payload = self.decode_access_token(raw_auth_token, verify_exp=True)
         except Exception:

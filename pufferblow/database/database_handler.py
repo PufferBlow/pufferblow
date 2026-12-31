@@ -157,7 +157,6 @@ class DatabaseHandler(
         encrypt_manager: Encrypt,
         config: Config,
     ) -> None:
-        """Initialize the instance."""
         self.database_engine = database_engine
         self.database_session = sessionmaker(
             bind=self.database_engine, expire_on_commit=False
@@ -269,14 +268,10 @@ class DatabaseHandler(
         get_cache(self.config).delete(user_privileges_key(str(user_id)))
 
     def setup_tables(self, base: DeclarativeBase) -> None:
-        """
-        Setup the needed database tables
+        """Setup the needed database tables
 
         Args:
-            `base` (DeclarativeBase): A `DeclarativeBase` sub-class.
-
-        Returns:
-            `None`.
+            base: A `DeclarativeBase` sub-class.
         """
 
         # Test the connection first
@@ -1344,14 +1339,10 @@ class DatabaseHandler(
                 )
 
     def sign_up(self, user_data: Users) -> None:
-        """
-        Sign up a new user
+        """Sign up a new user
 
         Args:
-            `user_data` (Users): A `Users` object.
-
-        Returns:
-            `None`.
+            user_data: A `Users` object.
         """
         logger.debug(
             debug.DEBUG_SIGN_UP_USER_START(
@@ -1406,8 +1397,7 @@ class DatabaseHandler(
     def get_user(
         self, user_id: str | None = None, username: str | None = None
     ) -> Users:
-        """
-        Fetch metadata about a user based on
+        """Fetch metadata about a user based on
         the user_id or the username from the database
 
         Memcache fast-path: when looking up by `user_id` we consult
@@ -1418,8 +1408,8 @@ class DatabaseHandler(
         secondary index.
 
         Args:
-            user_id (str, optional): The user's `user_id`.
-            username (str, optional): The user's username.
+            user_id: The user's `user_id`.
+            username: The user's username.
 
         Returns:
             Users: A `Users` table object.
@@ -1482,15 +1472,7 @@ class DatabaseHandler(
         return user
 
     def count_users(self) -> int:
-        """
-        Counts the number of users signed up on the server
-
-        Args:
-            None.
-
-        Returns:
-            None.
-        """
+        """Counts the number of users signed up on the server"""
         users_number: int = None
 
         with self.database_session() as session:
@@ -1522,7 +1504,7 @@ class DatabaseHandler(
         for the WS filter that pairs with a 7-day `sent_at` floor.
 
         Args:
-            user_id (str): The user's `user_id`.
+            user_id: The user's `user_id`.
 
         Returns:
             list[str]: Up to `READ_HISTORY_CACHE_LIMIT` newest
@@ -1655,16 +1637,12 @@ class DatabaseHandler(
         return counts
 
     def delete_auth_token(self, user_id: str, auth_token: str) -> None:
-        """
-        Delete the given encrypted `auth_token`
+        """Delete the given encrypted `auth_token`
         that belongs to the `user_id`
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `auth_token` (str): The encrypted version of the `auth_token` to delete.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            auth_token: The encrypted version of the `auth_token` to delete.
         """
         with self.database_session() as session:
             stmt = delete(AuthTokens).where(
@@ -1675,15 +1653,11 @@ class DatabaseHandler(
             session.commit()
 
     def save_auth_token(self, auth_token: AuthTokens) -> None:
-        """
-        Save the `auth_token` to the `auth_tokens` table
+        """Save the `auth_token` to the `auth_tokens` table
         in the database
 
         Args:
-            `auth_token` (str): An `AuthTokens` table object.
-
-        Returns:
-            `None`.
+            auth_token: An `AuthTokens` table object.
         """
         hashed_auth_token_value = auth_token.auth_token
 
@@ -1756,16 +1730,12 @@ class DatabaseHandler(
     def update_auth_token(
         self, user_id: str, new_auth_token: str, new_auth_token_expire_time: str
     ) -> None:
-        """
-        Update the user's `auth_token`
+        """Update the user's `auth_token`
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `new_auth_token` (str): The new encrypted generated `auth_token`.
-            `new_auth_token_expire_time` (date): The new expire time for the generated `auth_token`.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            new_auth_token: The new encrypted generated `auth_token`.
+            new_auth_token_expire_time: The new expire time for the generated `auth_token`.
         """
         updated_at = datetime.datetime.now(datetime.UTC)
 
@@ -1799,11 +1769,7 @@ class DatabaseHandler(
         self._invalidate_user_cache(user_id)
 
     def get_users_id(self) -> list:
-        """
-        Fetch a list of all the used `user_id`s
-
-        Args:
-            `None`.
+        """Fetch a list of all the used `user_id`s
 
         Returns:
             list: A list containing all the used `user_id`s.
@@ -1822,11 +1788,7 @@ class DatabaseHandler(
         return users_id
 
     def get_usernames(self) -> list[str]:
-        """
-        Fetch a list of all the `username`s in the database
-
-        Args:
-            `None`.
+        """Fetch a list of all the `username`s in the database
 
         Returns:
             list[str]: A list containing all the usernames in the database.
@@ -1845,12 +1807,11 @@ class DatabaseHandler(
         return usernames
 
     def get_auth_tokens_updated_at(self, user_id: str) -> str:
-        """
-        Fetch the value of the column `updated_at`
+        """Fetch the value of the column `updated_at`
         for the `auth_token`
 
         Args:
-            `user_id` (str): The user's `user_id`.
+            user_id: The user's `user_id`.
         Returns:
             str: The `updated_at` value in GMT.
         """
@@ -1864,15 +1825,11 @@ class DatabaseHandler(
         return updated_at
 
     def update_username(self, user_id: str, new_username: str) -> None:
-        """
-        Update the `username` for a user
+        """Update the `username` for a user
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `new_username` (str): The new `username` for the user.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            new_username: The new `username` for the user.
         """
         updated_at = datetime.datetime.now(datetime.UTC)
 
@@ -1892,11 +1849,8 @@ class DatabaseHandler(
         """Updates the user's status
 
         Args:
-            `status` (str): The user's canonical status value.
-            `last_seen` (str): Last seen time in GMT (in case the status="offline").
-
-        Returns:
-            `None`.
+            status: The user's canonical status value.
+            last_seen: Last seen time in GMT (in case the status="offline").
         """
         updated_at = datetime.datetime.now(datetime.UTC)
 
@@ -1931,11 +1885,8 @@ class DatabaseHandler(
         """Updates the user's password
 
         Args:
-            `user_id` (srt): The user's `user_id`.
-            `password_digest` (str): The digest of the new `password`.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            password_digest: The digest of the new `password`.
         """
         updated_at = datetime.datetime.now(datetime.UTC)
 
@@ -1955,11 +1906,8 @@ class DatabaseHandler(
         """Updates the user's about section
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `new_about` (str): The new about text.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            new_about: The new about text.
         """
         updated_at = _datetime.now(datetime.UTC)
 
@@ -2152,11 +2100,8 @@ class DatabaseHandler(
         """Updates the message's hashed content
 
         Args:
-            `message_id` (str): The message's `message_id`.
-            `hashed_message` (str): The encrypted hashed message content.
-
-        Returns:
-            `None`.
+            message_id: The message's `message_id`.
+            hashed_message: The encrypted hashed message content.
         """
         updated_at = date_in_gmt(format="%Y-%m-%d %H:%M:%S")
 
@@ -2172,14 +2117,10 @@ class DatabaseHandler(
             session.commit()
 
     def delete_encryption_key(self, key: Keys) -> None:
-        """
-        Delete the given encryption `key` from the database
+        """Delete the given encryption `key` from the database
 
         Args:
-            `key` (Keys): A `Keys` object.
-
-        Returns:
-            `None`.
+            key: A `Keys` object.
         """
         with self.database_session() as session:
             session.delete(key)
@@ -2189,15 +2130,11 @@ class DatabaseHandler(
         logger.info(debug.DEBUG_DERIVED_KEY_DELETED(key=key))
 
     def save_keys(self, key: Keys) -> None:
-        """
-        Save the encryption `key` in the `keys` table
+        """Save the encryption `key` in the `keys` table
         in the database
 
         Args:
-            `key` (Keys): A `Keys` object.
-
-        Returns:
-            `None`.
+            key: A `Keys` object.
         """
         with self.database_session() as session:
             session.add(key)
@@ -2272,15 +2209,14 @@ class DatabaseHandler(
         message_id: str | None = None,
         conversation_id: str | None = None,
     ) -> Keys:
-        """
-        Fetch a key from the keys table
+        """Fetch a key from the keys table
         in the database
 
         Args:
-            `user_id` (str, optional, default: None): The user's `user_id`.
-            `associated_to` (str): What data was this `key` used to encrypt.
-            `message_id` (str , optional, default: None): The message's `message_id` (In case the encryption `key` was used to encrypt a message).
-            conversation_id (str, optional, default: None): The conversation's `conversation_id`.
+            user_id: The user's `user_id`.
+            associated_to: What data was this `key` used to encrypt.
+            message_id: The message's `message_id` (In case the encryption `key` was used to encrypt a message).
+            conversation_id: The conversation's `conversation_id`.
 
         Returns:
             Keys: A Keys table row.
@@ -2336,13 +2272,12 @@ class DatabaseHandler(
         return {str(row.message_id): row for row in rows}
 
     def get_auth_token_expire_time(self, user_id: str, auth_token: str) -> str:
-        """
-        Fetch the expire time for the given `auth_token`
+        """Fetch the expire time for the given `auth_token`
         from the `auth_token_expire_time` column in the
         database
 
         Args:
-            `auth_token` (str): Encrypted version of the `auth_token`.
+            auth_token: Encrypted version of the `auth_token`.
 
         Returns:
             str: The `auth_token`'s expire time value.
@@ -2359,12 +2294,11 @@ class DatabaseHandler(
         return expire_time
 
     def check_auth_token(self, hashed_auth_token: bytes, user_id: str) -> bool:
-        """
-        Check the validity of the `auth_token`
+        """Check the validity of the `auth_token`
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `hashed_auth_token` (bytes): The hash value of the user's `auth_token`.
+            user_id: The user's `user_id`.
+            hashed_auth_token: The hash value of the user's `auth_token`.
 
         Returns:
             bool: True if the `auth_token` exists, otherwise False.
@@ -2602,7 +2536,6 @@ class DatabaseHandler(
             return actor
 
     def get_activitypub_actor_by_uri(self, actor_uri: str) -> ActivityPubActor | None:
-        """Get activitypub actor by uri."""
         with self.database_session() as session:
             stmt = select(ActivityPubActor).where(
                 ActivityPubActor.actor_uri == actor_uri
@@ -2611,7 +2544,6 @@ class DatabaseHandler(
             return result[0] if result else None
 
     def get_activitypub_actor_by_user_id(self, user_id: str) -> ActivityPubActor | None:
-        """Get activitypub actor by user id."""
         with self.database_session() as session:
             stmt = select(ActivityPubActor).where(
                 ActivityPubActor.user_id == uuid.UUID(str(user_id)),
@@ -2636,7 +2568,6 @@ class DatabaseHandler(
     def get_activitypub_actor_by_local_username(
         self, username: str
     ) -> ActivityPubActor | None:
-        """Get activitypub actor by local username."""
         with self.database_session() as session:
             stmt = (
                 select(ActivityPubActor)
@@ -2716,7 +2647,6 @@ class DatabaseHandler(
     def accept_activitypub_follow(
         self, local_actor_uri: str, remote_actor_uri: str, *, direction: str
     ) -> bool:
-        """Accept activitypub follow."""
         with self.database_session() as session:
             stmt = (
                 update(ActivityPubFollow)
@@ -2767,7 +2697,6 @@ class DatabaseHandler(
         payload_json: str,
         object_uri: str | None = None,
     ) -> ActivityPubOutboxActivity:
-        """Store activitypub outbox activity."""
         with self.database_session() as session:
             existing_stmt = select(ActivityPubOutboxActivity).where(
                 ActivityPubOutboxActivity.activity_uri == activity_uri
@@ -2810,7 +2739,6 @@ class DatabaseHandler(
     def get_activitypub_outbox_activities(
         self, actor_uri: str, limit: int = 20, offset: int = 0
     ) -> list[ActivityPubOutboxActivity]:
-        """Get activitypub outbox activities."""
         with self.database_session() as session:
             stmt = (
                 select(ActivityPubOutboxActivity)
@@ -3083,13 +3011,12 @@ class DatabaseHandler(
         return user
 
     def fetch_channels(self, user_id: str) -> list[tuple[Channels]]:
-        """
-        Fetch a list of all the available channels, which
+        """Fetch a list of all the available channels, which
         depends on the user. If he is not the server owner
         or an admin then the private channels won't be returned
 
         Args:
-            `user_id` (str): The user's `user_id`.
+            user_id: The user's `user_id`.
 
         Returns:
             list[tuple[Channels]]: `Channels` table objects.
@@ -3104,12 +3031,8 @@ class DatabaseHandler(
         return channels_metadata
 
     def get_channels_names(self) -> list[str]:
-        """
-        Fetch a list of `channel_name`s from
+        """Fetch a list of `channel_name`s from
         the `channels` table in the database
-
-        Args:
-            `None`.
 
         Returns:
             list[str]: A list of `channel_name`s.
@@ -3124,15 +3047,11 @@ class DatabaseHandler(
         return [channel_name[0] for channel_name in channels_names]
 
     def create_new_channel(self, user_id: str, channel: Channels) -> None:
-        """
-        Create a new `channel` in the server
+        """Create a new `channel` in the server
 
         Args:
-            `user_id` (str): The user's `user_id` (The server owner have the right to create channels).
-            `channel` (Channels): A `Channels` object.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id` (The server owner have the right to create channels).
+            channel: A `Channels` object.
         """
         # A channel made without a category goes into the default one for its type ("Text Channels", "Voice
         # Channels" unless an admin renamed or removed them), so it can be grouped and collapsed with the rest.
@@ -3159,8 +3078,7 @@ class DatabaseHandler(
         )
 
     def get_channel_data(self, channel_id: str) -> Channels | None:
-        """
-        Fetch the metadata of a `channel` from
+        """Fetch the metadata of a `channel` from
         the `channels` table in the database
 
         Cached for ~5 minutes per channel_id. Every send_message,
@@ -3171,7 +3089,7 @@ class DatabaseHandler(
         across sessions without `DetachedInstanceError`.
 
         Args:
-            `channel_id` (str): The channel's `channel_id`.
+            channel_id: The channel's `channel_id`.
 
         Returns:
             Channels: A `Channels` table object.
@@ -3208,7 +3126,6 @@ class DatabaseHandler(
         return channel_metadata
 
     def get_first_public_channel(self) -> Channels | None:
-        """Get first public channel."""
         with self.database_session() as session:
             stmt = (
                 select(Channels)
@@ -3220,15 +3137,11 @@ class DatabaseHandler(
             return result[0] if result else None
 
     def delete_channel(self, channel_id: str) -> None:
-        """
-        Delete a `channel` from the `channels` table
+        """Delete a `channel` from the `channels` table
         in the database
 
         Args:
-            `channel_id` (str): The channel's `channel_id`.
-
-        Returns:
-            `None`.
+            channel_id: The channel's `channel_id`.
         """
         with self.database_session() as session:
             stmt = delete(Channels).where(Channels.channel_id == channel_id)
@@ -3294,15 +3207,11 @@ class DatabaseHandler(
         return channel
 
     def add_user_to_channel(self, to_add_user_id: str, channel_id: str) -> None:
-        """
-        Add a `user` to a private channel
+        """Add a `user` to a private channel
 
         Args:
-            `to_add_user_id` (str): The user's `user_id`.
-            `channel_id` (str): The channel's `channel_id`.
-
-        Returns:
-            `None`.
+            to_add_user_id: The user's `user_id`.
+            channel_id: The channel's `channel_id`.
         """
         with self.database_session() as session:
             session.execute(
@@ -3336,15 +3245,11 @@ class DatabaseHandler(
         )
 
     def remove_user_from_channel(self, to_remove_user_id: str, channel_id: str) -> None:
-        """
-        Remove a `user` from a private channel
+        """Remove a `user` from a private channel
 
         Args:
-            `to_remove_user_id` (str): The user's `user_id`.
-            `channel_id` (str): The channel's `channel_id`.
-
-        Returns:
-            `None`.
+            to_remove_user_id: The user's `user_id`.
+            channel_id: The channel's `channel_id`.
         """
         with self.database_session() as session:
             session.execute(
@@ -3682,10 +3587,10 @@ class DatabaseHandler(
         """The newest messages that have every word of the query, found through the GIN index.
 
         Args:
-            channel_id (str): The channel's id, or the conversation's.
-            query_text (str): What to look for. Only whole words match.
-            limit (int): How many to return at most (100 at most).
-            conversation (bool, optional): ``channel_id`` is a direct-message conversation's.
+            channel_id: The channel's id, or the conversation's.
+            query_text: What to look for. Only whole words match.
+            limit: How many to return at most (100 at most).
+            conversation: ``channel_id`` is a direct-message conversation's.
 
         Returns:
             list[tuple]: ``(message_row, user_row)`` pairs, newest first.
@@ -4457,11 +4362,10 @@ class DatabaseHandler(
             session.commit()
 
     def get_message_metadata(self, message_id: str) -> Messages | None:
-        """
-        Fetch the message's metadata based on its `message_id`
+        """Fetch the message's metadata based on its `message_id`
 
         Args:
-            message (str): The message's `message_id`.
+            message: The message's `message_id`.
 
         Returns:
             Messages | None: A `Messages` table object, it can be None if it doesn't exists.
@@ -4479,17 +4383,13 @@ class DatabaseHandler(
         return message_metadata
 
     def add_message_to_read_history(self, user_id: str, message_id: str) -> None:
-        """
-        Add a message to the `viewed_messages_ids` column in the `message_read_history`
+        """Add a message to the `viewed_messages_ids` column in the `message_read_history`
         table in the database
 
         Args:
-            auth_token (str): The user's `auth_token`.
-            channel_id (str): The channel's `channel_id`.
-            message_id (str): "The message's `message_id` that should added to the `viewed_messages_ids` column for this user.
-
-        Returns:
-            None.
+            auth_token: The user's `auth_token`.
+            channel_id: The channel's `channel_id`.
+            message_id: "The message's `message_id` that should added to the `viewed_messages_ids` column for this user.
         """
         updated_at = datetime.datetime.now(datetime.UTC)
         read_history_user_id = user_id
@@ -4632,16 +4532,12 @@ class DatabaseHandler(
         return added
 
     def delete_message(self, message_id: str, channel_id: str) -> None:
-        """
-        Delete a message from a channel, and remove this message's
+        """Delete a message from a channel, and remove this message's
         `message_id` from the `messages_ids` of this channel
 
         Args:
-            message_id (str): The message's `message_id`.
-            channel_id (str): The channel's `channel_id`.
-
-        Returns:
-            None.
+            message_id: The message's `message_id`.
+            channel_id: The channel's `channel_id`.
         """
         with self.database_session() as session:
             stmts = [
@@ -4665,14 +4561,10 @@ class DatabaseHandler(
             session.commit()
 
     def save_blocked_ip_to_blocked_ips(self, blocked_ip: BlockedIPS) -> None:
-        """
-        Saves a BlockedIPS object to the blocked_ips table.
+        """Saves a BlockedIPS object to the blocked_ips table.
 
         Args:
-            blocked_ip (BlockedIPS): A BlockedIPS object.
-
-        Returns:
-            None.
+            blocked_ip: A BlockedIPS object.
         """
         if self.check_is_ip_blocked(ip=blocked_ip.ip):
             return
@@ -4687,11 +4579,7 @@ class DatabaseHandler(
         self._invalidate_blocked_ip_cache(blocked_ip.ip)
 
     def fetch_blocked_ips(self) -> list[dict]:
-        """
-        Fetch a list of blocked ips from the blocked_ips table.
-
-        Args:
-            None.
+        """Fetch a list of blocked ips from the blocked_ips table.
 
         Returns:
             list[dict]: A list of dictionaries containing blocked IP data.
@@ -4727,8 +4615,7 @@ class DatabaseHandler(
         return blocked_ips
 
     def check_is_ip_blocked(self, ip: str) -> bool:
-        """
-        Checks if a raw IP addresses is already in the `blocked_ips` table.
+        """Checks if a raw IP addresses is already in the `blocked_ips` table.
 
         Per-IP cached for 60s. We cache BOTH the positive ("yes,
         blocked") and the negative ("no, clean") so that legitimate
@@ -4740,7 +4627,7 @@ class DatabaseHandler(
         within a minute even if invalidation gets skipped.
 
         Args:
-            ip (str): The raw ip address to check.
+            ip: The raw ip address to check.
 
         Returns:
             bool: True if the ip address is already blocked, otherwise False.
@@ -4767,8 +4654,7 @@ class DatabaseHandler(
         return is_blocked
 
     def increment_blocked_ip_attempt(self, ip: str) -> None:
-        """
-        Increment the rejection counter on an existing blocked IP.
+        """Increment the rejection counter on an existing blocked IP.
 
         Called from the rate-limit middleware every time a blocked IP
         makes another request and gets the 403. Best-effort — if the
@@ -4778,10 +4664,7 @@ class DatabaseHandler(
         up by audit accounting.
 
         Args:
-            ip (str): The raw ip address that was rejected.
-
-        Returns:
-            None.
+            ip: The raw ip address that was rejected.
         """
         try:
             from datetime import datetime
@@ -4805,13 +4688,12 @@ class DatabaseHandler(
     def delete_blocked_ip(
         self, blocked_ip: BlockedIPS | None = None, ip: str | None = None
     ) -> bool:
-        """
-        Deletes a blocked ip from the blocked_ips table, using either a BlockedIPS object or
+        """Deletes a blocked ip from the blocked_ips table, using either a BlockedIPS object or
         a raw ip address.
 
         Args:
-            blocked_ip (BlockedIPS): A BlockedIPS object.
-            ip (str): A raw ip address to delete from the database.
+            blocked_ip: A BlockedIPS object.
+            ip: A raw ip address to delete from the database.
 
         Returns:
             bool: True if the IP was deleted, False if not found or failed.
@@ -4836,14 +4718,10 @@ class DatabaseHandler(
         return deleted
 
     def create_server_row(self, server: Server) -> None:
-        """
-        Creates a row in the server table.
+        """Creates a row in the server table.
 
         Args:
-            server (Server): The server object to create.
-
-        Returns:
-            None.
+            server: The server object to create.
         """
         with self.database_session() as session:
             session.add(server)
@@ -4880,17 +4758,13 @@ class DatabaseHandler(
         self._invalidate_server_cache()
 
     def get_server(self) -> Server:
-        """
-        Fetches the server row from the server table.
+        """Fetches the server row from the server table.
 
         Memcache fast-path: the server row is a singleton that
         changes only when an operator runs `pufferblow setup
         --update-server`, but it's read on every dashboard load and
         every channel-list request. Caching it with the default TTL
         cuts those reads to about one per minute per worker.
-
-        Args:
-            None.
 
         Returns:
             Server: A server table row object.
@@ -4923,11 +4797,7 @@ class DatabaseHandler(
         return server
 
     def get_server_id(self) -> str:
-        """
-        Fetches the server id.
-
-        Args:
-            None.
+        """Fetches the server id.
 
         Returns:
             str: The server's id.
@@ -4937,11 +4807,7 @@ class DatabaseHandler(
         return str(server.server_id)
 
     def get_server_members_count(self) -> int:
-        """
-        Fetches the members_count row from the server table.
-
-        Args:
-            None.
+        """Fetches the members_count row from the server table.
 
         Returns:
             int: members_count value.
@@ -4951,14 +4817,10 @@ class DatabaseHandler(
         return server.members_count
 
     def update_server_members_count(self, n: int) -> None:
-        """
-        Update the members_count column in the server table.
+        """Update the members_count column in the server table.
 
         Args:
-            n (int): By how much should members_count be increased (can be negative in case of decrease).
-
-        Returns:
-            None.
+            n: By how much should members_count be increased (can be negative in case of decrease).
         """
         current_members_count = self.get_server_members_count()
 
@@ -4970,8 +4832,7 @@ class DatabaseHandler(
         self._invalidate_server_cache()
 
     def get_server_settings(self) -> ServerSettings | None:
-        """
-        Fetches the server settings row from the server_settings table.
+        """Fetches the server settings row from the server_settings table.
 
         Cached with a two-tier strategy: the in-process LRU absorbs
         >99% of reads (this is hit by `RateLimitingMiddleware` on
@@ -4982,9 +4843,6 @@ class DatabaseHandler(
         ~5 seconds for the worker that did the write — its own
         in-process tier carries the old value until then; acceptable
         for a settings change that is itself rare and operator-driven).
-
-        Args:
-            None.
 
         Returns:
             ServerSettings: A server settings table row object.
@@ -5039,15 +4897,11 @@ class DatabaseHandler(
         return server_settings
 
     def update_server_settings(self, settings_updates: dict) -> None:
-        """
-        Update specific server settings in the server_settings table.
+        """Update specific server settings in the server_settings table.
 
         Args:
-            settings_updates (dict): Dictionary of field names to new values.
+            settings_updates: Dictionary of field names to new values.
                                    Keys should match ServerSettings column names.
-
-        Returns:
-            None.
         """
         if not settings_updates:
             return
@@ -5067,15 +4921,7 @@ class DatabaseHandler(
         logger.info(f"Server settings updated: {list(settings_updates.keys())}")
 
     def initialize_default_roles_and_privileges(self) -> None:
-        """
-        Initialize the built-in role and privilege catalog.
-
-        Args:
-            None.
-
-        Returns:
-            None.
-        """
+        """Initialize the built-in role and privilege catalog."""
         # Default privileges data
         default_privileges = [
             # Channel Management
@@ -5346,18 +5192,17 @@ class DatabaseHandler(
         alias: str | None = None,
         kind: str = "sticker",
     ) -> str:
-        """
-        Add a sticker (or, with ``kind="emoji"``, a custom emoji) to the server catalog if it doesn't already exist.
+        """Add a sticker (or, with ``kind="emoji"``, a custom emoji) to the server catalog if it doesn't already exist.
 
         Args:
-            sticker_url (str): The storage URL of the sticker.
-            filename (str): Original filename of the sticker.
-            uploaded_by (uuid.UUID): User ID of who uploaded it.
-            display_name (str, optional): User-facing label for the
+            sticker_url: The storage URL of the sticker.
+            filename: Original filename of the sticker.
+            uploaded_by: User ID of who uploaded it.
+            display_name: User-facing label for the
                 sticker. Falls back to the filename without its
                 extension when not provided — gives a clean default
                 without the admin having to type anything.
-            alias (str, optional): Optional ``:shortcode:``-style
+            alias: Optional ``:shortcode:``-style
                 handle. Unique per instance; passing a duplicate raises.
 
         Returns:
@@ -5480,13 +5325,12 @@ class DatabaseHandler(
     def add_gif_to_catalog(
         self, gif_url: str, filename: str, uploaded_by: uuid.UUID
     ) -> str:
-        """
-        Add a GIF to the server catalog if it doesn't already exist.
+        """Add a GIF to the server catalog if it doesn't already exist.
 
         Args:
-            gif_url (str): The storage URL of the GIF
-            filename (str): Original filename of the GIF
-            uploaded_by (uuid.UUID): User ID of who uploaded it
+            gif_url: The storage URL of the GIF
+            filename: Original filename of the GIF
+            uploaded_by: User ID of who uploaded it
 
         Returns:
             str: The GIF ID
@@ -5512,11 +5356,10 @@ class DatabaseHandler(
         return gif_id
 
     def get_sticker_by_url(self, sticker_url: str) -> ServerStickers | None:
-        """
-        Get a sticker by its URL.
+        """Get a sticker by its URL.
 
         Args:
-            sticker_url (str): The sticker URL
+            sticker_url: The sticker URL
 
         Returns:
             ServerStickers | None: The sticker object if found
@@ -5529,11 +5372,10 @@ class DatabaseHandler(
             return result[0] if result else None
 
     def get_gif_by_url(self, gif_url: str) -> ServerGIFs | None:
-        """
-        Get a GIF by its URL.
+        """Get a GIF by its URL.
 
         Args:
-            gif_url (str): The GIF URL
+            gif_url: The GIF URL
 
         Returns:
             ServerGIFs | None: The GIF object if found
@@ -5544,11 +5386,10 @@ class DatabaseHandler(
             return result[0] if result else None
 
     def increment_sticker_usage(self, sticker_id: str) -> None:
-        """
-        Increment the usage count of a sticker.
+        """Increment the usage count of a sticker.
 
         Args:
-            sticker_id (str): The sticker ID
+            sticker_id: The sticker ID
         """
         with self.database_session() as session:
             stmt = (
@@ -5563,11 +5404,10 @@ class DatabaseHandler(
             session.commit()
 
     def increment_gif_usage(self, gif_id: str) -> None:
-        """
-        Increment the usage count of a GIF.
+        """Increment the usage count of a GIF.
 
         Args:
-            gif_id (str): The GIF ID
+            gif_id: The GIF ID
         """
         import datetime
 
@@ -5628,12 +5468,11 @@ class DatabaseHandler(
             return [s[0].to_dict() for s in stickers]
 
     def list_server_gifs(self, limit: int = 50, offset: int = 0) -> list[dict]:
-        """
-        List server GIFs ordered by usage count.
+        """List server GIFs ordered by usage count.
 
         Args:
-            limit (int): Maximum number of GIFs to return
-            offset (int): Offset for pagination
+            limit: Maximum number of GIFs to return
+            offset: Offset for pagination
 
         Returns:
             list[dict]: List of GIF dictionaries
@@ -5667,11 +5506,10 @@ class DatabaseHandler(
     # =========================================================================
 
     def create_ping(self, ping: Pings) -> Pings:
-        """
-        Persist a new Ping record.
+        """Persist a new Ping record.
 
         Args:
-            ping (Pings): A fully-populated Pings ORM object.
+            ping: A fully-populated Pings ORM object.
 
         Returns:
             Pings: The persisted object (same reference, after commit).
@@ -5683,11 +5521,10 @@ class DatabaseHandler(
         return ping
 
     def get_ping(self, ping_id: str) -> Pings | None:
-        """
-        Fetch a single ping by its primary key.
+        """Fetch a single ping by its primary key.
 
         Args:
-            ping_id (str): UUID string of the ping.
+            ping_id: UUID string of the ping.
 
         Returns:
             Pings | None: The matching record or None.
@@ -5703,11 +5540,10 @@ class DatabaseHandler(
             return result[0] if result else None
 
     def get_ping_by_activity_uri(self, activity_uri: str) -> Pings | None:
-        """
-        Fetch a ping by its outgoing ActivityPub activity URI.
+        """Fetch a ping by its outgoing ActivityPub activity URI.
 
         Args:
-            activity_uri (str): The ActivityPub activity URI.
+            activity_uri: The ActivityPub activity URI.
 
         Returns:
             Pings | None: Matching ping or None.
@@ -5720,11 +5556,10 @@ class DatabaseHandler(
     def get_ping_by_original_activity_uri(
         self, original_activity_uri: str
     ) -> Pings | None:
-        """
-        Fetch a receiver-side ping record by the original sender's activity URI.
+        """Fetch a receiver-side ping record by the original sender's activity URI.
 
         Args:
-            original_activity_uri (str): The sender's ActivityPub Ping activity URI.
+            original_activity_uri: The sender's ActivityPub Ping activity URI.
 
         Returns:
             Pings | None: Matching ping or None.
@@ -5746,17 +5581,16 @@ class DatabaseHandler(
         instance_latency_ms: int | None = None,
         metadata_json: dict | None = None,
     ) -> Pings | None:
-        """
-        Update the status (and optional fields) of a ping record.
+        """Update the status (and optional fields) of a ping record.
 
         Args:
-            ping_id (str): UUID of the ping.
-            status (str): New status string.
-            latency_ms (int | None): Round-trip latency in ms.
-            acked_at (datetime | None): Timestamp when ack was received.
-            instance_http_status (int | None): HTTP status for instance pings.
-            instance_latency_ms (int | None): Network latency for instance pings.
-            metadata_json (dict | None): Optional extra metadata to merge.
+            ping_id: UUID of the ping.
+            status: New status string.
+            latency_ms: Round-trip latency in ms.
+            acked_at: Timestamp when ack was received.
+            instance_http_status: HTTP status for instance pings.
+            instance_latency_ms: Network latency for instance pings.
+            metadata_json: Optional extra metadata to merge.
 
         Returns:
             Pings | None: The updated record or None if not found.
@@ -5796,14 +5630,13 @@ class DatabaseHandler(
         page: int = 1,
         per_page: int = 20,
     ) -> list[Pings]:
-        """
-        Fetch paginated ping history for a user.
+        """Fetch paginated ping history for a user.
 
         Args:
-            user_id (str): The user's UUID string.
-            direction (str): "sent" | "received" | "both".
-            page (int): 1-based page number.
-            per_page (int): Records per page (max 50).
+            user_id: The user's UUID string.
+            direction: "sent" | "received" | "both".
+            page: 1-based page number.
+            per_page: Records per page (max 50).
 
         Returns:
             list[Pings]: List of matching Pings records.
@@ -5848,11 +5681,10 @@ class DatabaseHandler(
             return [row[0] for row in rows]
 
     def get_pending_pings_for_user(self, user_id: str) -> list[Pings]:
-        """
-        Return all pings in "sent" or "delivered" status directed at user_id.
+        """Return all pings in "sent" or "delivered" status directed at user_id.
 
         Args:
-            user_id (str): The recipient's UUID string.
+            user_id: The recipient's UUID string.
 
         Returns:
             list[Pings]: Unacknowledged pings for the user.
@@ -5873,11 +5705,10 @@ class DatabaseHandler(
             return [row[0] for row in rows]
 
     def get_ping_stats(self, user_id: str) -> dict:
-        """
-        Aggregate ping statistics for a user.
+        """Aggregate ping statistics for a user.
 
         Args:
-            user_id (str): The user's UUID string.
+            user_id: The user's UUID string.
 
         Returns:
             dict: Stats including counts, avg latency, and type breakdown.
@@ -5942,12 +5773,11 @@ class DatabaseHandler(
         }
 
     def delete_ping(self, ping_id: str, user_id: str) -> bool:
-        """
-        Delete a ping record if the caller is the sender or recipient.
+        """Delete a ping record if the caller is the sender or recipient.
 
         Args:
-            ping_id (str): UUID of the ping to delete.
-            user_id (str): UUID of the requesting user.
+            ping_id: UUID of the ping to delete.
+            user_id: UUID of the requesting user.
 
         Returns:
             bool: True if deleted, False if not found or unauthorized.

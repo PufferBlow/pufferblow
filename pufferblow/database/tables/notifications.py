@@ -87,7 +87,6 @@ class Notifications(Base):
         }
 
     def __repr__(self) -> str:  # pragma: no cover - debug helper
-        """Repr special method."""
         return (
             f"Notifications(notification_id={self.notification_id!r}, "
             f"user_id={self.user_id!r}, type={self.type!r}, "

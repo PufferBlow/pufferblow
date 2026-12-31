@@ -174,7 +174,7 @@ def _backfill_search_tokens(batch_size: int) -> None:
     """Index the messages that are not indexed, or all of them if the search key has changed.
 
     Args:
-        batch_size (int): How many messages are read at a time.
+        batch_size: How many messages are read at a time.
     """
     from pufferblow.core.bootstrap import api_initializer
     from pufferblow.database.schema import search_index

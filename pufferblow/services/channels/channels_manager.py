@@ -31,7 +31,6 @@ class ChannelsManager:
         auth_token_manager: AuthTokenManager,
         encrypt_manager: Encrypt,
     ) -> None:
-        """Initialize the instance."""
         self.database_handler = database_handler
         self.auth_token_manager = auth_token_manager
         self.encrypt_manager = encrypt_manager
@@ -39,12 +38,11 @@ class ChannelsManager:
     def list_channels(
         self, user_id: str, include_private_channels: bool = False
     ) -> list[dict]:
-        """
-        List the public channels (and private channels
+        """List the public channels (and private channels
         in case the user is the server owner or an admin)
 
         Args:
-            `user_id` (str): The user's `user_id`.
+            user_id: The user's `user_id`.
 
         Returns:
             list[dict]: List of channels and their metadata.
@@ -73,14 +71,13 @@ class ChannelsManager:
         is_private: bool,
         channel_type: str = "text",
     ) -> Channels:
-        """
-        Create a new channel
+        """Create a new channel
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `channel_name` (str): The channel's `channel_name` (which is unique for each channel).
-            `is_private` (bool): If it set to True then the channel is going to be private (only viewable by the server owner, admins and the users who gets added/invited to it), otherwise it will be public.
-            `channel_type` (str): The type of channel - "text", "voice", or "mixed". Defaults to "text".
+            user_id: The user's `user_id`.
+            channel_name: The channel's `channel_name` (which is unique for each channel).
+            is_private: If it set to True then the channel is going to be private (only viewable by the server owner, admins and the users who gets added/invited to it), otherwise it will be public.
+            channel_type: The type of channel - "text", "voice", or "mixed". Defaults to "text".
 
         Returns:
             `Channels`.
@@ -97,14 +94,10 @@ class ChannelsManager:
         return channel
 
     def delete_channel(self, channel_id: str) -> None:
-        """
-        Delete a server channel
+        """Delete a server channel
 
         Args:
-            `channel_id` (str): The channel's `channel_id`.
-
-        Returns:
-            `None`.
+            channel_id: The channel's `channel_id`.
         """
         self.database_handler.delete_channel(channel_id=channel_id)
 
@@ -121,11 +114,10 @@ class ChannelsManager:
         ]
 
     def check_channel(self, channel_id: str) -> bool:
-        """
-        Check the existsing of a channel
+        """Check the existsing of a channel
 
         Args:
-            `channel_id` (str): The channel's `channel_id`.
+            channel_id: The channel's `channel_id`.
 
         Returns:
             bool: True if the channel exists, otherwise False.
@@ -138,11 +130,10 @@ class ChannelsManager:
         return True
 
     def is_private(self, channel_id: str) -> bool:
-        """
-        Check if a channnel is private or not
+        """Check if a channnel is private or not
 
         Args:
-            `channel_id` (str): The channel's `channel_id`.
+            channel_id: The channel's `channel_id`.
 
         Returns:
             bool: True if the channel is private, otherwise False.
@@ -154,16 +145,12 @@ class ChannelsManager:
     def add_user_to_channel(
         self, user_id: str, to_add_user_id: str, channel_id: str
     ) -> None:
-        """
-        Add a user to a private channel
+        """Add a user to a private channel
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `channel_id` (str): The channel's `channel_id`.
-            `to_add_user_id` (str): The targeted user's `user_id`.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            channel_id: The channel's `channel_id`.
+            to_add_user_id: The targeted user's `user_id`.
         """
         self.database_handler.add_user_to_channel(
             channel_id=channel_id, to_add_user_id=to_add_user_id
@@ -178,16 +165,12 @@ class ChannelsManager:
     def remove_user_from_channel(
         self, user_id: str, to_remove_user_id: str, channel_id: str
     ) -> None:
-        """
-        Remove a user from a private channel
+        """Remove a user from a private channel
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `channel_id` (str): The channel's `channel_id`.
-            `to_remove_user_id` (str): The targeted user's `user_id`.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            channel_id: The channel's `channel_id`.
+            to_remove_user_id: The targeted user's `user_id`.
         """
         self.database_handler.remove_user_from_channel(
             channel_id=channel_id, to_remove_user_id=to_remove_user_id
@@ -202,11 +185,10 @@ class ChannelsManager:
         )
 
     def get_channel_type(self, channel_id: str) -> str:
-        """
-        Get the type of a channel
+        """Get the type of a channel
 
         Args:
-            `channel_id` (str): The channel's `channel_id`.
+            channel_id: The channel's `channel_id`.
 
         Returns:
             str: The channel type ("text", "voice", or "mixed"). Defaults to "text".
@@ -215,11 +197,10 @@ class ChannelsManager:
         return channel_data.channel_type if channel_data else "text"
 
     def is_voice_channel(self, channel_id: str) -> bool:
-        """
-        Check if a channel supports voice functionality
+        """Check if a channel supports voice functionality
 
         Args:
-            `channel_id` (str): The channel's `channel_id`.
+            channel_id: The channel's `channel_id`.
 
         Returns:
             bool: True if the channel supports voice (type is "voice" or "mixed").
@@ -228,12 +209,11 @@ class ChannelsManager:
         return channel_type in ["voice", "mixed"]
 
     def _generate_channel_id(self, channel_name: str) -> str:
-        """
-        Generate a unique `channel_id` for a
+        """Generate a unique `channel_id` for a
         `channel` based on it's `channel_name`
 
         Args:
-            `channel_name` (str): The channel's `channel_name`.
+            channel_name: The channel's `channel_name`.
 
         Returns:
             str: The generated `channel_id`.
