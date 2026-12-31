@@ -1,6 +1,10 @@
 """Friend graph: requests, accepting, rejecting, unfriending and request blocks."""
 
+import pytest
 from fastapi.testclient import TestClient
+
+from pufferblow.core.bootstrap import api_initializer
+from pufferblow.realtime.protocol.events import FRIENDS_CHANGED
 
 base = "/api/v1/friends"
 
@@ -257,3 +261,78 @@ def test_every_friends_route_needs_a_valid_token(client: TestClient):
     assert client.get(
         f"{base}/requests", params={"auth_token": "nope"}
     ).status_code in (400, 401, 404)
+
+
+@pytest.fixture
+def announced(monkeypatch) -> list:
+    """Every event the server publishes during the test."""
+    events: list = []
+
+    async def publish_all(batch):
+        events.extend(batch)
+
+    monkeypatch.setattr(api_initializer.event_publisher, "publish_all", publish_all)
+    return events
+
+
+def _told(events) -> list[tuple]:
+    told = [
+        (e.data["change"], e.target_user_id, e.data["user_id"], e.data["by"])
+        for e in events
+        if e.name == FRIENDS_CHANGED
+    ]
+    events.clear()
+    return told
+
+
+def test_both_people_are_told_when_a_request_is_sent_accepted_and_undone(
+    client: TestClient, make_account, announced
+):
+    alice, bob = make_account("alice"), make_account("bob")
+    a, b = str(alice.user_id), str(bob.user_id)
+
+    friendship_id = _send(client, alice, bob.user_id).json()["friendship"][
+        "friendship_id"
+    ]
+    assert _told(announced) == [("requested", a, b, a), ("requested", b, a, a)]
+
+    client.post(
+        f"{base}/requests/{friendship_id}/accept", params={"auth_token": bob.auth_token}
+    )
+    assert _told(announced) == [("accepted", b, a, b), ("accepted", a, b, b)]
+
+    client.delete(f"{base}/{bob.user_id}", params={"auth_token": alice.auth_token})
+    assert _told(announced) == [("removed", a, b, a), ("removed", b, a, a)]
+
+
+def test_declining_a_request_tells_both_people(
+    client: TestClient, make_account, announced
+):
+    alice, bob = make_account("alice"), make_account("bob")
+    a, b = str(alice.user_id), str(bob.user_id)
+    friendship_id = _send(client, alice, bob.user_id).json()["friendship"][
+        "friendship_id"
+    ]
+    announced.clear()
+
+    client.delete(
+        f"{base}/requests/{friendship_id}", params={"auth_token": bob.auth_token}
+    )
+
+    assert _told(announced) == [("removed", b, a, b), ("removed", a, b, b)]
+
+
+def test_nobody_is_told_when_nothing_changed(
+    client: TestClient, make_account, announced
+):
+    alice, bob = make_account("alice"), make_account("bob")
+    _befriend(client, alice, bob)
+    announced.clear()
+
+    _send(client, alice, bob.user_id)
+    client.delete(
+        f"{base}/{make_account('carol').user_id}",
+        params={"auth_token": alice.auth_token},
+    )
+
+    assert _told(announced) == []

@@ -19,6 +19,8 @@ NOTIFICATION_CREATED = "notification.created"
 TYPING_STARTED = "typing.started"
 JOIN_REQUEST_CREATED = "join_request.created"
 JOIN_REQUEST_DECIDED = "join_request.decided"
+FRIENDS_CHANGED = "friends.changed"
+DM_SETTINGS_UPDATED = "dm.settings.updated"
 
 #: How long a client shows someone as typing after one `typing.started`, unless renewed.
 TYPING_EXPIRES_MS = 8_000
@@ -36,6 +38,8 @@ EVENT_NAMES = (
     TYPING_STARTED,
     JOIN_REQUEST_CREATED,
     JOIN_REQUEST_DECIDED,
+    FRIENDS_CHANGED,
+    DM_SETTINGS_UPDATED,
 )
 
 

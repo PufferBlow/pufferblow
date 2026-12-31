@@ -27,11 +27,12 @@ URL layout:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, exceptions
+from fastapi import APIRouter, BackgroundTasks, Body, exceptions
 from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.dependencies import get_current_user
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.services.friends.announce import announce_friends_changed
 from pufferblow.services.friends.friends_manager import FriendsError
 
 router = APIRouter(prefix="/api/v1/friends")
@@ -44,6 +45,7 @@ def _raise_from_friends_error(exc: FriendsError) -> None:
 
 @router.post("/requests", status_code=201)
 async def send_friend_request_route(
+    background: BackgroundTasks,
     auth_token: str,
     target_user_id: str | None = Body(default=None, embed=True),
     target_username: str | None = Body(default=None, embed=True),
@@ -115,6 +117,14 @@ async def send_friend_request_route(
         )
     except FriendsError as exc:
         _raise_from_friends_error(exc)
+    # A row that was already there comes back unchanged: only a request of ours is news.
+    if row.status == "pending" and str(row.requester_id) == str(actor_user_id):
+        background.add_task(
+            announce_friends_changed,
+            actor_user_id,
+            resolved_target_user_id,
+            "requested",
+        )
     return {
         "status_code": 201,
         "friendship": row.to_dict(),
@@ -138,7 +148,9 @@ def list_friend_requests_route(auth_token: str):
 
 
 @router.post("/requests/{friendship_id}/accept", status_code=200)
-def accept_friend_request_route(friendship_id: str, auth_token: str):
+def accept_friend_request_route(
+    friendship_id: str, auth_token: str, background: BackgroundTasks
+):
     """Accept a pending request the actor received.
 
     Only the addressee can accept. Manager raises 403 otherwise.
@@ -150,6 +162,9 @@ def accept_friend_request_route(friendship_id: str, auth_token: str):
         )
     except FriendsError as exc:
         _raise_from_friends_error(exc)
+    background.add_task(
+        announce_friends_changed, actor_user_id, str(row.requester_id), "accepted"
+    )
     return {
         "status_code": 200,
         "friendship": row.to_dict(),
@@ -157,7 +172,9 @@ def accept_friend_request_route(friendship_id: str, auth_token: str):
 
 
 @router.delete("/requests/{friendship_id}", status_code=200)
-def cancel_or_reject_friend_request_route(friendship_id: str, auth_token: str):
+def cancel_or_reject_friend_request_route(
+    friendship_id: str, auth_token: str, background: BackgroundTasks
+):
     """Cancel (if actor is sender) or reject (if actor is recipient).
 
     Either side can call this — semantics differ only by perspective,
@@ -165,14 +182,17 @@ def cancel_or_reject_friend_request_route(friendship_id: str, auth_token: str):
     """
     actor_user_id = get_current_user(auth_token)
     try:
-        deleted = api_initializer.friends_manager.delete_relationship(
+        other_user_id = api_initializer.friends_manager.delete_relationship(
             friendship_id=friendship_id, actor_user_id=actor_user_id
         )
     except FriendsError as exc:
         _raise_from_friends_error(exc)
+    background.add_task(
+        announce_friends_changed, actor_user_id, other_user_id, "removed"
+    )
     return {
         "status_code": 200,
-        "deleted": bool(deleted),
+        "deleted": True,
     }
 
 
@@ -193,7 +213,7 @@ def list_friends_route(auth_token: str):
 
 
 @router.delete("/{other_user_id}", status_code=200)
-def unfriend_route(other_user_id: str, auth_token: str):
+def unfriend_route(other_user_id: str, auth_token: str, background: BackgroundTasks):
     """Unfriend a user by their user_id.
 
     Idempotent — returns `{ "removed": false }` if there was no
@@ -204,6 +224,10 @@ def unfriend_route(other_user_id: str, auth_token: str):
     removed = api_initializer.friends_manager.unfriend(
         actor_user_id=actor_user_id, other_user_id=other_user_id
     )
+    if removed:
+        background.add_task(
+            announce_friends_changed, actor_user_id, other_user_id, "removed"
+        )
     return {
         "status_code": 200,
         "removed": bool(removed),

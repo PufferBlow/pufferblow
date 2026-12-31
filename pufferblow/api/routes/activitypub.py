@@ -7,7 +7,7 @@ from __future__ import annotations
 import base64
 import json
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from loguru import logger
@@ -33,6 +33,7 @@ from pufferblow.core.errors import ApiError
 from pufferblow.database.mixins.channel_org_mixin import MAX_PINS_PER_CHANNEL
 from pufferblow.federation.activitypub.vocabulary import extended_context
 from pufferblow.federation.peers import FederationRefused
+from pufferblow.realtime.protocol.events import DM_SETTINGS_UPDATED, DomainEvent
 from pufferblow.services.instance.join_policy import JoinPolicy
 from pufferblow.services.messages.attachments import own_attachments
 from pufferblow.services.messages.policy import message_policy
@@ -959,7 +960,7 @@ def get_dm_conversation_settings(conversation_id: str, auth_token: str):
     when the conversation hasn't been customised yet. Either way
     the client gets a consistent JSON shape to render.
     """
-    get_current_user(auth_token)
+    _require_dm_member(get_current_user(auth_token), conversation_id)
     row = api_initializer.database_handler.get_dm_conversation_settings(
         conversation_id=conversation_id
     )
@@ -982,6 +983,7 @@ def get_dm_conversation_settings(conversation_id: str, auth_token: str):
 @router.patch("/api/v1/dms/conversations/{conversation_id}/settings", status_code=200)
 def update_dm_conversation_settings(
     conversation_id: str,
+    background: BackgroundTasks,
     auth_token: str = Body(..., embed=True),
     disappear_after_seconds: int | None = Body(..., embed=True),
 ):
@@ -990,9 +992,11 @@ def update_dm_conversation_settings(
     ``disappear_after_seconds=null`` turns the feature off — future
     messages in this conversation won't be auto-deleted. Any
     positive integer enables the feature with that interval. Zero
-    is rejected because it would mean "delete on send."
+    is rejected because it would mean "delete on send." Either of the
+    two people may change it, and the other one is told.
     """
-    get_current_user(auth_token)
+    user_id = get_current_user(auth_token)
+    _require_dm_member(user_id, conversation_id)
     if disappear_after_seconds is not None and disappear_after_seconds <= 0:
         raise HTTPException(
             status_code=400,
@@ -1002,7 +1006,28 @@ def update_dm_conversation_settings(
         conversation_id=conversation_id,
         disappear_after_seconds=disappear_after_seconds,
     )
+    background.add_task(_tell_dm_members_about_settings, conversation_id)
     return {"status_code": 200, "settings": row.to_dict()}
+
+
+async def _tell_dm_members_about_settings(conversation_id: str) -> None:
+    """Both people's open windows read the settings again. Someone on another server has no socket here."""
+    try:
+        await api_initializer.event_publisher.publish_all(
+            [
+                DomainEvent(
+                    name=DM_SETTINGS_UPDATED,
+                    data={"conversation_id": conversation_id},
+                    target_user_id=member,
+                    sequenced=False,
+                )
+                for member in api_initializer.database_handler.dm_member_ids(
+                    conversation_id
+                )
+            ]
+        )
+    except Exception:
+        logger.exception("Could not announce a conversation's new settings")
 
 
 @router.get("/api/v1/dms/conversations", status_code=200)
