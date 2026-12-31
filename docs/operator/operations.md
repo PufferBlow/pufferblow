@@ -275,8 +275,9 @@ Pufferblow ships with two backends: a local filesystem (default) and an
 S3-compatible API (MinIO, R2, AWS S3).
 
 The largest uploads, in MB, are server settings: pictures 15, video 150, GIF 30, sticker-category files 15,
-documents 50, audio 50, and 200 for all the files of one message. Files are held in memory while they are processed,
-so allow a few hundred MB of free RAM per large upload; uploads over the socket are capped at 512 MB in total.
+documents 50, audio 50, and 200 for all the files of one message. Videos, audio and documents are processed and served a piece at a time, so their size costs disk space rather than
+memory; uploads need room in the temporary directory (about three times the file while an encrypted video is stored).
+Pictures and animations are worked on in memory. Uploads over the socket are capped at 512 MB in total.
 A server set up by an earlier release keeps the values it had for pictures, video, GIFs and stickers.
 
 Uploaded pictures lose their metadata (including where a photo was taken), are scaled to at most 2048 px on a side

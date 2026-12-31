@@ -4,7 +4,10 @@ Local Storage Backend for Pufferblow
 Provides local file system storage with space allocation and monitoring.
 """
 
+import asyncio
 import os
+import shutil
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +16,8 @@ from fastapi import HTTPException
 
 from .path_utils import normalize_storage_relative_path, resolve_local_storage_path
 from .storage_backend import StorageBackend
+
+READ_SIZE = 64 * 1024
 
 
 class LocalStorageBackend(StorageBackend):
@@ -73,6 +78,30 @@ class LocalStorageBackend(StorageBackend):
 
         with open(full_path, "rb") as f:
             return f.read()
+
+    async def upload_path(self, source: Path, path: str) -> None:
+        if not await self.check_space_available(source.stat().st_size):
+            raise HTTPException(status_code=507, detail="Insufficient storage space.")
+        full_path = resolve_local_storage_path(
+            self.storage_path, normalize_storage_relative_path(path)
+        )
+        full_path.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(shutil.copyfile, source, full_path)
+
+    async def size(self, path: str) -> int:
+        full_path = resolve_local_storage_path(self.storage_path, path)
+        if not full_path.is_file():
+            raise HTTPException(status_code=404, detail="File not found")
+        return full_path.stat().st_size
+
+    def iter_range(self, path: str, start: int, end: int) -> Iterator[bytes]:
+        full_path = resolve_local_storage_path(self.storage_path, path)
+        with open(full_path, "rb") as f:
+            f.seek(start)
+            remaining = end - start
+            while remaining > 0 and (chunk := f.read(min(remaining, READ_SIZE))):
+                remaining -= len(chunk)
+                yield chunk
 
     async def delete_file(self, path: str) -> bool:
         """Delete file from local storage"""

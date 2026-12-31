@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -202,15 +203,16 @@ def _remove_file_metadata(file_hash: str) -> None:
 
 def _build_storage_response(
     *,
-    content: bytes,
+    size: int,
+    read: Callable[[int, int], Iterator[bytes]],
     media_type: str,
     filename: str,
     range_header: str | None,
     etag: str | None = None,
     extra_headers: dict | None = None,
 ) -> responses.Response:
-    """Build inline storage response with optional byte-range support."""
-    total_length = len(content)
+    """Stream a stored file, or the byte range asked for. ``read(start, end)`` yields a part of it."""
+    total_length = size
     base_headers: dict[str, str] = {
         "Content-Disposition": f"inline; filename={filename}",
         "Accept-Ranges": "bytes",
@@ -221,8 +223,8 @@ def _build_storage_response(
         base_headers.update(extra_headers)
 
     if not range_header:
-        return responses.Response(
-            content=content,
+        return responses.StreamingResponse(
+            read(0, total_length),
             media_type=media_type,
             headers={**base_headers, "Content-Length": str(total_length)},
         )
@@ -251,7 +253,6 @@ def _build_storage_response(
             raise ValueError("Range out of bounds")
 
         end = min(end, total_length - 1)
-        partial_content = content[start : end + 1]
     except ValueError:
         return responses.Response(
             status_code=416,
@@ -261,13 +262,13 @@ def _build_storage_response(
             },
         )
 
-    return responses.Response(
-        content=partial_content,
+    return responses.StreamingResponse(
+        read(start, end + 1),
         status_code=206,
         media_type=media_type,
         headers={
             **base_headers,
-            "Content-Length": str(len(partial_content)),
+            "Content-Length": str(end + 1 - start),
             "Content-Range": f"bytes {start}-{end}/{total_length}",
         },
     )
@@ -834,18 +835,14 @@ async def serve_file_by_hash(file_hash: str, request: Request) -> responses.Resp
     except ValueError:
         raise exceptions.HTTPException(status_code=404, detail="File not found")
 
+    storage = api_initializer.storage_manager
     try:
         if serving_lqip:
-            # LQIPs are written unencrypted (see the LQIP generator
-            # in storage_manager), so we hit the backend directly
-            # rather than going through the SSE-aware read helper.
-            content = await api_initializer.storage_manager.backend.download_file(
-                normalized_path
-            )
+            # Placeholders are stored unencrypted (see the generator in storage_manager).
+            size = await storage.backend.size(normalized_path)
+            read = partial(storage.backend.iter_range, normalized_path)
         else:
-            content = await api_initializer.storage_manager.read_file_content(
-                normalized_path
-            )
+            size, read = await storage.open_file(normalized_path)
     except exceptions.HTTPException:
         raise
     except Exception as exc:
@@ -869,7 +866,8 @@ async def serve_file_by_hash(file_hash: str, request: Request) -> responses.Resp
         cache_headers["Last-Modified"] = last_modified
 
     return _build_storage_response(
-        content=content,
+        size=size,
+        read=read,
         media_type=content_type,
         filename=filename,
         range_header=request.headers.get("range"),

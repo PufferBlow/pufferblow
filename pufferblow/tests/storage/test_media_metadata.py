@@ -90,6 +90,13 @@ def video(folder, extension: str) -> bytes:
     return path.read_bytes()
 
 
+def stripped(folder, content: bytes, mime_type: str) -> bytes:
+    """What is stored for an upload of ``content``."""
+    source = folder / "upload"
+    source.write_bytes(content)
+    return strip_video_metadata(source, mime_type).read_bytes()
+
+
 @pytest.mark.parametrize(
     "extension, mime_type",
     [
@@ -103,14 +110,14 @@ def test_a_video_loses_its_metadata(tmp_path, extension, mime_type):
     original = video(tmp_path, extension)
     assert SECRET in original
 
-    stored = strip_video_metadata(original, mime_type)
+    stored = stripped(tmp_path, original, mime_type)
 
     assert SECRET not in stored
     (tmp_path / f"stored.{extension}").write_bytes(stored)
     described = ffmpeg("-i", str(tmp_path / f"stored.{extension}"))
     assert "Video:" in described and "Audio:" in described
     # The same upload gives the same file, so it is still only kept once.
-    assert strip_video_metadata(original, mime_type) == stored
+    assert stripped(tmp_path, original, mime_type) == stored
 
 
 def test_a_sideways_video_stays_sideways(tmp_path):
@@ -121,7 +128,7 @@ def test_a_sideways_video_stays_sideways(tmp_path):
         *("-c", "copy", str(turned)),
     )
     stored = tmp_path / "stored.mp4"
-    stored.write_bytes(strip_video_metadata(turned.read_bytes(), "video/mp4"))
+    stored.write_bytes(stripped(tmp_path, turned.read_bytes(), "video/mp4"))
     assert "rotation of" in ffmpeg("-i", str(stored))
 
 
@@ -129,6 +136,6 @@ def test_a_sideways_video_stays_sideways(tmp_path):
     "content, mime_type",
     [(b"not a video", "video/mp4"), (b"#EXTM3U\n/etc/passwd", "video/x-flv")],
 )
-def test_what_cannot_be_cleaned_is_refused(content, mime_type):
+def test_what_cannot_be_cleaned_is_refused(tmp_path, content, mime_type):
     with pytest.raises(UnusableVideo):
-        strip_video_metadata(content, mime_type)
+        stripped(tmp_path, content, mime_type)

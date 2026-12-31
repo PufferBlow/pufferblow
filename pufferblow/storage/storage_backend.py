@@ -6,6 +6,8 @@ including local storage, AWS S3, and other cloud storage providers.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 
@@ -44,6 +46,18 @@ class StorageBackend(ABC):
             File content as bytes
         """
         pass
+
+    @abstractmethod
+    async def upload_path(self, source: Path, path: str) -> None:
+        """Store the file at ``source`` without reading it into memory."""
+
+    @abstractmethod
+    async def size(self, path: str) -> int:
+        """The size of a stored file in bytes. Raises ``HTTPException`` (404) if there is none."""
+
+    @abstractmethod
+    def iter_range(self, path: str, start: int, end: int) -> Iterator[bytes]:
+        """The bytes ``start`` to ``end`` (not included) of a stored file, a piece at a time."""
 
     @abstractmethod
     async def delete_file(self, path: str) -> bool:

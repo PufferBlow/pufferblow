@@ -159,7 +159,7 @@ in the separate Go `media-sfu` repo. Public voice routes live at
 ### Encryption model — server-at-rest, not E2EE
 
 Messages are AES-encrypted before being written to the DB and file storage
-uses optional (`sse_enabled`, off by default) AES-256-GCM envelope encryption (magic prefix `PBSE1`), but the server
+uses optional (`sse_enabled`, off by default) AES-256-GCM envelope encryption (magic prefix `PBSE2`), but the server
 holds the keys in both cases. This is *not* end-to-end encryption — don't
 describe it as such in docs or comments. E2EE is roadmap-only; see
 `docs/roadmap.md`.
