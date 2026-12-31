@@ -34,7 +34,7 @@ class Encrypt:
         """Encrypt ``data`` under a new random key.
 
         Args:
-            data (str): The text to encrypt.
+            data: The text to encrypt.
 
         Returns:
             tuple[bytes, Keys]: The ciphertext, and an unsaved ``Keys`` row holding the key and nonce. The caller
@@ -53,9 +53,9 @@ class Encrypt:
         """Decrypt a stored value, written by this code or by the CBC code before it.
 
         Args:
-            ciphertext (bytes): The stored value.
-            key (str): ``key_value`` of its ``Keys`` row (base64).
-            iv (str): ``iv`` of its ``Keys`` row (base64).
+            ciphertext: The stored value.
+            key: ``key_value`` of its ``Keys`` row (base64).
+            iv: ``iv`` of its ``Keys`` row (base64).
 
         Returns:
             str: The text.
@@ -78,9 +78,9 @@ class Encrypt:
         CBC cannot tell an altered value from a real one; only the padding is checked.
 
         Args:
-            ciphertext (bytes): The stored value.
-            key (bytes): The AES key.
-            iv (bytes): The initialisation vector.
+            ciphertext: The stored value.
+            key: The AES key.
+            iv: The initialisation vector.
 
         Returns:
             str: The text.

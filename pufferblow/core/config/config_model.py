@@ -8,7 +8,6 @@ def instance_id_of(config) -> str:
 
 
 class Config:
-    """Configuration model class."""
 
     # API related parameters
     API_HOST: str = "127.0.0.1"
@@ -167,7 +166,6 @@ class Config:
     MEMCACHE_DEFAULT_TTL: int = 60
 
     def __init__(self, config: dict | None = None) -> None:
-        """Initialize the instance."""
         if config is not None:
             self.set_attr_from_config(config)
 
@@ -337,7 +335,6 @@ class Config:
                 self.S3_ENDPOINT_URL = config["storage"]["s3"].get("endpoint_url")
 
     def __repr__(self) -> str:
-        """Repr special method."""
         return (
             "Config("
             f"API_HOST={self.API_HOST!r}, "

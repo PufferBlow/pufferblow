@@ -45,7 +45,6 @@ class WebSocketsManager:
         # Format:
         # {websocket: {"user_id": str, "auth_token": str, "scope": "global", "protocol": 1,
         #              "channel_id": None, "accessible_channels": list[str], "context": ConnectionContext}}
-        """Initialize the instance."""
         self.active_connections: dict[WebSocket, dict] = {}
         self.user_manager = user_manager
         #: Set during bootstrap; used to keep private-channel events away from unauthorised sockets.
@@ -131,13 +130,12 @@ class WebSocketsManager:
     async def update_user_presence_status(
         self, user_id: str, status: str, source: str = "client"
     ) -> str:
-        """
-        Persist and broadcast a user presence status.
+        """Persist and broadcast a user presence status.
 
         Args:
-            user_id (str): Target user.
-            status (str): Raw status value from caller/client.
-            source (str): Source marker for telemetry.
+            user_id: Target user.
+            status: Raw status value from caller/client.
+            source: Source marker for telemetry.
 
         Returns:
             str: Normalized/canonical status.
@@ -224,17 +222,13 @@ class WebSocketsManager:
         context,
         ip: str | None = None,
     ) -> None:
-        """
-        Accept a protocol session. ``context`` (principal, subscriptions) is required.
+        """Accept a protocol session. ``context`` (principal, subscriptions) is required.
 
         Args:
-            websocket (WebSocket): A `WebSocket` object.
-            auth_token (str): The client's `auth_token`.
-            accessible_channels (list[str]): List of channel IDs this user can access.
-            context (ConnectionContext): The session's principal and subscriptions.
-
-        Returns:
-            None.
+            websocket: A `WebSocket` object.
+            auth_token: The client's `auth_token`.
+            accessible_channels: List of channel IDs this user can access.
+            context: The session's principal and subscriptions.
         """
         try:
             # A browser client offers `pufferblow.v1` next to its `bearer.<token>`; echo only the former.
@@ -278,14 +272,10 @@ class WebSocketsManager:
         return len(sockets)
 
     async def disconnect(self, websocket: WebSocket) -> None:
-        """
-        Disconnects a client
+        """Disconnects a client
 
         Args:
-            websocket (WebSocket): A `WebSocket` object.
-
-        Returns:
-            None.
+            websocket: A `WebSocket` object.
         """
         connection_info = self.active_connections.get(websocket)
         user_id = None

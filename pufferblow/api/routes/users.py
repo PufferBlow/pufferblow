@@ -158,7 +158,6 @@ def _validate_password_strength(password: str) -> None:
 
 @router.get("", status_code=200)
 def users_route():
-    """Users route."""
     return {"status_code": 200, "description": "This is the main users route"}
 
 
@@ -445,7 +444,6 @@ def _sign_in(username: str, password: str) -> dict:
 
 @router.post("/profile", status_code=200)
 def users_profile_route(request: UserProfileRequest):
-    """Users profile route."""
     user_id = get_current_user(request.auth_token)
     target_user_id = request.user_id if request.user_id else user_id
     is_account_owner = api_initializer.auth_token_manager.check_users_auth_token(
@@ -464,7 +462,6 @@ def users_profile_route(request: UserProfileRequest):
 
 @router.put("/profile", status_code=200)
 async def edit_users_profile_route(request: EditProfileRequest):
-    """Edit users profile route."""
     user_id = await run_in_threadpool(get_current_user, request.auth_token)
 
     if request.new_username is not None:
@@ -606,7 +603,6 @@ async def upload_user_banner_route(
     auth_token: str = Form(..., description="User's authentication token"),
     file: UploadFile = Form(..., description="Banner image file"),
 ):
-    """Upload user banner route."""
     from pufferblow.services.users.user_manager import _resolve_storage_lqip_url
 
     user_id = await run_in_threadpool(get_current_user, auth_token)
@@ -745,7 +741,6 @@ def update_profile_appearance_route(
 
 @router.post("/profile/reset-auth-token", status_code=200)
 def reset_users_auth_token_route(request: ResetTokenRequest):
-    """Reset users auth token route."""
     user_id = get_current_user(request.auth_token)
     # Reset endpoint deliberately uses a SPECIFIC "wrong password"
     # code rather than the enumeration-safe ``invalid_credentials``
@@ -792,7 +787,6 @@ def reset_users_auth_token_route(request: ResetTokenRequest):
 
 @router.get("/list", status_code=200)
 def list_users_route(query: AuthTokenQuery = Depends()):
-    """List users route."""
     viewer_user_id = get_current_user(query.auth_token)
     users = api_initializer.user_manager.list_users(
         viewer_user_id=viewer_user_id, auth_token=query.auth_token

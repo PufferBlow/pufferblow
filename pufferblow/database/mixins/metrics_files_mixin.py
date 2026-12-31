@@ -455,10 +455,7 @@ class DatabaseMetricsFilesMixin:
         """Update the server's avatar URL
 
         Args:
-            avatar_url (str): The new avatar URL.
-
-        Returns:
-            None.
+            avatar_url: The new avatar URL.
         """
         updated_at = date_in_gmt(format="%Y-%m-%d %H:%M:%S")
 
@@ -474,10 +471,7 @@ class DatabaseMetricsFilesMixin:
         """Update the server's banner URL
 
         Args:
-            banner_url (str): The new banner URL.
-
-        Returns:
-            None.
+            banner_url: The new banner URL.
         """
         updated_at = date_in_gmt(format="%Y-%m-%d %H:%M:%S")
 
@@ -499,20 +493,16 @@ class DatabaseMetricsFilesMixin:
         mime_type: str,
         verification_status: str = "unverified",
     ) -> None:
-        """
-        Create a file object entry in the database
+        """Create a file object entry in the database
 
         Args:
-            file_hash (str): SHA-256 hash of the file
-            ref_count (int): Initial reference count
-            file_path (str): Relative path to the file
-            filename (str): Original filename of the uploaded file
-            file_size (int): File size in bytes
-            mime_type (str): MIME type of the file
-            verification_status (str): Verification status
-
-        Returns:
-            None
+            file_hash: SHA-256 hash of the file
+            ref_count: Initial reference count
+            file_path: Relative path to the file
+            filename: Original filename of the uploaded file
+            file_size: File size in bytes
+            mime_type: MIME type of the file
+            verification_status: Verification status
         """
         file_obj = FileObjects(
             file_hash=file_hash,
@@ -535,17 +525,13 @@ class DatabaseMetricsFilesMixin:
         reference_type: str,
         reference_entity_id: str,
     ) -> None:
-        """
-        Create a file reference entry in the database
+        """Create a file reference entry in the database
 
         Args:
-            reference_id (str): Unique reference identifier
-            file_hash (str): SHA-256 hash of the file
-            reference_type (str): Type of reference (e.g., 'storage_upload')
-            reference_entity_id (str): ID of the entity being referenced
-
-        Returns:
-            None
+            reference_id: Unique reference identifier
+            file_hash: SHA-256 hash of the file
+            reference_type: Type of reference (e.g., 'storage_upload')
+            reference_entity_id: ID of the entity being referenced
         """
         file_ref = FileReferences(
             reference_id=reference_id,
@@ -559,14 +545,10 @@ class DatabaseMetricsFilesMixin:
             session.commit()
 
     def increment_file_reference_count(self, file_hash: str) -> None:
-        """
-        Increment the reference count for a file
+        """Increment the reference count for a file
 
         Args:
-            file_hash (str): SHA-256 hash of the file
-
-        Returns:
-            None
+            file_hash: SHA-256 hash of the file
         """
         with self.database_session() as session:
             stmt = (
@@ -578,14 +560,10 @@ class DatabaseMetricsFilesMixin:
             session.commit()
 
     def decrement_file_reference_count(self, file_hash: str) -> None:
-        """
-        Decrement the reference count for a file
+        """Decrement the reference count for a file
 
         Args:
-            file_hash (str): SHA-256 hash of the file
-
-        Returns:
-            None
+            file_hash: SHA-256 hash of the file
         """
         with self.database_session() as session:
             stmt = (
@@ -597,11 +575,7 @@ class DatabaseMetricsFilesMixin:
             session.commit()
 
     def get_referenced_files_list(self) -> list[str]:
-        """
-        Get a list of all referenced file URLs for cleanup operations
-
-        Args:
-            None
+        """Get a list of all referenced file URLs for cleanup operations
 
         Returns:
             List[str]: List of referenced file URLs
@@ -625,14 +599,10 @@ class DatabaseMetricsFilesMixin:
     # Activity Audit Methods
 
     def create_activity_audit_entry(self, activity_audit: ActivityAudit) -> None:
-        """
-        Create an activity audit entry in the database
+        """Create an activity audit entry in the database
 
         Args:
-            activity_audit (ActivityAudit): The activity audit entry to create
-
-        Returns:
-            None
+            activity_audit: The activity audit entry to create
         """
         try:
             with self.database_session() as session:
@@ -648,11 +618,10 @@ class DatabaseMetricsFilesMixin:
             logger.warning(f"Failed to create activity audit entry: {exc}")
 
     def get_recent_activities(self, limit: int = 10) -> list[ActivityAudit]:
-        """
-        Get recent activity audit entries, ordered by creation time (newest first)
+        """Get recent activity audit entries, ordered by creation time (newest first)
 
         Args:
-            limit (int): Maximum number of activity entries to return
+            limit: Maximum number of activity entries to return
 
         Returns:
             list[ActivityAudit]: List of recent activity entries
@@ -696,18 +665,14 @@ class DatabaseMetricsFilesMixin:
         new_file_size: int,
         new_mime_type: str,
     ) -> None:
-        """
-        Update a file object with new metadata after optimization
+        """Update a file object with new metadata after optimization
 
         Args:
-            old_file_hash (str): Original file hash
-            new_file_hash (str): New file hash after optimization
-            new_file_path (str): New file path after optimization
-            new_file_size (int): New file size after optimization
-            new_mime_type (str): New MIME type after optimization
-
-        Returns:
-            None
+            old_file_hash: Original file hash
+            new_file_hash: New file hash after optimization
+            new_file_path: New file path after optimization
+            new_file_size: New file size after optimization
+            new_mime_type: New MIME type after optimization
         """
         updated_at = date_in_gmt(format="%Y-%m-%d %H:%M:%S")
 
@@ -727,15 +692,11 @@ class DatabaseMetricsFilesMixin:
             session.commit()
 
     def update_file_references(self, old_file_hash: str, new_file_hash: str) -> None:
-        """
-        Update all file references to point to the new file hash after optimization
+        """Update all file references to point to the new file hash after optimization
 
         Args:
-            old_file_hash (str): Original file hash
-            new_file_hash (str): New file hash after optimization
-
-        Returns:
-            None
+            old_file_hash: Original file hash
+            new_file_hash: New file hash after optimization
         """
         with self.database_session() as session:
             stmt = (
@@ -747,11 +708,10 @@ class DatabaseMetricsFilesMixin:
             session.commit()
 
     def get_file_object_by_hash(self, file_hash: str) -> FileObjects | None:
-        """
-        Get a file object by its hash
+        """Get a file object by its hash
 
         Args:
-            file_hash (str): SHA-256 hash of the file
+            file_hash: SHA-256 hash of the file
 
         Returns:
             FileObjects | None: The file object if found, None otherwise

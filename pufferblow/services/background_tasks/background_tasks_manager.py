@@ -43,7 +43,6 @@ class BackgroundTasksManager(
         storage_manager: StorageManager,
         config: Config,
     ):
-        """Initialize the instance."""
         self.database_handler = database_handler
         self.storage_manager = storage_manager
         self.config = config

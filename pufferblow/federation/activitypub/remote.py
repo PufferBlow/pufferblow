@@ -164,7 +164,6 @@ class RemoteActorMixin:
         return actor
 
     def _remote_shadow_username(self, preferred_username: str, actor_uri: str) -> str:
-        """Remote shadow username."""
         base = preferred_username.lower().replace(" ", "_")
         digest = hashlib.sha1(actor_uri.encode("utf-8")).hexdigest()[:10]
         candidate = f"fedi_{base}_{digest}"[:64]

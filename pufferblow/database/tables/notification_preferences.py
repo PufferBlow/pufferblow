@@ -77,7 +77,6 @@ class NotificationPreferences(Base):
         }
 
     def __repr__(self) -> str:  # pragma: no cover - debug helper
-        """Repr special method."""
         return (
             f"NotificationPreferences(user_id={self.user_id!r}, "
             f"channel_id={self.channel_id!r}, muted={self.muted!r}, "

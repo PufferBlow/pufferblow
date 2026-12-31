@@ -62,7 +62,7 @@ def tokens(text: str) -> list[str]:
     Words are runs of letters and digits, compared without regard to case.
 
     Args:
-        text (str): A message, or a search query.
+        text: A message, or a search query.
 
     Returns:
         list[str]: One hash for each different word, sorted so that the order of the words is not kept.

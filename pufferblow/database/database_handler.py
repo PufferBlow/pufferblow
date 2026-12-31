@@ -20,7 +20,9 @@ from pufferblow.core.security import search_index
 from pufferblow.core.security.encrypt import Encrypt
 from pufferblow.core.security.password_digest import hash_password
 from pufferblow.core.utils.current_date import date_in_gmt
+from pufferblow.database import default_roles
 from pufferblow.database.mixins.audit_mixin import DatabaseAuditMixin
+from pufferblow.database.mixins.boot_upgrades_mixin import DatabaseBootUpgradesMixin
 from pufferblow.database.mixins.channel_org_mixin import DatabaseChannelOrgMixin
 from pufferblow.database.mixins.community_mixin import DatabaseCommunityMixin
 from pufferblow.database.mixins.delivery_mixin import DatabaseDeliveryMixin
@@ -132,6 +134,7 @@ def _as_uuid(value):
 
 
 class DatabaseHandler(
+    DatabaseBootUpgradesMixin,
     DatabaseRealtimeBusMixin,
     DatabaseRuntimeConfigMixin,
     DatabaseMetricsFilesMixin,
@@ -157,7 +160,6 @@ class DatabaseHandler(
         encrypt_manager: Encrypt,
         config: Config,
     ) -> None:
-        """Initialize the instance."""
         self.database_engine = database_engine
         self.database_session = sessionmaker(
             bind=self.database_engine, expire_on_commit=False
@@ -269,643 +271,17 @@ class DatabaseHandler(
         get_cache(self.config).delete(user_privileges_key(str(user_id)))
 
     def setup_tables(self, base: DeclarativeBase) -> None:
-        """
-        Setup the needed database tables
-
-        Args:
-            `base` (DeclarativeBase): A `DeclarativeBase` sub-class.
-
-        Returns:
-            `None`.
-        """
-
-        # Test the connection first
+        """Create the tables, then bring an older database up to date."""
         try:
-            with self.database_engine.connect() as conn:
+            with self.database_engine.connect():
                 logger.debug("Database connection successful")
-        except Exception as e:
-            logger.error(f"Database connection failed: {e}")
-            raise
-
-        logger.debug("Setting up PostgreSQL tables for production")
-        try:
-            # Use migration-safe approach for PostgreSQL
-            self._create_tables_safely(base)
-            # Ensure default server settings are created
-            self._ensure_default_server_settings()
-            # Ensure runtime config keys exist
-            self._ensure_default_runtime_config()
-        except Exception as e:
-            logger.error(f"PostgreSQL table creation failed: {e}")
-            raise
-
-        # Add appearance columns to pre-existing Users / Server tables.
-        # SQLAlchemy's create_all() only creates missing TABLES — it does
-        # NOT alter existing tables, so a long-running instance that
-        # upgrades to the appearance feature would otherwise be left
-        # with the OLD schema and crash on every query like:
-        #   psycopg2.errors.UndefinedColumn: column users.avatar_kind
-        #   does not exist
-        # This runs an idempotent ALTER TABLE ADD COLUMN IF NOT EXISTS
-        # per column. Skipped silently when the column already exists.
-        try:
-            self._apply_appearance_column_migration()
-        except Exception as exc:
-            logger.error("Appearance column migration failed: {err}", err=str(exc))
-            raise
-
-        # Same pattern for the blocked_ips attempt-counter columns.
-        # Pre-existing rows backfill to 0 attempts (no observed traffic
-        # yet) and NULL last_attempt_at (unknown) so the operator UI can
-        # show "0" instead of crashing on a missing column.
-        try:
-            self._apply_blocked_ips_counter_migration()
-        except Exception as exc:
-            logger.error("Blocked IPs counter migration failed: {err}", err=str(exc))
-            raise
-
-        # Add lqip_path to file_objects for the LQIP (low-quality
-        # image placeholder) pipeline. An existing fleet upgrading to LQIP
-        # gets the column added in place; freshly-set-up instances
-        # already have it via create_all.
-        try:
-            self._apply_lqip_column_migration()
-        except Exception as exc:
-            # Best-effort: a missing lqip_path column just means
-            # clients won't get a placeholder URL until the next
-            # upload regenerates the row. Don't block boot.
-            logger.warning(
-                "LQIP column migration skipped due to error: {err}", err=str(exc)
-            )
-
-        # Backfill appearance defaults for any rows that pre-date the
-        # appearance feature. Idempotent — only touches rows where the
-        # derived columns are still NULL. A long-lived database doesn't
-        # render with broken banners after the schema upgrade.
-        try:
-            self._backfill_appearance_defaults()
-        except Exception as exc:
-            # Backfill is best-effort. A failure here shouldn't block
-            # boot — the column-level server_default for the kind
-            # fields still gives a sane fallback at the SQL layer, and
-            # the API resolves missing accent_color/avatar_seed on the
-            # fly client-side.
-            logger.warning(
-                "Appearance backfill skipped due to error: {err}", err=str(exc)
-            )
-
-        # Rewrite `server_id` from the legacy random UUID to the
-        # instance's `host_port`, propagating the change everywhere the
-        # old id was referenced (joined_servers_ids, voice_sessions). An
-        # instance running v0.x with a uuid4 server_id transparently
-        # upgrades on next boot; freshly-set-up instances already write
-        # the host_port form and this is a no-op for them.
-        try:
-            self._apply_server_id_domain_migration()
-        except Exception as exc:
-            # If the rewrite fails halfway, the server still works — the
-            # old UUID is still a unique string and existing rows can
-            # still join it back together. Don't block boot.
-            logger.warning(
-                "server_id → host_port migration skipped due to error: {err}",
-                err=str(exc),
-            )
-
-        # Adds the (channel_id, sent_at, message_id) composite + the
-        # search_tokens TSVECTOR column with its GIN index. Necessary on
-        # upgrading instances — `create_all` builds new tables but never
-        # mutates existing ones. Idempotent.
-        try:
-            self._apply_messages_scaleout_migration()
-        except Exception as exc:
-            logger.warning(
-                "messages scale-out migration skipped due to error: {err}",
-                err=str(exc),
-            )
-
-        # Stickers v1: add display_name + alias columns to
-        # server_stickers, and widen message_reactions.emoji from
-        # VARCHAR(32) to VARCHAR(64) so sticker-reaction keys
-        # (``sticker:<uuid>``, 43 chars) fit. Idempotent — skipped
-        # cleanly on instances that already have the new shape.
-        try:
-            self._apply_stickers_migration()
-        except Exception as exc:
-            logger.warning(
-                "stickers migration skipped due to error: {err}",
-                err=str(exc),
-            )
-
-        # Message-edit columns: edit_count + last_edited_at on
-        # messages. Idempotent — skipped when the columns already
-        # exist.
-        try:
-            self._apply_message_edit_columns_migration()
-        except Exception as exc:
-            logger.warning(
-                "message-edit columns migration skipped due to error: {err}",
-                err=str(exc),
-            )
-
-        # Bot message authoring: adds messages.sender_bot_id.
-        # Idempotent — skipped when the column already exists.
-        try:
-            self._apply_bot_message_authoring_migration()
-        except Exception as exc:
-            logger.warning(
-                "bot-authoring column migration skipped due to error: {err}",
-                err=str(exc),
-            )
-
-        # Join access: users.membership_status and the privileges for invitation codes and join requests.
-        try:
-            from pufferblow.database.schema import join_access
-
-            with self.database_engine.begin() as conn:
-                join_access.apply(conn)
-        except Exception as exc:
-            logger.warning(
-                "join-access migration skipped due to error: {err}",
-                err=str(exc),
-            )
-
-        # Triggers that tell every worker when something it may have cached has changed (PostgreSQL only).
-        try:
-            from pufferblow.database.schema import bus_setup
-
-            with self.database_engine.begin() as conn:
-                bus_setup.apply(conn)
-        except Exception as exc:
-            logger.warning(
-                "realtime-bus triggers skipped due to error: {err}", err=str(exc)
-            )
-
-        # Rules the database enforces itself, and the append-only ledger of who-may-do-what changes (PostgreSQL only).
-        try:
-            from pufferblow.database.schema import db_rules
-
-            with self.database_engine.begin() as conn:
-                db_rules.apply(conn)
-        except Exception as exc:
-            logger.warning("database rules skipped due to error: {err}", err=str(exc))
-
-        # There is no Admin role: its holders become moderators and the role is removed.
-        try:
-            from pufferblow.database.schema import retire_admin
-
-            with self.database_engine.begin() as conn:
-                retire_admin.apply(conn)
-        except Exception as exc:
-            logger.warning(
-                "retire-admin migration skipped due to error: {err}", err=str(exc)
-            )
-
-        # Privileges nothing checks leave the catalog (once).
-        try:
-            from pufferblow.database.schema import live_privileges
-
-            with self.database_engine.begin() as conn:
-                live_privileges.apply(conn)
-        except Exception as exc:
-            logger.warning(
-                "privilege clean-up skipped due to error: {err}", err=str(exc)
-            )
-
-        # Bans and timeouts move from the audit log to a table of their own.
-        try:
-            from pufferblow.database.schema import member_restrictions
-
-            with self.database_engine.begin() as conn:
-                member_restrictions.apply(conn)
-        except Exception as exc:
-            logger.error(
-                "Bans and timeouts could not be read from the audit log, so earlier ones may not hold: {err}",
-                err=str(exc),
-            )
-
-        # Disappearing-DMs migration: adds messages.expires_at and
-        # ensures the dm_conversation_settings table is in place
-        # (the SQLAlchemy create_all run above handles fresh
-        # installs; this helper is the upgrade-in-place path).
-        try:
-            self._apply_disappearing_dms_migration()
-        except Exception as exc:
-            logger.warning(
-                "disappearing-DMs migration skipped due to error: {err}",
-                err=str(exc),
-            )
-
-    def _create_tables_safely(self, base: DeclarativeBase) -> None:
-        """
-        Create all declared tables in a single idempotent call.
-        """
-        try:
             base.metadata.create_all(self.database_engine)
-            logger.debug("Table creation completed successfully")
-        except Exception as e:
-            logger.error(f"Table creation failed: {str(e)}")
+            self._ensure_default_server_settings()
+            self._ensure_default_runtime_config()
+        except Exception as exc:
+            logger.error("PostgreSQL table creation failed: {}", exc)
             raise
-
-    def _apply_appearance_column_migration(self) -> None:
-        """Add appearance columns to users + server if missing.
-
-        SQLAlchemy ``create_all`` only creates missing TABLES. When the
-        appearance feature shipped, the new columns were never added to
-        long-running instances' existing ``users`` / ``server`` tables,
-        which broke every query that touches those tables.
-
-        This walks both tables, inspects the live column list, and
-        issues ``ALTER TABLE ... ADD COLUMN`` for any column that's
-        absent. The DEFAULT clause on the NOT NULL columns
-        (``avatar_kind``, ``banner_kind``) backfills every existing
-        row in the same statement, so the ALTER doesn't leave the new
-        column with NULLs that would violate the constraint.
-
-        Idempotent: a column that already exists is skipped, so this
-        is safe to run on every boot.
-        """
-        from sqlalchemy import inspect, text
-
-        # (column_name, column_type_clause). Order matters: the NOT
-        # NULL columns must include DEFAULT so the ALTER can backfill
-        # existing rows in one statement.
-        appearance_columns: list[tuple[str, str]] = [
-            ("avatar_kind", "VARCHAR(16) NOT NULL DEFAULT 'identicon'"),
-            ("banner_kind", "VARCHAR(16) NOT NULL DEFAULT 'solid'"),
-            ("accent_color", "VARCHAR(7)"),
-            ("avatar_seed", "VARCHAR(64)"),
-        ]
-
-        inspector = inspect(self.database_engine)
-        added: list[str] = []
-
-        for table_name in ("users", "server"):
-            try:
-                existing = {col["name"] for col in inspector.get_columns(table_name)}
-            except Exception as exc:
-                # Table doesn't exist yet — create_all should have made
-                # it. Log and skip; the outer setup_tables catch will
-                # surface real failures.
-                logger.warning(
-                    "Could not inspect table {table}: {err}",
-                    table=table_name,
-                    err=str(exc),
-                )
-                continue
-
-            for col_name, col_clause in appearance_columns:
-                if col_name in existing:
-                    continue
-                ddl = f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_clause}"
-                try:
-                    with self.database_engine.begin() as conn:
-                        conn.execute(text(ddl))
-                except Exception as exc:
-                    # Re-raise: a failed ALTER is a real problem.
-                    # Subsequent queries will fail too.
-                    logger.error(
-                        "Failed to add column {table}.{col}: {err}",
-                        table=table_name,
-                        col=col_name,
-                        err=str(exc),
-                    )
-                    raise
-                added.append(f"{table_name}.{col_name}")
-
-        if added:
-            logger.info(
-                "Appearance columns added to live schema: {cols}",
-                cols=", ".join(added),
-            )
-
-    def _apply_blocked_ips_counter_migration(self) -> None:
-        """Add block_attempts_count + last_attempt_at if missing.
-
-        These columns power the operator-facing "how many times has
-        this blocked IP knocked on the door" metric in the Blocked IPs
-        admin tab. Adding them mid-life on a running instance, like
-        the appearance migration above, has to be an ALTER -- SQLAlchemy
-        ``create_all`` won't touch existing tables. Idempotent: a
-        column that already exists is skipped, so this can run on
-        every boot.
-
-        Both columns get safe defaults so backfill happens in a single
-        statement and existing rows don't break NOT NULL on the
-        counter.
-        """
-        from sqlalchemy import inspect, text
-
-        blocked_columns: list[tuple[str, str]] = [
-            ("block_attempts_count", "INTEGER NOT NULL DEFAULT 0"),
-            ("last_attempt_at", "TIMESTAMP WITH TIME ZONE"),
-        ]
-
-        inspector = inspect(self.database_engine)
-        try:
-            existing = {col["name"] for col in inspector.get_columns("blocked_ips")}
-        except Exception as exc:
-            # Table not yet created — create_all should make it next
-            # boot. Nothing to do here.
-            logger.warning(
-                "Could not inspect blocked_ips for counter migration: {err}",
-                err=str(exc),
-            )
-            return
-
-        added: list[str] = []
-        for col_name, col_clause in blocked_columns:
-            if col_name in existing:
-                continue
-            clause = col_clause
-            ddl = f"ALTER TABLE blocked_ips ADD COLUMN {col_name} {clause}"
-            try:
-                with self.database_engine.begin() as conn:
-                    conn.execute(text(ddl))
-            except Exception as exc:
-                logger.error(
-                    "Failed to add column blocked_ips.{col}: {err}",
-                    col=col_name,
-                    err=str(exc),
-                )
-                raise
-            added.append(f"blocked_ips.{col_name}")
-
-        if added:
-            logger.info(
-                "Blocked IP counter columns added to live schema: {cols}",
-                cols=", ".join(added),
-            )
-
-    def _apply_stickers_migration(self) -> None:
-        """Bring stickers + sticker-reactions tables to v1 shape.
-
-        Three jobs, all idempotent so this is safe on every boot:
-
-          1. ``server_stickers.display_name`` (VARCHAR(64), NOT NULL,
-             default empty string). The picker shows this as the
-             user-facing label; legacy rows backfill to the filename
-             (stripped of its extension) so existing instances don't
-             render with empty labels.
-          2. ``server_stickers.alias`` (VARCHAR(48), nullable, unique).
-             Optional shortcode for type-to-send. NULL on legacy rows
-             — admins assign aliases later via the management UI.
-             Unique index is created separately so the migration can
-             survive existing duplicate NULLs (Postgres treats NULLs
-             as distinct under a UNIQUE constraint, so this is fine).
-          3. ``message_reactions.emoji`` widened from VARCHAR(32) to
-             VARCHAR(64). Sticker-reaction keys ``sticker:<uuid>``
-             are 43 chars — they DON'T fit in 32. The ALTER uses
-             ``TYPE`` which Postgres handles in-place for VARCHAR
-             length expansions (no table rewrite).
-
-        Skipped silently on instances that don't have the tables yet
-        (test path with ``postgresql_only_tables``).
-        """
-        from sqlalchemy import inspect, text
-
-        inspector = inspect(self.database_engine)
-        dialect = self.database_engine.dialect.name
-
-        # --- server_stickers column adds ---------------------------------
-        try:
-            existing = {col["name"] for col in inspector.get_columns("server_stickers")}
-        except Exception as exc:
-            logger.debug(
-                "server_stickers table not present, skipping stickers migration: {err}",
-                err=str(exc),
-            )
-            return
-
-        added: list[str] = []
-        sticker_columns: list[tuple[str, str]] = [
-            # display_name is NOT NULL with an empty-string default so
-            # the ALTER backfills cleanly in one statement.
-            ("display_name", "VARCHAR(64) NOT NULL DEFAULT ''"),
-            # alias is nullable; the unique index is added below.
-            ("alias", "VARCHAR(48)"),
-        ]
-        for col_name, col_clause in sticker_columns:
-            if col_name in existing:
-                continue
-            ddl = f"ALTER TABLE server_stickers ADD COLUMN {col_name} {col_clause}"
-            try:
-                with self.database_engine.begin() as conn:
-                    conn.execute(text(ddl))
-            except Exception as exc:
-                logger.error(
-                    "Failed to add column server_stickers.{col}: {err}",
-                    col=col_name,
-                    err=str(exc),
-                )
-                raise
-            added.append(f"server_stickers.{col_name}")
-
-        # Backfill display_name from filename for rows that pre-date
-        # the column. Strip the extension so "happy_cat.png" becomes
-        # "happy_cat". Idempotent — only touches rows still at the
-        # empty default.
-        if "display_name" in existing or any(
-            a == "server_stickers.display_name" for a in added
-        ):
-            try:
-                with self.database_engine.begin() as conn:
-                    # The regex strips the LAST extension only; multi-dot
-                    # filenames like "foo.bar.png" keep "foo.bar".
-                    if dialect == "postgresql":
-                        conn.execute(
-                            text(
-                                "UPDATE server_stickers "
-                                "SET display_name = regexp_replace(filename, '\\.[^.]+$', '') "
-                                "WHERE display_name = '' OR display_name IS NULL"
-                            )
-                        )
-                    else:
-                        # Other databases: just copy the filename.
-                        conn.execute(
-                            text(
-                                "UPDATE server_stickers SET display_name = filename "
-                                "WHERE display_name = '' OR display_name IS NULL"
-                            )
-                        )
-            except Exception as exc:
-                logger.warning(
-                    "Sticker display_name backfill skipped: {err}", err=str(exc)
-                )
-
-        # Unique index on alias. Has to be separate from the column
-        # add because the column may be created with NULLs in many
-        # rows — adding the index in a second step keeps the column
-        # add atomic. ``IF NOT EXISTS`` keeps it idempotent.
-        if dialect == "postgresql":
-            try:
-                with self.database_engine.begin() as conn:
-                    conn.execute(
-                        text(
-                            "CREATE UNIQUE INDEX IF NOT EXISTS "
-                            "ix_server_stickers_alias_unique "
-                            "ON server_stickers (alias) WHERE alias IS NOT NULL"
-                        )
-                    )
-            except Exception as exc:
-                logger.warning(
-                    "Sticker alias unique index creation skipped: {err}",
-                    err=str(exc),
-                )
-
-        # --- message_reactions.emoji width ------------------------------
-        # We don't bother inspecting the current
-        # width; ALTER ... TYPE VARCHAR(64) is a no-op when the column
-        # is already that wide, and a non-locking metadata-only change
-        # when it's narrower (Postgres special-cases VARCHAR length
-        # expansions since 9.2).
-        if dialect == "postgresql":
-            try:
-                with self.database_engine.begin() as conn:
-                    conn.execute(
-                        text(
-                            "ALTER TABLE message_reactions "
-                            "ALTER COLUMN emoji TYPE VARCHAR(64)"
-                        )
-                    )
-            except Exception as exc:
-                # Non-fatal — if the widen fails the reaction code
-                # path just truncates / fails on sticker keys, which
-                # is recoverable. Emoji reactions still work.
-                logger.warning(
-                    "Reaction emoji column widen skipped: {err}", err=str(exc)
-                )
-
-        if added:
-            logger.info(
-                "Sticker columns added to live schema: {cols}",
-                cols=", ".join(added),
-            )
-
-    def _apply_message_edit_columns_migration(self) -> None:
-        """Add ``edit_count`` + ``last_edited_at`` to messages.
-
-        Powers the "edited" / "edited N times" tag the client
-        renders next to edited messages. Idempotent on every boot:
-        a column that already exists is skipped.
-
-        ``edit_count`` defaults to 0 so legacy rows backfill in a
-        single statement with no NULLs to worry about; the client
-        treats ``0`` as "never edited."
-        """
-        from sqlalchemy import inspect, text
-
-        inspector = inspect(self.database_engine)
-        try:
-            existing = {col["name"] for col in inspector.get_columns("messages")}
-        except Exception as exc:
-            logger.debug(
-                "messages table not present, skipping edit columns migration: {err}",
-                err=str(exc),
-            )
-            return
-
-        columns: list[tuple[str, str]] = [
-            ("edit_count", "INTEGER NOT NULL DEFAULT 0"),
-            ("last_edited_at", "TIMESTAMP WITH TIME ZONE"),
-        ]
-        added: list[str] = []
-        for col_name, col_clause in columns:
-            if col_name in existing:
-                continue
-            clause = col_clause
-            ddl = f"ALTER TABLE messages ADD COLUMN {col_name} {clause}"
-            try:
-                with self.database_engine.begin() as conn:
-                    conn.execute(text(ddl))
-            except Exception as exc:
-                logger.error(
-                    "Failed to add column messages.{col}: {err}",
-                    col=col_name,
-                    err=str(exc),
-                )
-                raise
-            added.append(f"messages.{col_name}")
-
-        if added:
-            logger.info(
-                "Message edit columns added to live schema: {cols}",
-                cols=", ".join(added),
-            )
-
-    def _apply_bot_message_authoring_migration(self) -> None:
-        """Add ``sender_bot_id`` to messages.
-
-        Lets a message be attributed to the bot that sent it, on top of the
-        existing ``sender_id`` (which keeps pointing at the bot's owner — bots
-        have no row that `sender_id`'s FK could target). Idempotent: skipped
-        when the column already exists.
-        """
-        from sqlalchemy import inspect, text
-
-        inspector = inspect(self.database_engine)
-        try:
-            existing = {col["name"] for col in inspector.get_columns("messages")}
-        except Exception as exc:
-            logger.debug(
-                "messages table not present, skipping bot-authoring migration: {err}",
-                err=str(exc),
-            )
-            return
-
-        if "sender_bot_id" in existing:
-            return
-        try:
-            with self.database_engine.begin() as conn:
-                conn.execute(
-                    text("ALTER TABLE messages ADD COLUMN sender_bot_id VARCHAR")
-                )
-        except Exception as exc:
-            logger.error(
-                "Failed to add column messages.sender_bot_id: {err}", err=str(exc)
-            )
-            raise
-        logger.info("Bot-authoring column added to live schema: messages.sender_bot_id")
-
-    def _apply_disappearing_dms_migration(self) -> None:
-        """Add the ``expires_at`` column to messages.
-
-        The companion ``dm_conversation_settings`` table is created
-        via ``create_all`` so we only need to handle the column
-        add here. Indexed for the background sweep query.
-        """
-        from sqlalchemy import inspect, text
-
-        inspector = inspect(self.database_engine)
-        try:
-            existing = {col["name"] for col in inspector.get_columns("messages")}
-        except Exception as exc:
-            logger.debug(
-                "messages table not present, skipping disappearing-DMs migration: {err}",
-                err=str(exc),
-            )
-            return
-
-        if "expires_at" in existing:
-            return
-
-        dialect = self.database_engine.dialect.name
-        col_type = "TIMESTAMP WITH TIME ZONE" if dialect == "postgresql" else "DATETIME"
-        ddl = f"ALTER TABLE messages ADD COLUMN expires_at {col_type}"
-        try:
-            with self.database_engine.begin() as conn:
-                conn.execute(text(ddl))
-                if dialect == "postgresql":
-                    conn.execute(
-                        text(
-                            "CREATE INDEX IF NOT EXISTS ix_messages_expires_at "
-                            "ON messages (expires_at) WHERE expires_at IS NOT NULL"
-                        )
-                    )
-        except Exception as exc:
-            logger.error("Failed to add messages.expires_at: {err}", err=str(exc))
-            raise
-
-        logger.info("Disappearing-DMs column added to messages")
+        self._upgrade_older_database()
 
     def get_dm_conversation_settings(
         self, conversation_id: str
@@ -1005,353 +381,11 @@ class DatabaseHandler(
             session.commit()
             return len(expired_ids)
 
-    def _apply_lqip_column_migration(self) -> None:
-        """Add ``lqip_path`` to file_objects if missing.
-
-        New column on the file-objects table that records the
-        relative path to a low-quality image placeholder (LQIP)
-        derivative produced at upload time. NULL is fine — it just
-        means the file either isn't an image, or LQIP generation
-        was skipped. A fleet upgrading mid-flight without this
-        column would have every JSON profile response missing the
-        ``avatar_lqip_url`` / ``banner_lqip_url`` fields, but
-        nothing would crash; this migration fixes it in place.
-
-        Idempotent: a column that already exists is skipped, so
-        this is safe to run on every boot.
-        """
-        from sqlalchemy import inspect, text
-
-        inspector = inspect(self.database_engine)
-        try:
-            existing = {col["name"] for col in inspector.get_columns("file_objects")}
-        except Exception as exc:
-            # Table not present (test path) — nothing to migrate.
-            logger.debug(
-                "file_objects not present, skipping LQIP migration: {err}",
-                err=str(exc),
-            )
-            return
-
-        if "lqip_path" in existing:
-            return
-
-        ddl = "ALTER TABLE file_objects ADD COLUMN lqip_path VARCHAR"
-        try:
-            with self.database_engine.begin() as conn:
-                conn.execute(text(ddl))
-        except Exception as exc:
-            logger.error(
-                "Failed to add column file_objects.lqip_path: {err}", err=str(exc)
-            )
-            raise
-        logger.info("LQIP column added to file_objects.")
-
-    def _apply_server_id_domain_migration(self) -> None:
-        """Rewrite the legacy random-UUID ``server_id`` to the host:port.
-
-        v0.x set ``server_id`` to a fresh ``uuid.uuid4()`` at first
-        ``pufferblow setup``. That made server_id useless as a federation
-        primitive: a peer receiving the id had no idea where the server
-        actually lived. v1.0 onward, ``server_id`` IS the host:port of
-        the instance (``"chat.alice.example:7575"``), so any client or
-        peer holding it knows how to reach the box.
-
-        This migration converts in place:
-
-          1. The single Server row's ``server_id`` is rewritten to the
-             value already stored in ``host_port`` (they were derived
-             from the same config either way).
-          2. Every Users row that listed the old UUID inside
-             ``joined_servers_ids`` is rewritten to use the new id.
-          3. ``voice_sessions.server_id`` rows that pointed at the old
-             UUID are updated likewise. Voice sessions are short-lived
-             so most of the time this list is empty, but a hot upgrade
-             during a call should not strand a session row.
-
-        Idempotent: if the Server row's server_id already equals its
-        host_port, nothing happens.
-        """
-        from sqlalchemy import select, text, update
-
-        from pufferblow.database.tables.server import Server as _ServerTable
-        from pufferblow.database.tables.users import Users as _UsersTable
-
-        # Widen voice_sessions.server_id from VARCHAR(64) to VARCHAR(255)
-        # so longer host:port values fit. Postgres treats this as a
-        # metadata-only change — no table rewrite, no lock escalation.
-        # Wrapped in its own try so a transient ALTER failure doesn't
-        # block the id rewrite below.
-        try:
-            with self.database_engine.begin() as conn:
-                conn.execute(
-                    text(
-                        "ALTER TABLE voice_sessions "
-                        "ALTER COLUMN server_id TYPE VARCHAR(255)"
-                    )
-                )
-        except Exception as exc:
-            # Already widened, or the column is missing: both are fine.
-            # Log at debug level so it doesn't look like
-            # a real failure on every boot.
-            logger.debug("voice_sessions.server_id widen skipped: {err}", err=str(exc))
-
-        with self.database_session() as session:
-            server_row = session.execute(select(_ServerTable)).scalars().first()
-            if server_row is None:
-                # No server set up yet — nothing to rewrite. The next
-                # `create_server` will write the host_port form
-                # directly.
-                return
-
-            old_id = str(server_row.server_id)
-            new_id = str(server_row.host_port)
-            if not new_id or old_id == new_id:
-                return
-
-            # If the new id is already taken by a stale row (e.g. a
-            # partially-completed earlier migration), bail rather than
-            # collide. The next setup_tables pass will retry.
-            collision = (
-                session.execute(
-                    select(_ServerTable).where(_ServerTable.server_id == new_id)
-                )
-                .scalars()
-                .first()
-            )
-            if collision is not None and collision is not server_row:
-                logger.warning(
-                    "server_id migration aborted: a row with server_id={new!r} "
-                    "already exists. Resolve the collision manually.",
-                    new=new_id,
-                )
-                return
-
-            session.execute(
-                update(_ServerTable)
-                .where(_ServerTable.server_id == old_id)
-                .values(server_id=new_id)
-            )
-
-            # joined_servers_ids is a JSON list on the Users table — no
-            # FK, no index, just a stringly-typed payload. SQLAlchemy
-            # doesn't have a portable JSON-array-replace, so do it the
-            # boring way: read each user, swap the entry, write it
-            # back. Users without the old id in their list are left
-            # untouched.
-            users_rows = session.execute(select(_UsersTable)).scalars().all()
-            users_touched = 0
-            for user in users_rows:
-                if not user.joined_servers_ids:
-                    continue
-                if old_id not in user.joined_servers_ids:
-                    continue
-                user.joined_servers_ids = [
-                    new_id if sid == old_id else sid for sid in user.joined_servers_ids
-                ]
-                users_touched += 1
-
-            # voice_sessions.server_id is a plain indexed column; a
-            # single UPDATE handles it. Use raw SQL so we don't have to
-            # pull the voice_sessions ORM model into this file just for
-            # one statement.
-            voice_result = session.execute(
-                text(
-                    "UPDATE voice_sessions SET server_id = :new "
-                    "WHERE server_id = :old"
-                ),
-                {"new": new_id, "old": old_id},
-            )
-
-            session.commit()
-
-        # The cached server row carries the old server_id. Drop it
-        # so the next get_server fetches the rewritten row from
-        # Postgres. Without this, any cache hit within the TTL
-        # window would still show the legacy UUID even after the
-        # database has been migrated.
-        self._invalidate_server_cache()
-
-        logger.info(
-            "server_id rewritten: {old!r} -> {new!r} "
-            "(users updated: {users}, voice rows updated: {voice})",
-            old=old_id,
-            new=new_id,
-            users=users_touched,
-            voice=voice_result.rowcount,
-        )
-
-    def _apply_messages_scaleout_migration(self) -> None:
-        """Schema additions that take the messages table from 'works at
-        100 users' to 'works at 100K users.'
-
-        Two changes, both idempotent:
-
-        * `ix_messages_channel_sent_at_msg` — composite btree on
-          `(channel_id, sent_at, message_id)`. Makes cursor pagination
-          (`WHERE channel_id = ? AND (sent_at, message_id) < ?`) an index
-          range scan instead of a seq scan over the channel's history.
-          Same index also serves the bounded WS-reconnect query
-          (`WHERE channel_id = ? AND sent_at > ?  ORDER BY sent_at DESC
-          LIMIT 200`).
-
-        * `search_tokens` (TSVECTOR) + GIN index — replaces the
-          decrypt-and-substring search path with a Postgres ranked search.
-          The column is populated from message plaintext at write time
-          (see `MessagesManager._build_message_record`). The GIN index is
-          partial (`WHERE search_tokens IS NOT NULL`) so it stays small on
-          instances that have not yet backfilled historic rows.
-        """
-
-        with self.database_engine.begin() as connection:
-            # ── search_tokens column ─────────────────────────────────
-            try:
-                connection.execute(
-                    text(
-                        "ALTER TABLE messages ADD COLUMN IF NOT EXISTS "
-                        "search_tokens tsvector"
-                    )
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Could not add messages.search_tokens column: {err}",
-                    err=str(exc),
-                )
-
-            # ── composite btree for keyset pagination ────────────────
-            # `CONCURRENTLY` would be nicer for live deploys but requires
-            # running outside a transaction; we stay inside the begin()
-            # block so the migration is atomic. On a fresh install the
-            # index is built immediately at create_all; on an upgrade
-            # against a large messages table this blocks writes briefly.
-            try:
-                connection.execute(
-                    text(
-                        "CREATE INDEX IF NOT EXISTS "
-                        "ix_messages_channel_sent_at_msg "
-                        "ON messages (channel_id, sent_at, message_id)"
-                    )
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Could not create ix_messages_channel_sent_at_msg: {err}",
-                    err=str(exc),
-                )
-
-            # ── GIN index on the tsvector ────────────────────────────
-            try:
-                connection.execute(
-                    text(
-                        "CREATE INDEX IF NOT EXISTS "
-                        "ix_messages_search_tokens "
-                        "ON messages USING gin (search_tokens) "
-                        "WHERE search_tokens IS NOT NULL"
-                    )
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Could not create ix_messages_search_tokens: {err}",
-                    err=str(exc),
-                )
-
-        logger.info("messages scale-out migration applied (idempotent)")
-
-    def _backfill_appearance_defaults(self) -> None:
-        """Populate accent_color + avatar_seed for pre-feature rows.
-
-        New users and servers get these set on creation. Rows that
-        existed before the appearance feature shipped have NULLs, and
-        the client wouldn't have a color to render. This walks both
-        tables once at startup and fills the gaps using the same
-        derivation the creation path uses, so an existing user sees a
-        consistent default the moment the new schema ships.
-
-        Idempotent: rows with non-null values are skipped. Safe to
-        call on every boot; once the data is filled it's a no-op.
-        """
-        from pufferblow.database.tables.server import Server as _ServerTable
-        from pufferblow.database.tables.users import Users as _UsersTable
-        from pufferblow.services.appearance.appearance import derive_accent_color
-        from pufferblow.services.appearance.default_art import (
-            default_avatar_url,
-            default_banner_url,
-        )
-
-        with self.database_session() as session:
-            user_rows = (
-                session.query(_UsersTable)
-                .filter(
-                    (_UsersTable.accent_color.is_(None))
-                    | (_UsersTable.avatar_seed.is_(None))
-                    | (_UsersTable.avatar_url.is_(None))
-                    | (_UsersTable.avatar_url == "")
-                    | (_UsersTable.banner_url.is_(None))
-                    | (_UsersTable.banner_url == "")
-                )
-                .all()
-            )
-            for row in user_rows:
-                stable_id = str(row.user_id)
-                if not row.accent_color:
-                    row.accent_color = derive_accent_color(stable_id)
-                if not row.avatar_seed:
-                    row.avatar_seed = stable_id
-                if not row.avatar_kind:
-                    row.avatar_kind = "identicon"
-                if not row.banner_kind:
-                    row.banner_kind = "solid"
-                # Real files for the default art, so every client can show them.
-                if row.avatar_kind == "identicon" and not row.avatar_url:
-                    row.avatar_url = default_avatar_url(row.avatar_seed)
-                if row.banner_kind in ("solid", "default") and not row.banner_url:
-                    row.banner_kind = "default"
-                    row.banner_url = default_banner_url(row.avatar_seed)
-
-            server_rows = (
-                session.query(_ServerTable)
-                .filter(
-                    (_ServerTable.accent_color.is_(None))
-                    | (_ServerTable.avatar_seed.is_(None))
-                    | (_ServerTable.avatar_url.is_(None))
-                    | (_ServerTable.avatar_url == "")
-                    | (_ServerTable.banner_url.is_(None))
-                    | (_ServerTable.banner_url == "")
-                )
-                .all()
-            )
-            for row in server_rows:
-                stable_id = str(row.server_id)
-                if not row.accent_color:
-                    row.accent_color = derive_accent_color(stable_id)
-                if not row.avatar_seed:
-                    row.avatar_seed = stable_id
-                if not row.avatar_kind:
-                    row.avatar_kind = "identicon"
-                if not row.banner_kind:
-                    row.banner_kind = "solid"
-                if row.avatar_kind == "identicon" and not row.avatar_url:
-                    row.avatar_url = default_avatar_url(row.avatar_seed)
-                if row.banner_kind in ("solid", "default") and not row.banner_url:
-                    row.banner_kind = "default"
-                    row.banner_url = default_banner_url(row.avatar_seed)
-
-            if user_rows or server_rows:
-                session.commit()
-                logger.info(
-                    "Backfilled appearance defaults: users={users}, servers={servers}",
-                    users=len(user_rows),
-                    servers=len(server_rows),
-                )
-
     def sign_up(self, user_data: Users) -> None:
-        """
-        Sign up a new user
+        """Sign up a new user
 
         Args:
-            `user_data` (Users): A `Users` object.
-
-        Returns:
-            `None`.
+            user_data: A `Users` object.
         """
         logger.debug(
             debug.DEBUG_SIGN_UP_USER_START(
@@ -1406,8 +440,7 @@ class DatabaseHandler(
     def get_user(
         self, user_id: str | None = None, username: str | None = None
     ) -> Users:
-        """
-        Fetch metadata about a user based on
+        """Fetch metadata about a user based on
         the user_id or the username from the database
 
         Memcache fast-path: when looking up by `user_id` we consult
@@ -1418,8 +451,8 @@ class DatabaseHandler(
         secondary index.
 
         Args:
-            user_id (str, optional): The user's `user_id`.
-            username (str, optional): The user's username.
+            user_id: The user's `user_id`.
+            username: The user's username.
 
         Returns:
             Users: A `Users` table object.
@@ -1482,15 +515,7 @@ class DatabaseHandler(
         return user
 
     def count_users(self) -> int:
-        """
-        Counts the number of users signed up on the server
-
-        Args:
-            None.
-
-        Returns:
-            None.
-        """
+        """Counts the number of users signed up on the server"""
         users_number: int = None
 
         with self.database_session() as session:
@@ -1522,7 +547,7 @@ class DatabaseHandler(
         for the WS filter that pairs with a 7-day `sent_at` floor.
 
         Args:
-            user_id (str): The user's `user_id`.
+            user_id: The user's `user_id`.
 
         Returns:
             list[str]: Up to `READ_HISTORY_CACHE_LIMIT` newest
@@ -1655,16 +680,12 @@ class DatabaseHandler(
         return counts
 
     def delete_auth_token(self, user_id: str, auth_token: str) -> None:
-        """
-        Delete the given encrypted `auth_token`
+        """Delete the given encrypted `auth_token`
         that belongs to the `user_id`
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `auth_token` (str): The encrypted version of the `auth_token` to delete.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            auth_token: The encrypted version of the `auth_token` to delete.
         """
         with self.database_session() as session:
             stmt = delete(AuthTokens).where(
@@ -1675,15 +696,11 @@ class DatabaseHandler(
             session.commit()
 
     def save_auth_token(self, auth_token: AuthTokens) -> None:
-        """
-        Save the `auth_token` to the `auth_tokens` table
+        """Save the `auth_token` to the `auth_tokens` table
         in the database
 
         Args:
-            `auth_token` (str): An `AuthTokens` table object.
-
-        Returns:
-            `None`.
+            auth_token: An `AuthTokens` table object.
         """
         hashed_auth_token_value = auth_token.auth_token
 
@@ -1756,16 +773,12 @@ class DatabaseHandler(
     def update_auth_token(
         self, user_id: str, new_auth_token: str, new_auth_token_expire_time: str
     ) -> None:
-        """
-        Update the user's `auth_token`
+        """Update the user's `auth_token`
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `new_auth_token` (str): The new encrypted generated `auth_token`.
-            `new_auth_token_expire_time` (date): The new expire time for the generated `auth_token`.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            new_auth_token: The new encrypted generated `auth_token`.
+            new_auth_token_expire_time: The new expire time for the generated `auth_token`.
         """
         updated_at = datetime.datetime.now(datetime.UTC)
 
@@ -1799,11 +812,7 @@ class DatabaseHandler(
         self._invalidate_user_cache(user_id)
 
     def get_users_id(self) -> list:
-        """
-        Fetch a list of all the used `user_id`s
-
-        Args:
-            `None`.
+        """Fetch a list of all the used `user_id`s
 
         Returns:
             list: A list containing all the used `user_id`s.
@@ -1821,36 +830,24 @@ class DatabaseHandler(
 
         return users_id
 
-    def get_usernames(self) -> list[str]:
-        """
-        Fetch a list of all the `username`s in the database
-
-        Args:
-            `None`.
-
-        Returns:
-            list[str]: A list containing all the usernames in the database.
-        """
-        usernames = []
-
+    def username_exists(self, username: str, *, ignore_case: bool = False) -> bool:
+        """Whether an account has this name. One indexed lookup, not a read of every name."""
+        if ignore_case:
+            matches = func.lower(Users.username) == username.lower()
+        else:
+            matches = Users.username == username
         with self.database_session() as session:
-            stmt = select(Users.username)
-
-            response = session.execute(stmt).fetchall()
-
-            usernames = [response[i][0] for i in range(len(response))]
-
-        logger.debug(debug.DEBUG_FETCH_USERNAMES(usernames=usernames))
-
-        return usernames
+            return (
+                session.scalar(select(Users.user_id).where(matches).limit(1))
+                is not None
+            )
 
     def get_auth_tokens_updated_at(self, user_id: str) -> str:
-        """
-        Fetch the value of the column `updated_at`
+        """Fetch the value of the column `updated_at`
         for the `auth_token`
 
         Args:
-            `user_id` (str): The user's `user_id`.
+            user_id: The user's `user_id`.
         Returns:
             str: The `updated_at` value in GMT.
         """
@@ -1864,15 +861,11 @@ class DatabaseHandler(
         return updated_at
 
     def update_username(self, user_id: str, new_username: str) -> None:
-        """
-        Update the `username` for a user
+        """Update the `username` for a user
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `new_username` (str): The new `username` for the user.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            new_username: The new `username` for the user.
         """
         updated_at = datetime.datetime.now(datetime.UTC)
 
@@ -1892,11 +885,8 @@ class DatabaseHandler(
         """Updates the user's status
 
         Args:
-            `status` (str): The user's canonical status value.
-            `last_seen` (str): Last seen time in GMT (in case the status="offline").
-
-        Returns:
-            `None`.
+            status: The user's canonical status value.
+            last_seen: Last seen time in GMT (in case the status="offline").
         """
         updated_at = datetime.datetime.now(datetime.UTC)
 
@@ -1931,11 +921,8 @@ class DatabaseHandler(
         """Updates the user's password
 
         Args:
-            `user_id` (srt): The user's `user_id`.
-            `password_digest` (str): The digest of the new `password`.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            password_digest: The digest of the new `password`.
         """
         updated_at = datetime.datetime.now(datetime.UTC)
 
@@ -1955,11 +942,8 @@ class DatabaseHandler(
         """Updates the user's about section
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `new_about` (str): The new about text.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id`.
+            new_about: The new about text.
         """
         updated_at = _datetime.now(datetime.UTC)
 
@@ -2152,11 +1136,8 @@ class DatabaseHandler(
         """Updates the message's hashed content
 
         Args:
-            `message_id` (str): The message's `message_id`.
-            `hashed_message` (str): The encrypted hashed message content.
-
-        Returns:
-            `None`.
+            message_id: The message's `message_id`.
+            hashed_message: The encrypted hashed message content.
         """
         updated_at = date_in_gmt(format="%Y-%m-%d %H:%M:%S")
 
@@ -2172,14 +1153,10 @@ class DatabaseHandler(
             session.commit()
 
     def delete_encryption_key(self, key: Keys) -> None:
-        """
-        Delete the given encryption `key` from the database
+        """Delete the given encryption `key` from the database
 
         Args:
-            `key` (Keys): A `Keys` object.
-
-        Returns:
-            `None`.
+            key: A `Keys` object.
         """
         with self.database_session() as session:
             session.delete(key)
@@ -2189,15 +1166,11 @@ class DatabaseHandler(
         logger.info(debug.DEBUG_DERIVED_KEY_DELETED(key=key))
 
     def save_keys(self, key: Keys) -> None:
-        """
-        Save the encryption `key` in the `keys` table
+        """Save the encryption `key` in the `keys` table
         in the database
 
         Args:
-            `key` (Keys): A `Keys` object.
-
-        Returns:
-            `None`.
+            key: A `Keys` object.
         """
         with self.database_session() as session:
             session.add(key)
@@ -2272,15 +1245,14 @@ class DatabaseHandler(
         message_id: str | None = None,
         conversation_id: str | None = None,
     ) -> Keys:
-        """
-        Fetch a key from the keys table
+        """Fetch a key from the keys table
         in the database
 
         Args:
-            `user_id` (str, optional, default: None): The user's `user_id`.
-            `associated_to` (str): What data was this `key` used to encrypt.
-            `message_id` (str , optional, default: None): The message's `message_id` (In case the encryption `key` was used to encrypt a message).
-            conversation_id (str, optional, default: None): The conversation's `conversation_id`.
+            user_id: The user's `user_id`.
+            associated_to: What data was this `key` used to encrypt.
+            message_id: The message's `message_id` (In case the encryption `key` was used to encrypt a message).
+            conversation_id: The conversation's `conversation_id`.
 
         Returns:
             Keys: A Keys table row.
@@ -2336,13 +1308,12 @@ class DatabaseHandler(
         return {str(row.message_id): row for row in rows}
 
     def get_auth_token_expire_time(self, user_id: str, auth_token: str) -> str:
-        """
-        Fetch the expire time for the given `auth_token`
+        """Fetch the expire time for the given `auth_token`
         from the `auth_token_expire_time` column in the
         database
 
         Args:
-            `auth_token` (str): Encrypted version of the `auth_token`.
+            auth_token: Encrypted version of the `auth_token`.
 
         Returns:
             str: The `auth_token`'s expire time value.
@@ -2359,12 +1330,11 @@ class DatabaseHandler(
         return expire_time
 
     def check_auth_token(self, hashed_auth_token: bytes, user_id: str) -> bool:
-        """
-        Check the validity of the `auth_token`
+        """Check the validity of the `auth_token`
 
         Args:
-            `user_id` (str): The user's `user_id`.
-            `hashed_auth_token` (bytes): The hash value of the user's `auth_token`.
+            user_id: The user's `user_id`.
+            hashed_auth_token: The hash value of the user's `auth_token`.
 
         Returns:
             bool: True if the `auth_token` exists, otherwise False.
@@ -2602,7 +1572,6 @@ class DatabaseHandler(
             return actor
 
     def get_activitypub_actor_by_uri(self, actor_uri: str) -> ActivityPubActor | None:
-        """Get activitypub actor by uri."""
         with self.database_session() as session:
             stmt = select(ActivityPubActor).where(
                 ActivityPubActor.actor_uri == actor_uri
@@ -2611,7 +1580,6 @@ class DatabaseHandler(
             return result[0] if result else None
 
     def get_activitypub_actor_by_user_id(self, user_id: str) -> ActivityPubActor | None:
-        """Get activitypub actor by user id."""
         with self.database_session() as session:
             stmt = select(ActivityPubActor).where(
                 ActivityPubActor.user_id == uuid.UUID(str(user_id)),
@@ -2636,7 +1604,6 @@ class DatabaseHandler(
     def get_activitypub_actor_by_local_username(
         self, username: str
     ) -> ActivityPubActor | None:
-        """Get activitypub actor by local username."""
         with self.database_session() as session:
             stmt = (
                 select(ActivityPubActor)
@@ -2716,7 +1683,6 @@ class DatabaseHandler(
     def accept_activitypub_follow(
         self, local_actor_uri: str, remote_actor_uri: str, *, direction: str
     ) -> bool:
-        """Accept activitypub follow."""
         with self.database_session() as session:
             stmt = (
                 update(ActivityPubFollow)
@@ -2767,7 +1733,6 @@ class DatabaseHandler(
         payload_json: str,
         object_uri: str | None = None,
     ) -> ActivityPubOutboxActivity:
-        """Store activitypub outbox activity."""
         with self.database_session() as session:
             existing_stmt = select(ActivityPubOutboxActivity).where(
                 ActivityPubOutboxActivity.activity_uri == activity_uri
@@ -2810,7 +1775,6 @@ class DatabaseHandler(
     def get_activitypub_outbox_activities(
         self, actor_uri: str, limit: int = 20, offset: int = 0
     ) -> list[ActivityPubOutboxActivity]:
-        """Get activitypub outbox activities."""
         with self.database_session() as session:
             stmt = (
                 select(ActivityPubOutboxActivity)
@@ -3083,13 +2047,12 @@ class DatabaseHandler(
         return user
 
     def fetch_channels(self, user_id: str) -> list[tuple[Channels]]:
-        """
-        Fetch a list of all the available channels, which
+        """Fetch a list of all the available channels, which
         depends on the user. If he is not the server owner
         or an admin then the private channels won't be returned
 
         Args:
-            `user_id` (str): The user's `user_id`.
+            user_id: The user's `user_id`.
 
         Returns:
             list[tuple[Channels]]: `Channels` table objects.
@@ -3104,12 +2067,8 @@ class DatabaseHandler(
         return channels_metadata
 
     def get_channels_names(self) -> list[str]:
-        """
-        Fetch a list of `channel_name`s from
+        """Fetch a list of `channel_name`s from
         the `channels` table in the database
-
-        Args:
-            `None`.
 
         Returns:
             list[str]: A list of `channel_name`s.
@@ -3124,15 +2083,11 @@ class DatabaseHandler(
         return [channel_name[0] for channel_name in channels_names]
 
     def create_new_channel(self, user_id: str, channel: Channels) -> None:
-        """
-        Create a new `channel` in the server
+        """Create a new `channel` in the server
 
         Args:
-            `user_id` (str): The user's `user_id` (The server owner have the right to create channels).
-            `channel` (Channels): A `Channels` object.
-
-        Returns:
-            `None`.
+            user_id: The user's `user_id` (The server owner have the right to create channels).
+            channel: A `Channels` object.
         """
         # A channel made without a category goes into the default one for its type ("Text Channels", "Voice
         # Channels" unless an admin renamed or removed them), so it can be grouped and collapsed with the rest.
@@ -3159,8 +2114,7 @@ class DatabaseHandler(
         )
 
     def get_channel_data(self, channel_id: str) -> Channels | None:
-        """
-        Fetch the metadata of a `channel` from
+        """Fetch the metadata of a `channel` from
         the `channels` table in the database
 
         Cached for ~5 minutes per channel_id. Every send_message,
@@ -3171,7 +2125,7 @@ class DatabaseHandler(
         across sessions without `DetachedInstanceError`.
 
         Args:
-            `channel_id` (str): The channel's `channel_id`.
+            channel_id: The channel's `channel_id`.
 
         Returns:
             Channels: A `Channels` table object.
@@ -3208,7 +2162,6 @@ class DatabaseHandler(
         return channel_metadata
 
     def get_first_public_channel(self) -> Channels | None:
-        """Get first public channel."""
         with self.database_session() as session:
             stmt = (
                 select(Channels)
@@ -3220,15 +2173,11 @@ class DatabaseHandler(
             return result[0] if result else None
 
     def delete_channel(self, channel_id: str) -> None:
-        """
-        Delete a `channel` from the `channels` table
+        """Delete a `channel` from the `channels` table
         in the database
 
         Args:
-            `channel_id` (str): The channel's `channel_id`.
-
-        Returns:
-            `None`.
+            channel_id: The channel's `channel_id`.
         """
         with self.database_session() as session:
             stmt = delete(Channels).where(Channels.channel_id == channel_id)
@@ -3294,15 +2243,11 @@ class DatabaseHandler(
         return channel
 
     def add_user_to_channel(self, to_add_user_id: str, channel_id: str) -> None:
-        """
-        Add a `user` to a private channel
+        """Add a `user` to a private channel
 
         Args:
-            `to_add_user_id` (str): The user's `user_id`.
-            `channel_id` (str): The channel's `channel_id`.
-
-        Returns:
-            `None`.
+            to_add_user_id: The user's `user_id`.
+            channel_id: The channel's `channel_id`.
         """
         with self.database_session() as session:
             session.execute(
@@ -3336,15 +2281,11 @@ class DatabaseHandler(
         )
 
     def remove_user_from_channel(self, to_remove_user_id: str, channel_id: str) -> None:
-        """
-        Remove a `user` from a private channel
+        """Remove a `user` from a private channel
 
         Args:
-            `to_remove_user_id` (str): The user's `user_id`.
-            `channel_id` (str): The channel's `channel_id`.
-
-        Returns:
-            `None`.
+            to_remove_user_id: The user's `user_id`.
+            channel_id: The channel's `channel_id`.
         """
         with self.database_session() as session:
             session.execute(
@@ -3682,10 +2623,10 @@ class DatabaseHandler(
         """The newest messages that have every word of the query, found through the GIN index.
 
         Args:
-            channel_id (str): The channel's id, or the conversation's.
-            query_text (str): What to look for. Only whole words match.
-            limit (int): How many to return at most (100 at most).
-            conversation (bool, optional): ``channel_id`` is a direct-message conversation's.
+            channel_id: The channel's id, or the conversation's.
+            query_text: What to look for. Only whole words match.
+            limit: How many to return at most (100 at most).
+            conversation: ``channel_id`` is a direct-message conversation's.
 
         Returns:
             list[tuple]: ``(message_row, user_row)`` pairs, newest first.
@@ -4457,11 +3398,10 @@ class DatabaseHandler(
             session.commit()
 
     def get_message_metadata(self, message_id: str) -> Messages | None:
-        """
-        Fetch the message's metadata based on its `message_id`
+        """Fetch the message's metadata based on its `message_id`
 
         Args:
-            message (str): The message's `message_id`.
+            message: The message's `message_id`.
 
         Returns:
             Messages | None: A `Messages` table object, it can be None if it doesn't exists.
@@ -4479,17 +3419,13 @@ class DatabaseHandler(
         return message_metadata
 
     def add_message_to_read_history(self, user_id: str, message_id: str) -> None:
-        """
-        Add a message to the `viewed_messages_ids` column in the `message_read_history`
+        """Add a message to the `viewed_messages_ids` column in the `message_read_history`
         table in the database
 
         Args:
-            auth_token (str): The user's `auth_token`.
-            channel_id (str): The channel's `channel_id`.
-            message_id (str): "The message's `message_id` that should added to the `viewed_messages_ids` column for this user.
-
-        Returns:
-            None.
+            auth_token: The user's `auth_token`.
+            channel_id: The channel's `channel_id`.
+            message_id: "The message's `message_id` that should added to the `viewed_messages_ids` column for this user.
         """
         updated_at = datetime.datetime.now(datetime.UTC)
         read_history_user_id = user_id
@@ -4632,16 +3568,12 @@ class DatabaseHandler(
         return added
 
     def delete_message(self, message_id: str, channel_id: str) -> None:
-        """
-        Delete a message from a channel, and remove this message's
+        """Delete a message from a channel, and remove this message's
         `message_id` from the `messages_ids` of this channel
 
         Args:
-            message_id (str): The message's `message_id`.
-            channel_id (str): The channel's `channel_id`.
-
-        Returns:
-            None.
+            message_id: The message's `message_id`.
+            channel_id: The channel's `channel_id`.
         """
         with self.database_session() as session:
             stmts = [
@@ -4665,14 +3597,10 @@ class DatabaseHandler(
             session.commit()
 
     def save_blocked_ip_to_blocked_ips(self, blocked_ip: BlockedIPS) -> None:
-        """
-        Saves a BlockedIPS object to the blocked_ips table.
+        """Saves a BlockedIPS object to the blocked_ips table.
 
         Args:
-            blocked_ip (BlockedIPS): A BlockedIPS object.
-
-        Returns:
-            None.
+            blocked_ip: A BlockedIPS object.
         """
         if self.check_is_ip_blocked(ip=blocked_ip.ip):
             return
@@ -4687,11 +3615,7 @@ class DatabaseHandler(
         self._invalidate_blocked_ip_cache(blocked_ip.ip)
 
     def fetch_blocked_ips(self) -> list[dict]:
-        """
-        Fetch a list of blocked ips from the blocked_ips table.
-
-        Args:
-            None.
+        """Fetch a list of blocked ips from the blocked_ips table.
 
         Returns:
             list[dict]: A list of dictionaries containing blocked IP data.
@@ -4727,8 +3651,7 @@ class DatabaseHandler(
         return blocked_ips
 
     def check_is_ip_blocked(self, ip: str) -> bool:
-        """
-        Checks if a raw IP addresses is already in the `blocked_ips` table.
+        """Checks if a raw IP addresses is already in the `blocked_ips` table.
 
         Per-IP cached for 60s. We cache BOTH the positive ("yes,
         blocked") and the negative ("no, clean") so that legitimate
@@ -4740,7 +3663,7 @@ class DatabaseHandler(
         within a minute even if invalidation gets skipped.
 
         Args:
-            ip (str): The raw ip address to check.
+            ip: The raw ip address to check.
 
         Returns:
             bool: True if the ip address is already blocked, otherwise False.
@@ -4767,8 +3690,7 @@ class DatabaseHandler(
         return is_blocked
 
     def increment_blocked_ip_attempt(self, ip: str) -> None:
-        """
-        Increment the rejection counter on an existing blocked IP.
+        """Increment the rejection counter on an existing blocked IP.
 
         Called from the rate-limit middleware every time a blocked IP
         makes another request and gets the 403. Best-effort — if the
@@ -4778,10 +3700,7 @@ class DatabaseHandler(
         up by audit accounting.
 
         Args:
-            ip (str): The raw ip address that was rejected.
-
-        Returns:
-            None.
+            ip: The raw ip address that was rejected.
         """
         try:
             from datetime import datetime
@@ -4805,13 +3724,12 @@ class DatabaseHandler(
     def delete_blocked_ip(
         self, blocked_ip: BlockedIPS | None = None, ip: str | None = None
     ) -> bool:
-        """
-        Deletes a blocked ip from the blocked_ips table, using either a BlockedIPS object or
+        """Deletes a blocked ip from the blocked_ips table, using either a BlockedIPS object or
         a raw ip address.
 
         Args:
-            blocked_ip (BlockedIPS): A BlockedIPS object.
-            ip (str): A raw ip address to delete from the database.
+            blocked_ip: A BlockedIPS object.
+            ip: A raw ip address to delete from the database.
 
         Returns:
             bool: True if the IP was deleted, False if not found or failed.
@@ -4836,14 +3754,10 @@ class DatabaseHandler(
         return deleted
 
     def create_server_row(self, server: Server) -> None:
-        """
-        Creates a row in the server table.
+        """Creates a row in the server table.
 
         Args:
-            server (Server): The server object to create.
-
-        Returns:
-            None.
+            server: The server object to create.
         """
         with self.database_session() as session:
             session.add(server)
@@ -4880,17 +3794,13 @@ class DatabaseHandler(
         self._invalidate_server_cache()
 
     def get_server(self) -> Server:
-        """
-        Fetches the server row from the server table.
+        """Fetches the server row from the server table.
 
         Memcache fast-path: the server row is a singleton that
         changes only when an operator runs `pufferblow setup
         --update-server`, but it's read on every dashboard load and
         every channel-list request. Caching it with the default TTL
         cuts those reads to about one per minute per worker.
-
-        Args:
-            None.
 
         Returns:
             Server: A server table row object.
@@ -4923,11 +3833,7 @@ class DatabaseHandler(
         return server
 
     def get_server_id(self) -> str:
-        """
-        Fetches the server id.
-
-        Args:
-            None.
+        """Fetches the server id.
 
         Returns:
             str: The server's id.
@@ -4937,11 +3843,7 @@ class DatabaseHandler(
         return str(server.server_id)
 
     def get_server_members_count(self) -> int:
-        """
-        Fetches the members_count row from the server table.
-
-        Args:
-            None.
+        """Fetches the members_count row from the server table.
 
         Returns:
             int: members_count value.
@@ -4951,14 +3853,10 @@ class DatabaseHandler(
         return server.members_count
 
     def update_server_members_count(self, n: int) -> None:
-        """
-        Update the members_count column in the server table.
+        """Update the members_count column in the server table.
 
         Args:
-            n (int): By how much should members_count be increased (can be negative in case of decrease).
-
-        Returns:
-            None.
+            n: By how much should members_count be increased (can be negative in case of decrease).
         """
         current_members_count = self.get_server_members_count()
 
@@ -4970,8 +3868,7 @@ class DatabaseHandler(
         self._invalidate_server_cache()
 
     def get_server_settings(self) -> ServerSettings | None:
-        """
-        Fetches the server settings row from the server_settings table.
+        """Fetches the server settings row from the server_settings table.
 
         Cached with a two-tier strategy: the in-process LRU absorbs
         >99% of reads (this is hit by `RateLimitingMiddleware` on
@@ -4982,9 +3879,6 @@ class DatabaseHandler(
         ~5 seconds for the worker that did the write — its own
         in-process tier carries the old value until then; acceptable
         for a settings change that is itself rare and operator-driven).
-
-        Args:
-            None.
 
         Returns:
             ServerSettings: A server settings table row object.
@@ -5039,15 +3933,11 @@ class DatabaseHandler(
         return server_settings
 
     def update_server_settings(self, settings_updates: dict) -> None:
-        """
-        Update specific server settings in the server_settings table.
+        """Update specific server settings in the server_settings table.
 
         Args:
-            settings_updates (dict): Dictionary of field names to new values.
+            settings_updates: Dictionary of field names to new values.
                                    Keys should match ServerSettings column names.
-
-        Returns:
-            None.
         """
         if not settings_updates:
             return
@@ -5067,229 +3957,27 @@ class DatabaseHandler(
         logger.info(f"Server settings updated: {list(settings_updates.keys())}")
 
     def initialize_default_roles_and_privileges(self) -> None:
-        """
-        Initialize the built-in role and privilege catalog.
-
-        Args:
-            None.
-
-        Returns:
-            None.
-        """
-        # Default privileges data
-        default_privileges = [
-            # Channel Management
-            {
-                "id": "create_channels",
-                "name": "Create Channels",
-                "category": "channel_management",
-            },
-            {
-                "id": "delete_channels",
-                "name": "Delete Channels",
-                "category": "channel_management",
-            },
-            {
-                "id": "edit_channels",
-                "name": "Edit Channels",
-                "category": "channel_management",
-            },
-            {
-                "id": "manage_channel_users",
-                "name": "Manage Channel Users",
-                "category": "channel_management",
-            },
-            {
-                "id": "view_private_channels",
-                "name": "View Private Channels",
-                "category": "channel_management",
-            },
-            # Message Management
-            {
-                "id": "send_messages",
-                "name": "Send Messages",
-                "category": "message_management",
-            },
-            {
-                "id": "delete_messages",
-                "name": "Delete Messages",
-                "category": "message_management",
-            },
-            # Server Management
-            {
-                "id": "manage_server_settings",
-                "name": "Manage Server Settings",
-                "category": "server_management",
-            },
-            {
-                "id": "manage_server_privileges",
-                "name": "Manage Roles",
-                "category": "server_management",
-            },
-            {
-                "id": "manage_storage",
-                "name": "Manage Storage",
-                "category": "server_management",
-            },
-            {
-                "id": "view_server_stats",
-                "name": "View Server Stats",
-                "category": "server_management",
-            },
-            # Moderation
-            {"id": "ban_users", "name": "Ban Users", "category": "moderation"},
-            {"id": "mute_users", "name": "Mute Users", "category": "moderation"},
-            {
-                "id": "moderate_content",
-                "name": "Moderate Content",
-                "category": "moderation",
-            },
-            {
-                "id": "view_audit_logs",
-                "name": "View Audit Logs",
-                "category": "moderation",
-            },
-            {
-                "id": "manage_blocked_ips",
-                "name": "Manage Blocked IPs",
-                "category": "moderation",
-            },
-            # Storage Management
-            {
-                "id": "upload_files",
-                "name": "Upload Files",
-                "category": "storage_management",
-            },
-            {
-                "id": "delete_files",
-                "name": "Delete Files",
-                "category": "storage_management",
-            },
-            {
-                "id": "view_files",
-                "name": "View Files",
-                "category": "storage_management",
-            },
-            {
-                "id": "manage_background_tasks",
-                "name": "Manage Background Tasks",
-                "category": "server_management",
-            },
-            # Sticker library management. Distinct from ``upload_files``
-            # (which is broadly granted to every regular user so they
-            # can attach files to messages); ``manage_stickers`` gates
-            # the curated, instance-wide sticker library that everyone
-            # shares — only admins / owner should be touching it.
-            {
-                "id": "manage_stickers",
-                "name": "Manage Stickers",
-                "category": "server_management",
-            },
-            # Who comes in: invitation codes, and approving requests to join.
-            {
-                "id": "manage_invites",
-                "name": "Manage Invitation Codes",
-                "category": "moderation",
-            },
-            {
-                "id": "manage_join_requests",
-                "name": "Manage Join Requests",
-                "category": "moderation",
-            },
-            {"id": "kick_users", "name": "Kick Users", "category": "moderation"},
-        ]
-
-        # Default roles data
-        default_roles = [
-            {
-                "id": "owner",
-                "name": "Server Owner",
-                "privileges": [
-                    # All privileges for owner
-                    "create_channels",
-                    "delete_channels",
-                    "edit_channels",
-                    "manage_channel_users",
-                    "view_private_channels",
-                    "send_messages",
-                    "delete_messages",
-                    "manage_server_settings",
-                    "manage_server_privileges",
-                    "manage_storage",
-                    "view_server_stats",
-                    "ban_users",
-                    "mute_users",
-                    "moderate_content",
-                    "view_audit_logs",
-                    "manage_blocked_ips",
-                    "upload_files",
-                    "delete_files",
-                    "view_files",
-                    "manage_background_tasks",
-                    "manage_stickers",
-                    "manage_invites",
-                    "manage_join_requests",
-                    "kick_users",
-                ],
-            },
-            {
-                "id": "moderator",
-                "name": "Moderator",
-                "privileges": [
-                    # Moderation and basic management
-                    "create_channels",
-                    "edit_channels",
-                    "manage_channel_users",
-                    "send_messages",
-                    "delete_messages",
-                    "view_private_channels",
-                    "ban_users",
-                    "mute_users",
-                    "moderate_content",
-                    "upload_files",
-                    "manage_invites",
-                    "manage_join_requests",
-                    "kick_users",
-                ],
-            },
-            {
-                "id": "user",
-                "name": "Regular User",
-                "privileges": [
-                    # Basic user privileges
-                    "send_messages",
-                    "upload_files",
-                ],
-            },
-        ]
-
+        """Write the built-in roles and privileges into a database that has none."""
         with self.database_session() as session:
-            existing_privileges_count = session.query(Privileges).count()
-            existing_roles_count = session.query(Roles).count()
-
-            if existing_privileges_count > 0 or existing_roles_count > 0:
+            if session.query(Privileges).count() or session.query(Roles).count():
                 logger.info(
                     "Default roles/privileges already exist, skipping initialization"
                 )
                 return
 
-            for privilege_data in default_privileges:
-                privilege = Privileges(
-                    privilege_id=privilege_data["id"],
-                    privilege_name=privilege_data["name"],
-                    category=privilege_data["category"],
+            for category, privileges in default_roles.PRIVILEGES.items():
+                session.add_all(
+                    Privileges(
+                        privilege_id=privilege_id,
+                        privilege_name=name,
+                        category=category,
+                    )
+                    for privilege_id, name in privileges.items()
                 )
-                session.add(privilege)
-
-            # Add all roles
-            for role_data in default_roles:
-                role = Roles(
-                    role_id=role_data["id"],
-                    role_name=role_data["name"],
-                    privileges_ids=role_data["privileges"],
-                )
-                session.add(role)
-
+            session.add_all(
+                Roles(role_id=role_id, role_name=name, privileges_ids=privileges)
+                for role_id, (name, privileges) in default_roles.ROLES.items()
+            )
             session.commit()
             logger.info("Default roles and privileges initialized successfully")
 
@@ -5346,18 +4034,17 @@ class DatabaseHandler(
         alias: str | None = None,
         kind: str = "sticker",
     ) -> str:
-        """
-        Add a sticker (or, with ``kind="emoji"``, a custom emoji) to the server catalog if it doesn't already exist.
+        """Add a sticker (or, with ``kind="emoji"``, a custom emoji) to the server catalog if it doesn't already exist.
 
         Args:
-            sticker_url (str): The storage URL of the sticker.
-            filename (str): Original filename of the sticker.
-            uploaded_by (uuid.UUID): User ID of who uploaded it.
-            display_name (str, optional): User-facing label for the
+            sticker_url: The storage URL of the sticker.
+            filename: Original filename of the sticker.
+            uploaded_by: User ID of who uploaded it.
+            display_name: User-facing label for the
                 sticker. Falls back to the filename without its
                 extension when not provided — gives a clean default
                 without the admin having to type anything.
-            alias (str, optional): Optional ``:shortcode:``-style
+            alias: Optional ``:shortcode:``-style
                 handle. Unique per instance; passing a duplicate raises.
 
         Returns:
@@ -5480,13 +4167,12 @@ class DatabaseHandler(
     def add_gif_to_catalog(
         self, gif_url: str, filename: str, uploaded_by: uuid.UUID
     ) -> str:
-        """
-        Add a GIF to the server catalog if it doesn't already exist.
+        """Add a GIF to the server catalog if it doesn't already exist.
 
         Args:
-            gif_url (str): The storage URL of the GIF
-            filename (str): Original filename of the GIF
-            uploaded_by (uuid.UUID): User ID of who uploaded it
+            gif_url: The storage URL of the GIF
+            filename: Original filename of the GIF
+            uploaded_by: User ID of who uploaded it
 
         Returns:
             str: The GIF ID
@@ -5512,11 +4198,10 @@ class DatabaseHandler(
         return gif_id
 
     def get_sticker_by_url(self, sticker_url: str) -> ServerStickers | None:
-        """
-        Get a sticker by its URL.
+        """Get a sticker by its URL.
 
         Args:
-            sticker_url (str): The sticker URL
+            sticker_url: The sticker URL
 
         Returns:
             ServerStickers | None: The sticker object if found
@@ -5529,11 +4214,10 @@ class DatabaseHandler(
             return result[0] if result else None
 
     def get_gif_by_url(self, gif_url: str) -> ServerGIFs | None:
-        """
-        Get a GIF by its URL.
+        """Get a GIF by its URL.
 
         Args:
-            gif_url (str): The GIF URL
+            gif_url: The GIF URL
 
         Returns:
             ServerGIFs | None: The GIF object if found
@@ -5544,11 +4228,10 @@ class DatabaseHandler(
             return result[0] if result else None
 
     def increment_sticker_usage(self, sticker_id: str) -> None:
-        """
-        Increment the usage count of a sticker.
+        """Increment the usage count of a sticker.
 
         Args:
-            sticker_id (str): The sticker ID
+            sticker_id: The sticker ID
         """
         with self.database_session() as session:
             stmt = (
@@ -5563,11 +4246,10 @@ class DatabaseHandler(
             session.commit()
 
     def increment_gif_usage(self, gif_id: str) -> None:
-        """
-        Increment the usage count of a GIF.
+        """Increment the usage count of a GIF.
 
         Args:
-            gif_id (str): The GIF ID
+            gif_id: The GIF ID
         """
         import datetime
 
@@ -5628,12 +4310,11 @@ class DatabaseHandler(
             return [s[0].to_dict() for s in stickers]
 
     def list_server_gifs(self, limit: int = 50, offset: int = 0) -> list[dict]:
-        """
-        List server GIFs ordered by usage count.
+        """List server GIFs ordered by usage count.
 
         Args:
-            limit (int): Maximum number of GIFs to return
-            offset (int): Offset for pagination
+            limit: Maximum number of GIFs to return
+            offset: Offset for pagination
 
         Returns:
             list[dict]: List of GIF dictionaries
@@ -5667,11 +4348,10 @@ class DatabaseHandler(
     # =========================================================================
 
     def create_ping(self, ping: Pings) -> Pings:
-        """
-        Persist a new Ping record.
+        """Persist a new Ping record.
 
         Args:
-            ping (Pings): A fully-populated Pings ORM object.
+            ping: A fully-populated Pings ORM object.
 
         Returns:
             Pings: The persisted object (same reference, after commit).
@@ -5683,11 +4363,10 @@ class DatabaseHandler(
         return ping
 
     def get_ping(self, ping_id: str) -> Pings | None:
-        """
-        Fetch a single ping by its primary key.
+        """Fetch a single ping by its primary key.
 
         Args:
-            ping_id (str): UUID string of the ping.
+            ping_id: UUID string of the ping.
 
         Returns:
             Pings | None: The matching record or None.
@@ -5703,11 +4382,10 @@ class DatabaseHandler(
             return result[0] if result else None
 
     def get_ping_by_activity_uri(self, activity_uri: str) -> Pings | None:
-        """
-        Fetch a ping by its outgoing ActivityPub activity URI.
+        """Fetch a ping by its outgoing ActivityPub activity URI.
 
         Args:
-            activity_uri (str): The ActivityPub activity URI.
+            activity_uri: The ActivityPub activity URI.
 
         Returns:
             Pings | None: Matching ping or None.
@@ -5720,11 +4398,10 @@ class DatabaseHandler(
     def get_ping_by_original_activity_uri(
         self, original_activity_uri: str
     ) -> Pings | None:
-        """
-        Fetch a receiver-side ping record by the original sender's activity URI.
+        """Fetch a receiver-side ping record by the original sender's activity URI.
 
         Args:
-            original_activity_uri (str): The sender's ActivityPub Ping activity URI.
+            original_activity_uri: The sender's ActivityPub Ping activity URI.
 
         Returns:
             Pings | None: Matching ping or None.
@@ -5746,17 +4423,16 @@ class DatabaseHandler(
         instance_latency_ms: int | None = None,
         metadata_json: dict | None = None,
     ) -> Pings | None:
-        """
-        Update the status (and optional fields) of a ping record.
+        """Update the status (and optional fields) of a ping record.
 
         Args:
-            ping_id (str): UUID of the ping.
-            status (str): New status string.
-            latency_ms (int | None): Round-trip latency in ms.
-            acked_at (datetime | None): Timestamp when ack was received.
-            instance_http_status (int | None): HTTP status for instance pings.
-            instance_latency_ms (int | None): Network latency for instance pings.
-            metadata_json (dict | None): Optional extra metadata to merge.
+            ping_id: UUID of the ping.
+            status: New status string.
+            latency_ms: Round-trip latency in ms.
+            acked_at: Timestamp when ack was received.
+            instance_http_status: HTTP status for instance pings.
+            instance_latency_ms: Network latency for instance pings.
+            metadata_json: Optional extra metadata to merge.
 
         Returns:
             Pings | None: The updated record or None if not found.
@@ -5796,14 +4472,13 @@ class DatabaseHandler(
         page: int = 1,
         per_page: int = 20,
     ) -> list[Pings]:
-        """
-        Fetch paginated ping history for a user.
+        """Fetch paginated ping history for a user.
 
         Args:
-            user_id (str): The user's UUID string.
-            direction (str): "sent" | "received" | "both".
-            page (int): 1-based page number.
-            per_page (int): Records per page (max 50).
+            user_id: The user's UUID string.
+            direction: "sent" | "received" | "both".
+            page: 1-based page number.
+            per_page: Records per page (max 50).
 
         Returns:
             list[Pings]: List of matching Pings records.
@@ -5848,11 +4523,10 @@ class DatabaseHandler(
             return [row[0] for row in rows]
 
     def get_pending_pings_for_user(self, user_id: str) -> list[Pings]:
-        """
-        Return all pings in "sent" or "delivered" status directed at user_id.
+        """Return all pings in "sent" or "delivered" status directed at user_id.
 
         Args:
-            user_id (str): The recipient's UUID string.
+            user_id: The recipient's UUID string.
 
         Returns:
             list[Pings]: Unacknowledged pings for the user.
@@ -5873,11 +4547,10 @@ class DatabaseHandler(
             return [row[0] for row in rows]
 
     def get_ping_stats(self, user_id: str) -> dict:
-        """
-        Aggregate ping statistics for a user.
+        """Aggregate ping statistics for a user.
 
         Args:
-            user_id (str): The user's UUID string.
+            user_id: The user's UUID string.
 
         Returns:
             dict: Stats including counts, avg latency, and type breakdown.
@@ -5942,12 +4615,11 @@ class DatabaseHandler(
         }
 
     def delete_ping(self, ping_id: str, user_id: str) -> bool:
-        """
-        Delete a ping record if the caller is the sender or recipient.
+        """Delete a ping record if the caller is the sender or recipient.
 
         Args:
-            ping_id (str): UUID of the ping to delete.
-            user_id (str): UUID of the requesting user.
+            ping_id: UUID of the ping to delete.
+            user_id: UUID of the requesting user.
 
         Returns:
             bool: True if deleted, False if not found or unauthorized.

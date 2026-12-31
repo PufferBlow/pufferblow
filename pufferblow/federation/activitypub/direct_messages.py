@@ -396,7 +396,6 @@ class DirectMessageMixin:
         }
 
     async def _handle_create(self, request: PostMessage, base_url: str) -> dict:
-        """Handle create."""
         remote_actor_uri = request.author
         remote_object_uri = request.object_id
         if request.attributed_to != remote_actor_uri or (

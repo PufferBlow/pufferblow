@@ -11,7 +11,6 @@ from pufferblow.database.tables.uuid_type import SA_UUID
 
 
 class DecentralizedAuthChallenge(Base):
-    """DecentralizedAuthChallenge class."""
 
     __tablename__ = "decentralized_auth_challenges"
 
@@ -36,7 +35,6 @@ class DecentralizedAuthChallenge(Base):
 
 
 class DecentralizedNodeSession(Base):
-    """DecentralizedNodeSession class."""
 
     __tablename__ = "decentralized_node_sessions"
 

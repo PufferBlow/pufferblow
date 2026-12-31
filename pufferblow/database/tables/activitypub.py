@@ -19,7 +19,6 @@ from pufferblow.database.tables.uuid_type import SA_UUID
 
 
 class ActivityPubActor(Base):
-    """ActivityPubActor class."""
 
     __tablename__ = "activitypub_actors"
 
@@ -63,7 +62,6 @@ class ActivityPubActor(Base):
 
 
 class ActivityPubFollow(Base):
-    """ActivityPubFollow class."""
 
     __tablename__ = "activitypub_follows"
     __table_args__ = (
@@ -114,7 +112,6 @@ class ActivityPubFollow(Base):
 
 
 class ActivityPubInboxActivity(Base):
-    """ActivityPubInboxActivity class."""
 
     __tablename__ = "activitypub_inbox_activities"
 
@@ -152,7 +149,6 @@ class ActivityPubInboxActivity(Base):
 
 
 class ActivityPubOutboxActivity(Base):
-    """ActivityPubOutboxActivity class."""
 
     __tablename__ = "activitypub_outbox_activities"
 

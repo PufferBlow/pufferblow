@@ -75,7 +75,6 @@ class ServerState:
 async def parse_upload_auth_form(
     auth_token: str = Form(..., description="User's authentication token"),
 ) -> UploadAuthForm:
-    """Parse upload auth form."""
     return UploadAuthForm(auth_token=auth_token)
 
 
