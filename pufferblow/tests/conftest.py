@@ -3,11 +3,13 @@ import uuid
 from dataclasses import dataclass
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from pufferblow.api.api import api
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.cache.memcache import get_cache, get_local_cache
+from pufferblow.core.config.config_model import Config
 from pufferblow.tests import postgres
 
 # So that no key file is made in the home directory of whoever runs the tests.
@@ -79,15 +81,21 @@ def _test_databases():
 def empty_cache() -> None:
     """Forget everything in memcached and in this process."""
     get_local_cache().clear()
-    cache = get_cache(api_initializer.config) if api_initializer.config else None
-    if cache is not None:
-        cache.flush()
+    get_cache(api_initializer.config or Config()).flush()
 
 
 @pytest.fixture
 def database_uri(schema_template) -> str:
     """A new database with every table and no rows."""
     return postgres.create_database(template=schema_template)
+
+
+@pytest.fixture
+def blank_engine():
+    """A database with nothing in it, for trying an upgrade step on tables as they used to be."""
+    engine = sa.create_engine(postgres.create_database())
+    yield engine
+    engine.dispose()
 
 
 @pytest.fixture

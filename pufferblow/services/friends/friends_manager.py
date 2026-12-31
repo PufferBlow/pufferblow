@@ -88,18 +88,7 @@ class FriendsManager:
         return session.execute(stmt).scalar_one_or_none()
 
     def _normalize_user_id(self, value):
-        """Coerce a user_id input to the right type for the engine.
-
-        Postgres uses native UUID; SQLite (the test harness) uses
-        String(36). The columns declare both via `with_variant`, so
-        callers can pass a string in either case — we only need to
-        produce a `uuid.UUID` on Postgres.
-        """
-        is_sqlite = str(self.database_handler.database_engine.url).startswith(
-            "sqlite://"
-        )
-        if is_sqlite:
-            return str(value)
+        """Coerce a user_id input to a `uuid.UUID`."""
         if isinstance(value, uuid.UUID):
             return value
         try:

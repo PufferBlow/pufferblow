@@ -26,7 +26,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Index, String
+from sqlalchemy import DateTime, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pufferblow.database.tables.declarative_base import Base
@@ -47,13 +47,13 @@ class FriendRequestBlocks(Base):
     )
 
     blocker_id: Mapped[UUID] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="CASCADE"),
         primary_key=True,
         nullable=False,
     )
     blocked_id: Mapped[UUID] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="CASCADE"),
         primary_key=True,
         nullable=False,

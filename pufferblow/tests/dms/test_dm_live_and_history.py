@@ -1,7 +1,7 @@
 """DMs for protocol-v1 clients: per-user frames arrive as v1 events, and history
 pages come newest first.
 
-Builds a DatabaseHandler against a throwaway SQLite file instead of the full app
+Builds a DatabaseHandler against a database of its own instead of the full app
 (see test_31 for why the TestClient fixture is avoided).
 """
 
@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import os
-import tempfile
 import uuid
 
 import pytest
@@ -24,6 +22,7 @@ from pufferblow.realtime.websocket_manager import (
     WebSocketsManager,
     as_protocol_event,
 )
+from pufferblow.tests.users_rows import add_user
 
 # ── v1 events for per-user frames ────────────────────────────────
 
@@ -91,25 +90,19 @@ def test_broadcast_to_user_sends_a_v1_event_to_each_of_that_user_s_sessions():
 
 
 @pytest.fixture
-def db():
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
-    tmp.close()
-    engine = sqlalchemy.create_engine(f"sqlite:///{tmp.name}")
+def db(database_uri):
     handler = DatabaseHandler(
-        database_engine=engine, encrypt_manager=Encrypt(), config=Config()
+        database_engine=sqlalchemy.create_engine(database_uri),
+        encrypt_manager=Encrypt(),
+        config=Config(),
     )
     yield handler
     handler.database_engine.dispose()
-    try:
-        if os.path.exists(tmp.name):
-            os.unlink(tmp.name)
-    except PermissionError:
-        pass
 
 
 def test_dm_history_pages_newest_first_each_page_oldest_first(db):
     start = datetime.datetime(2030, 1, 1, tzinfo=datetime.UTC)
-    sender = str(uuid.uuid4())
+    sender = str(add_user(db))
     ids = []
     with db.database_session() as session:
         for minute in range(5):

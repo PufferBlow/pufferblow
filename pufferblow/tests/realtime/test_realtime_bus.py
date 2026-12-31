@@ -246,12 +246,7 @@ def test_settings_and_blocked_addresses_are_forgotten_too():
     assert handler.calls == [("settings",), ("ip", "10.0.0.9")]
 
 
-def test_the_trigger_installer_leaves_other_databases_alone_and_covers_the_tables_that_matter():
-    import sqlalchemy as sa
-
-    engine = sa.create_engine("sqlite://")
-    with engine.begin() as connection:
-        bus_setup.apply(connection)  # no error, nothing to do
+def test_the_triggers_cover_the_tables_that_matter():
     assert {t for t, _, _ in bus_setup.TRIGGERS} == {
         "users",
         "roles",

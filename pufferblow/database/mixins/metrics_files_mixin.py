@@ -22,7 +22,7 @@ from pufferblow.database.tables.users import Users
 class DatabaseMetricsFilesMixin:
     @staticmethod
     def _coerce_datetime(value: datetime.datetime | str | None) -> datetime.datetime:
-        """Normalize timestamps so SQLite-backed tests receive real datetime objects."""
+        """Normalize timestamps to real datetime objects."""
         if isinstance(value, datetime.datetime):
             return value
 
@@ -769,8 +769,6 @@ class DatabaseMetricsFilesMixin:
         ``None`` clears the column — used by the AVIF optimization
         pass when the original hash is replaced, so the stale
         pointer doesn't linger.
-
-        No-op on SQLite (file_objects isn't materialized there).
         """
         with self.database_session() as session:
             stmt = (

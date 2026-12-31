@@ -156,9 +156,7 @@ class APIInitializer:
         self.encrypt_manager = Encrypt()
         self.load_database(database_uri=resolved_database_uri)
 
-        database_uri_check = str(self.database_handler.database_engine.url)
-        if not database_uri_check.startswith("sqlite://"):
-            self.database_handler.initialize_default_data()
+        self.database_handler.initialize_default_data()
 
         self.server_manager = ServerManager(database_handler=self.database_handler)
         self.auth_token_manager = AuthTokenManager(
@@ -322,13 +320,8 @@ class APIInitializer:
         # the worker that accepted it); the per-principal bucket moves to a
         # memcache-backed counter so a principal spread across workers can't
         # multiply its command budget — same fix `RateLimitingMiddleware`
-        # already applies to HTTP. SQLite (test harness) keeps the in-process
-        # default so existing tests stay deterministic without a memcached
-        # daemon.
-        is_sqlite = str(self.database_handler.database_engine.url).startswith(
-            "sqlite://"
-        )
-        principal_limiter = None if is_sqlite else MemcacheRateLimiter(self.config)
+        # already applies to HTTP.
+        principal_limiter = MemcacheRateLimiter(self.config)
 
         policy = message_policy(
             self.database_handler, self.storage_manager, self.config

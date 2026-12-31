@@ -1,12 +1,8 @@
 """Tests for HTTP Signatures, NodeInfo, and the followers/following/outbox
 collection wrappers added to ActivityPub federation.
 
-Follows the same philosophy as test_26_activitypub_reliability.py: the
-TestClient fixture hangs in this environment, and the ActivityPub DB tables
-are Postgres-only (excluded from the SQLite test harness — see
-`postgresql_only_tables` in database_handler.py), so everything here is a
-direct unit test against the manager/route functions with lightweight fakes
-rather than a full app boot or a real ActivityPubFollow row.
+Everything here is a direct unit test against the manager and route functions with lightweight fakes, rather than a
+full app boot or a real ActivityPubFollow row.
 """
 
 from __future__ import annotations

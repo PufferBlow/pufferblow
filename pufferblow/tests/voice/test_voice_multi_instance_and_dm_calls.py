@@ -6,7 +6,7 @@ that fixture calls `api_initializer.load_objects()`, which constructs a
 `libmagic` binding) can crash the interpreter outright. Nothing under test
 here touches storage, so these tests build only the pieces they need
 (`DatabaseHandler`, `VoiceSessionManager`, `DmCallManager`, `FriendsManager`)
-directly against a throwaway SQLite file, the same way
+directly against a database of its own, the same way
 `test_28_activitypub_signatures_and_collections.py` avoids the full
 bootstrap for activitypub-manager-only tests.
 """
@@ -14,8 +14,6 @@ bootstrap for activitypub-manager-only tests.
 from __future__ import annotations
 
 import datetime
-import os
-import tempfile
 import uuid
 
 import pytest
@@ -33,6 +31,7 @@ from pufferblow.services.auth.auth_token_manager import AuthTokenManager
 from pufferblow.services.channels.channels_manager import ChannelsManager
 from pufferblow.services.friends.friends_manager import FriendsManager
 from pufferblow.tests.dms.dm_call_helpers import age_cooldown
+from pufferblow.tests.users_rows import add_user
 from pufferblow.voice.dm_call_manager import (
     MAX_SIGNAL_BYTES,
     CallBusy,
@@ -42,25 +41,14 @@ from pufferblow.voice.voice_session_manager import VoiceSessionManager
 
 
 @pytest.fixture
-def db():
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
-    tmp.close()
-    engine = sqlalchemy.create_engine(f"sqlite:///{tmp.name}")
+def db(database_uri):
     handler = DatabaseHandler(
-        database_engine=engine, encrypt_manager=Encrypt(), config=Config()
+        database_engine=sqlalchemy.create_engine(database_uri),
+        encrypt_manager=Encrypt(),
+        config=Config(),
     )
     yield handler
-    # Windows keeps the sqlite file handle open via the connection pool
-    # until the engine is disposed; unlinking first (as the `client`
-    # fixture in conftest.py does) races that and intermittently raises
-    # PermissionError here. Dispose first, and tolerate failure either way
-    # since this is OS temp-file cleanup, not part of what's under test.
     handler.database_engine.dispose()
-    try:
-        if os.path.exists(tmp.name):
-            os.unlink(tmp.name)
-    except PermissionError:
-        pass
 
 
 @pytest.fixture
@@ -298,7 +286,7 @@ def test_reject_notifies_caller_and_clears_call(dm_calls):
 
 
 def test_blocked_callee_rejects_invite(db, dm_calls):
-    carol, dave = _new_user_id(), _new_user_id()
+    carol, dave = str(add_user(db)), str(add_user(db))
     with db.database_session() as session:
         session.add(FriendRequestBlocks(blocker_id=carol, blocked_id=dave))
         session.commit()

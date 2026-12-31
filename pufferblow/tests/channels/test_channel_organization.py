@@ -500,7 +500,7 @@ def test_a_pin_is_announced_and_an_unpin_too(client: TestClient):
     ]
 
 
-def test_the_migration_adds_the_columns_to_an_older_channels_table():
+def test_the_migration_adds_the_columns_to_an_older_channels_table(blank_engine):
     import importlib.util
     from pathlib import Path
 
@@ -519,8 +519,7 @@ def test_the_migration_adds_the_columns_to_an_older_channels_table():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    engine = sa.create_engine("sqlite://")
-    with engine.begin() as connection:
+    with blank_engine.begin() as connection:
         connection.execute(
             sa.text(
                 "CREATE TABLE channels (channel_id VARCHAR PRIMARY KEY, channel_name VARCHAR)"

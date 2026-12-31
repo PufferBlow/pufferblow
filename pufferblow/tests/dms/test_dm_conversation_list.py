@@ -4,26 +4,11 @@ from __future__ import annotations
 
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.database.mixins.dm_members_mixin import DmConversationMembers
-
-
-@pytest.fixture(autouse=True)
-def _activitypub_tables(client):
-    # create_all cannot build the whole schema on sqlite; direct messages need these.
-    import pufferblow.database.tables.activitypub  # noqa: F401
-    from pufferblow.database.tables.declarative_base import Base
-
-    Base.metadata.create_all(
-        api_initializer.database_handler.database_engine,
-        tables=[
-            t for t in Base.metadata.sorted_tables if t.name.startswith("activitypub")
-        ],
-    )
 
 
 def _user(name: str):

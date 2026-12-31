@@ -124,7 +124,7 @@ def _retry_on_disconnect(
 
 
 def _as_uuid(value):
-    """``value`` as a ``uuid.UUID``: the ``users.user_id`` column is a UUID, and SQLite will not bind a plain string to it."""
+    """``value`` as a ``uuid.UUID``: the ``users.user_id`` column is a UUID."""
     import uuid as _uuid
 
     return value if isinstance(value, _uuid.UUID) else _uuid.UUID(str(value))
@@ -165,10 +165,6 @@ class DatabaseHandler(
 
         self.setup_tables(base=Base)
 
-    def _is_sqlite(self) -> bool:
-        """Return True when the active engine is SQLite."""
-        return str(self.database_engine.url).startswith("sqlite://")
-
     def check_connection(self) -> tuple[bool, str | None]:
         """Live connectivity probe: can we actually reach the database right now?
 
@@ -201,19 +197,13 @@ class DatabaseHandler(
         Cold mutations (admin actions, federated rewrites) rely on
         the TTL alone — calling invalidate everywhere would be
         defensive but the staleness window is bounded and harmless.
-
-        No-op on SQLite to match the get_user fast-path skip.
         """
-        if self._is_sqlite():
-            return
         from pufferblow.core.cache.memcache import get_cache, user_key
 
         get_cache(self.config).delete(user_key(str(user_id)))
 
     def _invalidate_server_cache(self) -> None:
         """Drop the cached singleton Server row after a mutation."""
-        if self._is_sqlite():
-            return
         from pufferblow.core.cache.memcache import get_cache, server_key
 
         get_cache(self.config).delete(server_key())
@@ -226,8 +216,6 @@ class DatabaseHandler(
         tiers fall through to memcache (which we just emptied) on
         their next read, within their 5-second TTL.
         """
-        if self._is_sqlite():
-            return
         from pufferblow.core.cache.memcache import (
             get_cache,
             get_local_cache,
@@ -246,16 +234,12 @@ class DatabaseHandler(
         so a manual unblock takes effect on the next request, not
         after the 60s TTL.
         """
-        if self._is_sqlite():
-            return
         from pufferblow.core.cache.memcache import blocked_ip_key, get_cache
 
         get_cache(self.config).delete(blocked_ip_key(ip))
 
     def _invalidate_channel_cache(self, channel_id: str) -> None:
         """Drop the cached `Channels` row after a mutation."""
-        if self._is_sqlite():
-            return
         from pufferblow.core.cache.memcache import channel_key, get_cache
 
         get_cache(self.config).delete(channel_key(str(channel_id)))
@@ -268,8 +252,6 @@ class DatabaseHandler(
         user — see `update_role`), the role_id here is already known
         exactly, so invalidating it is a single cheap delete.
         """
-        if self._is_sqlite():
-            return
         from pufferblow.core.cache.memcache import get_cache, role_key
 
         get_cache(self.config).delete(role_key(str(role_id)))
@@ -280,8 +262,6 @@ class DatabaseHandler(
         Called from anything that mutates the user's `roles_ids` or
         the privilege catalog inside one of those roles.
         """
-        if self._is_sqlite():
-            return
         from pufferblow.core.cache.memcache import get_cache, user_privileges_key
 
         get_cache(self.config).delete(user_privileges_key(str(user_id)))
@@ -296,7 +276,6 @@ class DatabaseHandler(
         Returns:
             `None`.
         """
-        is_sqlite = self._is_sqlite()
 
         # Test the connection first
         try:
@@ -306,50 +285,17 @@ class DatabaseHandler(
             logger.error(f"Database connection failed: {e}")
             raise
 
-        if is_sqlite:
-            logger.debug("Setting up SQLite tables for testing")
-            # For SQLite tests, exclude PostgreSQL-specific tables and tables with unsupported features.
-            postgresql_only_tables = {
-                ServerSettings.__tablename__,
-                # Chart data table uses advanced date functions that SQLite doesn't handle well
-                "chart_data",
-                # Tables with UUID columns that SQLite doesn't handle properly for tests
-                "server_stickers",
-                "server_gifs",
-                "activitypub_actors",
-                "activitypub_follows",
-                "activitypub_inbox_activities",
-                "activitypub_outbox_activities",
-                # Note: 'users' table is now included for basic user operations with datetime compatibility
-                # Note: 'blocked_ips' table is included for basic functionality
-            }
-            tables_to_create = [
-                table
-                for table in base.metadata.sorted_tables
-                if table.name not in postgresql_only_tables
-            ]
-            logger.debug(
-                f"Creating {len(tables_to_create)} tables: {[t.name for t in tables_to_create]}"
-            )
-
-            try:
-                base.metadata.create_all(self.database_engine, tables=tables_to_create)
-                logger.debug("SQLite table creation completed successfully")
-            except Exception as e:
-                logger.error(f"SQLite table creation failed: {e}")
-                raise
-        else:
-            logger.debug("Setting up PostgreSQL tables for production")
-            try:
-                # Use migration-safe approach for PostgreSQL
-                self._create_tables_safely(base)
-                # Ensure default server settings are created
-                self._ensure_default_server_settings()
-                # Ensure runtime config keys exist
-                self._ensure_default_runtime_config()
-            except Exception as e:
-                logger.error(f"PostgreSQL table creation failed: {e}")
-                raise
+        logger.debug("Setting up PostgreSQL tables for production")
+        try:
+            # Use migration-safe approach for PostgreSQL
+            self._create_tables_safely(base)
+            # Ensure default server settings are created
+            self._ensure_default_server_settings()
+            # Ensure runtime config keys exist
+            self._ensure_default_runtime_config()
+        except Exception as e:
+            logger.error(f"PostgreSQL table creation failed: {e}")
+            raise
 
         # Add appearance columns to pre-existing Users / Server tables.
         # SQLAlchemy's create_all() only creates missing TABLES — it does
@@ -359,8 +305,7 @@ class DatabaseHandler(
         #   psycopg2.errors.UndefinedColumn: column users.avatar_kind
         #   does not exist
         # This runs an idempotent ALTER TABLE ADD COLUMN IF NOT EXISTS
-        # per column on Postgres, and the equivalent best-effort path
-        # on SQLite. Skipped silently when the column already exists.
+        # per column. Skipped silently when the column already exists.
         try:
             self._apply_appearance_column_migration()
         except Exception as exc:
@@ -378,10 +323,7 @@ class DatabaseHandler(
             raise
 
         # Add lqip_path to file_objects for the LQIP (low-quality
-        # image placeholder) pipeline. SQLite test path skips the
-        # file_objects table entirely (see postgresql_only_tables
-        # above), so this is a Postgres-only no-op there. On
-        # production Postgres an existing fleet upgrading to LQIP
+        # image placeholder) pipeline. An existing fleet upgrading to LQIP
         # gets the column added in place; freshly-set-up instances
         # already have it via create_all.
         try:
@@ -396,8 +338,7 @@ class DatabaseHandler(
 
         # Backfill appearance defaults for any rows that pre-date the
         # appearance feature. Idempotent — only touches rows where the
-        # derived columns are still NULL. Runs on both SQLite (tests /
-        # local dev) and Postgres (prod) so a long-lived dev DB doesn't
+        # derived columns are still NULL. A long-lived database doesn't
         # render with broken banners after the schema upgrade.
         try:
             self._backfill_appearance_defaults()
@@ -431,7 +372,7 @@ class DatabaseHandler(
         # Adds the (channel_id, sent_at, message_id) composite + the
         # search_tokens TSVECTOR column with its GIN index. Necessary on
         # upgrading instances — `create_all` builds new tables but never
-        # mutates existing ones. Idempotent on Postgres, no-op on SQLite.
+        # mutates existing ones. Idempotent.
         try:
             self._apply_messages_scaleout_migration()
         except Exception as exc:
@@ -579,8 +520,7 @@ class DatabaseHandler(
         column with NULLs that would violate the constraint.
 
         Idempotent: a column that already exists is skipped, so this
-        is safe to run on every boot. Works on both Postgres and
-        SQLite — both dialects accept ``ALTER TABLE ADD COLUMN``.
+        is safe to run on every boot.
         """
         from sqlalchemy import inspect, text
 
@@ -674,12 +614,7 @@ class DatabaseHandler(
         for col_name, col_clause in blocked_columns:
             if col_name in existing:
                 continue
-            # SQLite doesn't understand TIMESTAMP WITH TIME ZONE; fall
-            # back to DATETIME there. Detected via dialect name to avoid
-            # hard-coding driver versions.
             clause = col_clause
-            if self.database_engine.dialect.name == "sqlite" and "TIMESTAMP" in clause:
-                clause = clause.replace("TIMESTAMP WITH TIME ZONE", "DATETIME")
             ddl = f"ALTER TABLE blocked_ips ADD COLUMN {col_name} {clause}"
             try:
                 with self.database_engine.begin() as conn:
@@ -719,9 +654,7 @@ class DatabaseHandler(
              VARCHAR(64). Sticker-reaction keys ``sticker:<uuid>``
              are 43 chars — they DON'T fit in 32. The ALTER uses
              ``TYPE`` which Postgres handles in-place for VARCHAR
-             length expansions (no table rewrite). SQLite ignores
-             the length entirely, so this is a Postgres-targeted
-             change; SQLite is already wide enough by accident.
+             length expansions (no table rewrite).
 
         Skipped silently on instances that don't have the tables yet
         (test path with ``postgresql_only_tables``).
@@ -785,7 +718,7 @@ class DatabaseHandler(
                             )
                         )
                     else:
-                        # SQLite fallback — just copy the filename.
+                        # Other databases: just copy the filename.
                         conn.execute(
                             text(
                                 "UPDATE server_stickers SET display_name = filename "
@@ -818,8 +751,7 @@ class DatabaseHandler(
                 )
 
         # --- message_reactions.emoji width ------------------------------
-        # Postgres-only — SQLite ignores VARCHAR lengths entirely so
-        # nothing to do there. We don't bother inspecting the current
+        # We don't bother inspecting the current
         # width; ALTER ... TYPE VARCHAR(64) is a no-op when the column
         # is already that wide, and a non-locking metadata-only change
         # when it's narrower (Postgres special-cases VARCHAR length
@@ -852,8 +784,7 @@ class DatabaseHandler(
 
         Powers the "edited" / "edited N times" tag the client
         renders next to edited messages. Idempotent on every boot:
-        a column that already exists is skipped. Works on Postgres
-        and SQLite — both accept ``ALTER TABLE ADD COLUMN``.
+        a column that already exists is skipped.
 
         ``edit_count`` defaults to 0 so legacy rows backfill in a
         single statement with no NULLs to worry about; the client
@@ -876,13 +807,10 @@ class DatabaseHandler(
             ("last_edited_at", "TIMESTAMP WITH TIME ZONE"),
         ]
         added: list[str] = []
-        dialect = self.database_engine.dialect.name
         for col_name, col_clause in columns:
             if col_name in existing:
                 continue
             clause = col_clause
-            if dialect == "sqlite" and "TIMESTAMP" in clause:
-                clause = clause.replace("TIMESTAMP WITH TIME ZONE", "DATETIME")
             ddl = f"ALTER TABLE messages ADD COLUMN {col_name} {clause}"
             try:
                 with self.database_engine.begin() as conn:
@@ -1087,13 +1015,8 @@ class DatabaseHandler(
         ``avatar_lqip_url`` / ``banner_lqip_url`` fields, but
         nothing would crash; this migration fixes it in place.
 
-        SQLite tests don't materialize ``file_objects`` at all (see
-        ``postgresql_only_tables``), so on the test path we silently
-        skip when the table doesn't exist.
-
         Idempotent: a column that already exists is skipped, so
-        this is safe to run on every boot. Works on both Postgres
-        and SQLite — both dialects accept ``ALTER TABLE ADD COLUMN``.
+        this is safe to run on every boot.
         """
         from sqlalchemy import inspect, text
 
@@ -1147,11 +1070,6 @@ class DatabaseHandler(
         Idempotent: if the Server row's server_id already equals its
         host_port, nothing happens.
         """
-        # SQLite test suites exclude the server table entirely (see
-        # PostgreSQL-only set inside setup_tables). Skip there.
-        if self._is_sqlite():
-            return
-
         from sqlalchemy import select, text, update
 
         from pufferblow.database.tables.server import Server as _ServerTable
@@ -1171,8 +1089,8 @@ class DatabaseHandler(
                     )
                 )
         except Exception as exc:
-            # Already widened, or column missing on an SQLite tester —
-            # both are fine. Log at debug level so it doesn't look like
+            # Already widened, or the column is missing: both are fine.
+            # Log at debug level so it doesn't look like
             # a real failure on every boot.
             logger.debug("voice_sessions.server_id widen skipped: {err}", err=str(exc))
 
@@ -1281,13 +1199,7 @@ class DatabaseHandler(
           (see `MessagesManager._build_message_record`). The GIN index is
           partial (`WHERE search_tokens IS NOT NULL`) so it stays small on
           instances that have not yet backfilled historic rows.
-
-        SQLite test harness: this is a no-op. The `Index` declarations in
-        `tables/messages.py` use Postgres-specific syntax (`postgresql_using`
-        / TSVECTOR), and `create_all` skips them on SQLite gracefully.
         """
-        if str(self.database_engine.url).startswith("sqlite://"):
-            return
 
         with self.database_engine.begin() as connection:
             # ── search_tokens column ─────────────────────────────────
@@ -1445,15 +1357,13 @@ class DatabaseHandler(
             )
         )
 
-        is_sqlite = self._is_sqlite()
-
         with self.database_session() as session:
             # Add user first
             session.add(user_data)
             session.flush()  # Ensure user is inserted first
 
             message_read_history = MessageReadHistory(
-                user_id=str(user_data.user_id) if is_sqlite else user_data.user_id,
+                user_id=user_data.user_id,
                 viewed_messages_ids=[],
             )
             session.add(message_read_history)
@@ -1464,28 +1374,19 @@ class DatabaseHandler(
                 if user_data.membership_status == "remote"
                 else hash_password(user_data.password)
             )
-            if not is_sqlite:
-                # Encrypt auth token and create key
-                enc_auth_token_data, auth_token_key = self.encrypt_manager.encrypt(
-                    user_data.auth_token
-                )
-                enc_auth_token = base64.b64encode(enc_auth_token_data).decode("ascii")
+            # Encrypt auth token and create key
+            enc_auth_token_data, auth_token_key = self.encrypt_manager.encrypt(
+                user_data.auth_token
+            )
+            enc_auth_token = base64.b64encode(enc_auth_token_data).decode("ascii")
 
-                auth_token_key.user_id = user_data.user_id
-                auth_token_key.associated_to = "auth_token"
-                session.add(auth_token_key)
+            auth_token_key.user_id = user_data.user_id
+            auth_token_key.associated_to = "auth_token"
+            session.add(auth_token_key)
 
-                # Update user with encrypted data
-                user_data.auth_token = enc_auth_token
-                session.merge(user_data)
-            else:
-                # For SQLite tests, use simple hash
-                import hashlib
-
-                hashed_auth = hashlib.sha256(
-                    user_data.auth_token.encode()
-                ).digest()  # a long random token, not a password
-                user_data.auth_token = base64.b64encode(hashed_auth).decode("ascii")
+            # Update user with encrypted data
+            user_data.auth_token = enc_auth_token
+            session.merge(user_data)
 
             # Create auth token entry
             auth_token = AuthTokens(
@@ -1539,17 +1440,9 @@ class DatabaseHandler(
         # Cache lookup is only safe for by-id reads. A by-username
         # call may be checking signin-time freshness (e.g. password
         # field) and we don't want to serve stale credentials.
-        # SQLite (the test harness) skips the cache entirely — the
-        # test runner doesn't spin up a memcached daemon and the
-        # `localhost:11211` default would otherwise mean a 1-second
-        # connect timeout on every test that calls get_user.
         cache = None
         cache_key = None
-        if (
-            normalized_user_id is not None
-            and username is None
-            and not self._is_sqlite()
-        ):
+        if normalized_user_id is not None and username is None:
             from pufferblow.core.cache.memcache import get_cache, user_key
 
             cache = get_cache(self.config)
@@ -1633,13 +1526,12 @@ class DatabaseHandler(
             list[str]: Up to `READ_HISTORY_CACHE_LIMIT` newest
             `message_id`s read by this user.
         """
-        if not self._is_sqlite():
-            from pufferblow.core.cache.memcache import get_cache, user_read_history_key
+        from pufferblow.core.cache.memcache import get_cache, user_read_history_key
 
-            cache = get_cache(self.config)
-            cached = cache.get(user_read_history_key(str(user_id)))
-            if cached is not None:
-                return list(cached)
+        cache = get_cache(self.config)
+        cached = cache.get(user_read_history_key(str(user_id)))
+        if cached is not None:
+            return list(cached)
 
         messages_ids: list[str] = []
         with self.database_session() as session:
@@ -1658,18 +1550,17 @@ class DatabaseHandler(
         if len(messages_ids) > self.READ_HISTORY_CACHE_LIMIT:
             messages_ids = messages_ids[-self.READ_HISTORY_CACHE_LIMIT :]
 
-        if not self._is_sqlite():
-            from pufferblow.core.cache.memcache import (
-                get_cache,
-                jittered_ttl,
-                user_read_history_key,
-            )
+        from pufferblow.core.cache.memcache import (
+            get_cache,
+            jittered_ttl,
+            user_read_history_key,
+        )
 
-            get_cache(self.config).set(
-                user_read_history_key(str(user_id)),
-                messages_ids,
-                ttl=jittered_ttl(60),
-            )
+        get_cache(self.config).set(
+            user_read_history_key(str(user_id)),
+            messages_ids,
+            ttl=jittered_ttl(60),
+        )
 
         return messages_ids
 
@@ -1681,8 +1572,6 @@ class DatabaseHandler(
         riding out the 60s TTL (would otherwise cause the freshly-read
         message to re-appear in the next unviewed burst).
         """
-        if self._is_sqlite():
-            return
         from pufferblow.core.cache.memcache import get_cache, user_read_history_key
 
         get_cache(self.config).delete(user_read_history_key(str(user_id)))
@@ -1794,11 +1683,6 @@ class DatabaseHandler(
         Returns:
             `None`.
         """
-        # Skip saving auth token for SQLite tests where auth_tokens table is not created
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return
-
         hashed_auth_token_value = auth_token.auth_token
 
         with self.database_session() as session:
@@ -1816,9 +1700,6 @@ class DatabaseHandler(
         """
         Persist a refresh token hash for a user.
         """
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return
 
         row = AuthTokens(
             auth_token=f"refresh:{token_hash}",
@@ -1835,9 +1716,6 @@ class DatabaseHandler(
         """
         Fetch a non-expired refresh token row by hash.
         """
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return None
 
         now = datetime.datetime.now(datetime.UTC)
         with self.database_session() as session:
@@ -1854,9 +1732,6 @@ class DatabaseHandler(
         """
         Revoke a refresh token by deleting its row.
         """
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return
 
         with self.database_session() as session:
             stmt = delete(AuthTokens).where(
@@ -1867,9 +1742,6 @@ class DatabaseHandler(
 
     def delete_user_refresh_tokens(self, user_id: str) -> None:
         """Revoke every refresh token a user has (they stopped being a member, say)."""
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return
 
         with self.database_session() as session:
             stmt = delete(AuthTokens).where(
@@ -3044,18 +2916,14 @@ class DatabaseHandler(
         the same data is already cached. Roles are few and near-static, so
         one entry per role_id serves every user holding that role.
         """
-        if not self._is_sqlite():
-            from pufferblow.core.cache.memcache import get_cache, role_key
+        from pufferblow.core.cache.memcache import get_cache, role_key
 
-            cache = get_cache(self.config)
-            key = role_key(str(role_id))
-            cached = cache.get(key)
-            if cached is not None:
-                # Sentinel `False` => "we tried, the role does not exist".
-                return None if cached is False else cached
-        else:
-            cache = None
-            key = None
+        cache = get_cache(self.config)
+        key = role_key(str(role_id))
+        cached = cache.get(key)
+        if cached is not None:
+            # Sentinel `False` => "we tried, the role does not exist".
+            return None if cached is False else cached
 
         with self.database_session() as session:
             stmt = select(Roles).where(Roles.role_id == role_id)
@@ -3307,20 +3175,16 @@ class DatabaseHandler(
             Channels: A `Channels` table object.
             None: If the channel doesn't exists.
         """
-        if not self._is_sqlite():
-            from pufferblow.core.cache.memcache import channel_key, get_cache
+        from pufferblow.core.cache.memcache import channel_key, get_cache
 
-            cache = get_cache(self.config)
-            key = channel_key(str(channel_id))
-            cached = cache.get(key)
-            if cached is not None:
-                # Sentinel `False` => "we tried, the channel does not
-                # exist". Cache the negative so repeated probes for a
-                # missing channel don't hammer Postgres.
-                return None if cached is False else cached
-        else:
-            cache = None
-            key = None
+        cache = get_cache(self.config)
+        key = channel_key(str(channel_id))
+        cached = cache.get(key)
+        if cached is not None:
+            # Sentinel `False` => "we tried, the channel does not
+            # exist". Cache the negative so repeated probes for a
+            # missing channel don't hammer Postgres.
+            return None if cached is False else cached
 
         channel_metadata = None
         with self.database_session() as session:
@@ -3438,23 +3302,10 @@ class DatabaseHandler(
         Returns:
             `None`.
         """
-        database_uri = str(self.database_engine.url)
         with self.database_session() as session:
-            if database_uri.startswith("sqlite://"):
-                stmt = select(Channels).where(Channels.channel_id == channel_id)
-                row = session.execute(stmt).fetchone()
-                if row is None:
-                    return
-                channel = row[0]
-                allowed_users = list(channel.allowed_users or [])
-                if to_add_user_id not in allowed_users:
-                    allowed_users.append(to_add_user_id)
-                channel.allowed_users = allowed_users
-                session.add(channel)
-            else:
-                session.execute(
-                    self._add_channel_member_statement(channel_id, to_add_user_id)
-                )
+            session.execute(
+                self._add_channel_member_statement(channel_id, to_add_user_id)
+            )
 
             session.commit()
 
@@ -3493,24 +3344,10 @@ class DatabaseHandler(
         Returns:
             `None`.
         """
-        database_uri = str(self.database_engine.url)
         with self.database_session() as session:
-            if database_uri.startswith("sqlite://"):
-                stmt = select(Channels).where(Channels.channel_id == channel_id)
-                row = session.execute(stmt).fetchone()
-                if row is None:
-                    return
-                channel = row[0]
-                channel.allowed_users = [
-                    user_id
-                    for user_id in (channel.allowed_users or [])
-                    if user_id != to_remove_user_id
-                ]
-                session.add(channel)
-            else:
-                session.execute(
-                    self._remove_channel_member_statement(channel_id, to_remove_user_id)
-                )
+            session.execute(
+                self._remove_channel_member_statement(channel_id, to_remove_user_id)
+            )
 
             session.commit()
 
@@ -3804,13 +3641,10 @@ class DatabaseHandler(
         sent_before=None,
         sent_after=None,
     ) -> list[tuple[Messages, Users | None]]:
-        """Legacy decrypt-and-scan search backend — SQLite-only.
+        """Decrypt-and-scan search, for searches that have filters and no words.
 
-        On Postgres the search path now uses `search_channel_messages_ranked`
-        (tsvector + GIN). This method is retained only as the SQLite
-        test-harness fallback — it pulls up to `scan_limit` most-recent
-        rows by `(channel_id, sent_at DESC)` and lets the caller
-        substring-match in Python after decryption.
+        A search with words uses `find_messages_by_words`. This pulls up to `scan_limit` most recent rows by
+        `(channel_id, sent_at DESC)` for the caller to decrypt and filter.
         """
         capped = max(1, int(scan_limit))
         # For a DM, `channel_id` is the conversation's id.
@@ -4259,17 +4093,16 @@ class DatabaseHandler(
         drop the entry; the TTL caps staleness if any path misses
         an explicit invalidate).
         """
-        if not self._is_sqlite():
-            from pufferblow.core.cache.memcache import (
-                get_cache,
-                unread_notifications_count_key,
-            )
+        from pufferblow.core.cache.memcache import (
+            get_cache,
+            unread_notifications_count_key,
+        )
 
-            cache = get_cache(self.config)
-            key = unread_notifications_count_key(str(user_id))
-            cached = cache.get(key)
-            if cached is not None:
-                return int(cached)
+        cache = get_cache(self.config)
+        key = unread_notifications_count_key(str(user_id))
+        cached = cache.get(key)
+        if cached is not None:
+            return int(cached)
 
         with self.database_session() as session:
             count = (
@@ -4281,18 +4114,17 @@ class DatabaseHandler(
                 .count()
             )
 
-        if not self._is_sqlite():
-            from pufferblow.core.cache.memcache import (
-                get_cache,
-                jittered_ttl,
-                unread_notifications_count_key,
-            )
+        from pufferblow.core.cache.memcache import (
+            get_cache,
+            jittered_ttl,
+            unread_notifications_count_key,
+        )
 
-            get_cache(self.config).set(
-                unread_notifications_count_key(str(user_id)),
-                int(count),
-                ttl=jittered_ttl(30),
-            )
+        get_cache(self.config).set(
+            unread_notifications_count_key(str(user_id)),
+            int(count),
+            ttl=jittered_ttl(30),
+        )
 
         return int(count)
 
@@ -4302,8 +4134,6 @@ class DatabaseHandler(
         Called from every notification mutation path so the next badge
         read reflects the change immediately rather than after the TTL.
         """
-        if self._is_sqlite():
-            return
         from pufferblow.core.cache.memcache import (
             get_cache,
             unread_notifications_count_key,
@@ -4586,14 +4416,8 @@ class DatabaseHandler(
            = ?` against the composite index instead, which removes
            the array entirely from the hot path.
 
-           SQLite keeps the legacy `messages_ids` append for now so
-           the test harness — which exercises `Channels.messages_ids`
-           in fixtures — keeps passing.
-
         2. `search_tokens` is set from the message's plaintext; see `core/security/search_index.py`.
         """
-        database_uri = str(self.database_engine.url)
-        is_sqlite = database_uri.startswith("sqlite://")
 
         with self.database_session() as session:
             if isinstance(message.sent_at, str):
@@ -4605,15 +4429,6 @@ class DatabaseHandler(
                 except ValueError:
                     message.sent_at = datetime.datetime.now(datetime.UTC)
 
-            if is_sqlite:
-                # SQLite tests still depend on the array shape.
-                channel = session.get(Channels, message.channel_id)
-                if channel is not None:
-                    messages_ids = list(channel.messages_ids or [])
-                    if message.message_id not in messages_ids:
-                        messages_ids.append(message.message_id)
-                    channel.messages_ids = messages_ids
-                    session.add(channel)
             # On Postgres the array append is intentionally removed —
             # see the docstring above.
 
@@ -4675,7 +4490,7 @@ class DatabaseHandler(
             None.
         """
         updated_at = datetime.datetime.now(datetime.UTC)
-        read_history_user_id = str(user_id) if self._is_sqlite() else user_id
+        read_history_user_id = user_id
 
         with self.database_session() as session:
             stmt = select(MessageReadHistory).where(
@@ -4720,7 +4535,7 @@ class DatabaseHandler(
             return 0
 
         updated_at = datetime.datetime.now(datetime.UTC)
-        read_history_user_id = str(user_id) if self._is_sqlite() else user_id
+        read_history_user_id = user_id
         # Dedup the caller's input first so a single channel-fetch
         # with duplicate row ids doesn't bloat the column.
         incoming = list(dict.fromkeys(message_ids))
@@ -4833,26 +4648,14 @@ class DatabaseHandler(
                 delete(PinnedMessages).where(PinnedMessages.message_id == message_id),
             ]
 
-            if self._is_sqlite():
-                # SQLite has no array_remove(); edit the list in Python instead.
-                channel = session.get(Channels, channel_id)
-                if channel is not None:
-                    channel.messages_ids = [
-                        mid
-                        for mid in (channel.messages_ids or [])
-                        if str(mid) != str(message_id)
-                    ]
-            else:
-                stmts.insert(
-                    0,
-                    update(Channels)
-                    .where(Channels.channel_id == channel_id)
-                    .values(
-                        messages_ids=func.array_remove(
-                            Channels.messages_ids, message_id
-                        )
-                    ),
-                )
+            stmts.insert(
+                0,
+                update(Channels)
+                .where(Channels.channel_id == channel_id)
+                .values(
+                    messages_ids=func.array_remove(Channels.messages_ids, message_id)
+                ),
+            )
 
             for stmt in stmts:
                 session.execute(stmt)
@@ -4940,12 +4743,6 @@ class DatabaseHandler(
         Returns:
             bool: True if the ip address is already blocked, otherwise False.
         """
-        if self._is_sqlite():
-            # Test harness — go straight to SQL, no daemon to talk to.
-            with self.database_session() as session:
-                stmt = select(BlockedIPS).where(BlockedIPS.ip == ip)
-                response = session.execute(stmt).fetchall()
-                return len(response) != 0
 
         from pufferblow.core.cache.memcache import (
             blocked_ip_key,
@@ -5059,7 +4856,7 @@ class DatabaseHandler(
         """
         Updates the server's info.
         """
-        # A real datetime: the column is a DateTime, and SQLite refuses the formatted string.
+        # A real datetime: the column is a DateTime.
         updated_at = datetime.datetime.now(datetime.UTC)
 
         with self.database_session() as session:
@@ -5096,19 +4893,14 @@ class DatabaseHandler(
         Returns:
             Server: A server table row object.
         """
-        # SQLite (test harness) skips the cache — see the same note
-        # in get_user. Otherwise this is the read of read paths and
-        # caching it knocks ~95% of the calls off Postgres.
-        skip_cache = self._is_sqlite()
-        cache = None
-        if not skip_cache:
-            from pufferblow.core.cache.memcache import get_cache
-            from pufferblow.core.cache.memcache import server_key as _server_key
+        # The read of read paths: caching it keeps ~95% of the calls off Postgres.
+        from pufferblow.core.cache.memcache import get_cache
+        from pufferblow.core.cache.memcache import server_key as _server_key
 
-            cache = get_cache(self.config)
-            cached = cache.get(_server_key())
-            if cached is not None:
-                return cached
+        cache = get_cache(self.config)
+        cached = cache.get(_server_key())
+        if cached is not None:
+            return cached
 
         server: Server
 
@@ -5123,9 +4915,7 @@ class DatabaseHandler(
                 # behavior predictable.
                 session.expunge(server)
 
-        if server is not None and cache is not None:
-            from pufferblow.core.cache.memcache import server_key as _server_key
-
+        if server is not None:
             cache.set(_server_key(), server)
 
         return server
@@ -5140,11 +4930,6 @@ class DatabaseHandler(
         Returns:
             str: The server's id.
         """
-        # For SQLite tests where server table is not created
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return "test-server-id"
-
         server = self.get_server()
 
         return str(server.server_id)
@@ -5203,11 +4988,6 @@ class DatabaseHandler(
             ServerSettings: A server settings table row object.
             None: If table doesn't exist or there's an error.
         """
-        # For SQLite tests where server_settings table is not created
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return None
-
         # Tier 1: process-local LRU. ~5s TTL — bounds cross-worker
         # propagation lag while still removing ~99% of memcache
         # round-trips at peak load.
@@ -5267,11 +5047,6 @@ class DatabaseHandler(
         Returns:
             None.
         """
-        # For SQLite tests where server_settings table is not created
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return
-
         if not settings_updates:
             return
 
@@ -5518,9 +5293,6 @@ class DatabaseHandler(
 
     def initialize_default_server_settings(self) -> None:
         """Initialize default server settings when the table exists."""
-        database_uri = str(self.database_engine.url)
-        if database_uri.startswith("sqlite://"):
-            return
 
         with self.database_session() as session:
             existing_server_settings_count = session.query(ServerSettings).count()

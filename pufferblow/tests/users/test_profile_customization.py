@@ -303,7 +303,7 @@ def test_text_over_the_limit_is_refused_with_the_limit(
     assert details["field"] == field and details["max"] == limit
 
 
-def test_the_migration_adds_the_columns_to_an_older_users_table():
+def test_the_migration_adds_the_columns_to_an_older_users_table(blank_engine):
     """A database from before this change gets the three columns, and running it again is harmless."""
     import importlib.util
     from pathlib import Path
@@ -323,8 +323,7 @@ def test_the_migration_adds_the_columns_to_an_older_users_table():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    engine = sa.create_engine("sqlite://")
-    with engine.begin() as connection:
+    with blank_engine.begin() as connection:
         connection.execute(
             sa.text(
                 "CREATE TABLE users (user_id VARCHAR PRIMARY KEY, username VARCHAR)"

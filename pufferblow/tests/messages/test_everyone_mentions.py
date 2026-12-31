@@ -104,7 +104,6 @@ def test_everyone_skips_people_who_muted_the_channel(client: TestClient, monkeyp
     _, ann = _user("muting_ann")
     bob_user, bob = _user("muting_bob")
     channel = _channel(client, owner, "muting-room")
-    # (Preferences can't round-trip through the SQLite test database, so the lookup is stubbed.)
     monkeypatch.setattr(
         api_initializer.database_handler,
         "muted_user_ids_for_channel",

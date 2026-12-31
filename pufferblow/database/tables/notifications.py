@@ -27,7 +27,7 @@ class Notifications(Base):
 
     # Recipient — every notification belongs to exactly one user.
     user_id: Mapped[UUID] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
@@ -39,7 +39,7 @@ class Notifications(Base):
     # The acting user — for 'mention' this is the message sender. Nullable
     # because some future notification classes are server-originated.
     actor_user_id: Mapped[UUID | None] = mapped_column(
-        SA_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        SA_UUID(as_uuid=True),
         ForeignKey("users.user_id", ondelete="SET NULL"),
         nullable=True,
         index=True,

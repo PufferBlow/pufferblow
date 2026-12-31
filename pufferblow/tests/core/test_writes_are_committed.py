@@ -2,15 +2,13 @@
 changes rows without `session.commit()` is rolled back when it closes.
 
 Each test reads the row back in a fresh session, which is what a later request sees. Builds a
-DatabaseHandler against a throwaway SQLite file (see test_31 for why the TestClient fixture is
+DatabaseHandler against a database of its own (see test_31 for why the TestClient fixture is
 avoided).
 """
 
 from __future__ import annotations
 
 import datetime
-import os
-import tempfile
 import uuid
 
 import pytest
@@ -19,28 +17,24 @@ import sqlalchemy
 from pufferblow.core.config.config_model import Config
 from pufferblow.core.security.encrypt import Encrypt
 from pufferblow.database.database_handler import DatabaseHandler
+from pufferblow.database.tables.channels import Channels
 from pufferblow.database.tables.notification_preferences import (
     NotificationPreferences,
 )
 from pufferblow.database.tables.notifications import Notifications
 from pufferblow.database.tables.users import Users
+from pufferblow.tests.users_rows import add_user
 
 
 @pytest.fixture
-def db():
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
-    tmp.close()
-    engine = sqlalchemy.create_engine(f"sqlite:///{tmp.name}")
+def db(database_uri):
     handler = DatabaseHandler(
-        database_engine=engine, encrypt_manager=Encrypt(), config=Config()
+        database_engine=sqlalchemy.create_engine(database_uri),
+        encrypt_manager=Encrypt(),
+        config=Config(),
     )
     yield handler
     handler.database_engine.dispose()
-    try:
-        if os.path.exists(tmp.name):
-            os.unlink(tmp.name)
-    except PermissionError:
-        pass
 
 
 def _fresh(db, model, **where):
@@ -49,7 +43,7 @@ def _fresh(db, model, **where):
 
 
 def test_marking_a_notification_read_is_saved(db):
-    user_id = str(uuid.uuid4())
+    user_id = str(add_user(db))
     notification_id = str(uuid.uuid4())
     db.create_notification(
         Notifications(
@@ -69,7 +63,10 @@ def test_marking_a_notification_read_is_saved(db):
 
 
 def test_a_notification_preference_is_saved_and_updated(db):
-    user_id = str(uuid.uuid4())
+    user_id = str(add_user(db))
+    with db.database_session() as session:
+        session.add(Channels(channel_id="c1", channel_name="one"))
+        session.commit()
 
     db.upsert_notification_preference(
         user_id=user_id, channel_id="c1", muted=True, mention_only=False

@@ -4,23 +4,9 @@ from __future__ import annotations
 
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 
 from pufferblow.core.bootstrap import api_initializer
-
-
-@pytest.fixture(autouse=True)
-def _activitypub_tables(client):
-    import pufferblow.database.tables.activitypub  # noqa: F401
-    from pufferblow.database.tables.declarative_base import Base
-
-    Base.metadata.create_all(
-        api_initializer.database_handler.database_engine,
-        tables=[
-            t for t in Base.metadata.sorted_tables if t.name.startswith("activitypub")
-        ],
-    )
 
 
 def _user(name: str):
