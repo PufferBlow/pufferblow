@@ -312,6 +312,14 @@ and S3 backends. The key lives in `config.toml`, NOT in the bucket —
 losing the toml means the stored ciphertext is unrecoverable. Back it up (see
 [Backup & Restore](backup.md)).
 
+New files are written in the `PBSE2` format (see
+[the format](../developer/architecture.md#encrypted-file-format-pbse2)). Files encrypted by earlier releases still
+open and are left as they are. **An earlier release cannot read `PBSE2` files**, so going back to one after files
+have been uploaded loses access to them there.
+
+Choose `sse_enabled` before the first upload: with it on, files stored unencrypted are refused, and with it off,
+encrypted files are served still encrypted.
+
 ---
 
 ## Audit log + activity metrics
