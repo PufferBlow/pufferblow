@@ -271,18 +271,23 @@ class PostgresPublisher(InProcessPublisher):
         dropped, so the status read is the current one.
         """
         body = json.loads(payload)
-        if body.get("t") != "user" or self._loop is None or self._loop.is_closed():
+        if self._loop is None or self._loop.is_closed():
             return
         ident = str(body.get("id") or "")
-        user = self._db.get_user(user_id=ident) if ident else None
-        status = (
-            (getattr(user, "membership_status", None) or "active")
-            if user is not None
-            else "gone"
-        )
-        if status != "active":
+        if body.get("t") == "peer":  # a server was blocked
+            removed = self._db.user_ids_from_host(ident)
+        elif body.get("t") == "user" and ident:
+            user = self._db.get_user(user_id=ident)
+            active = (
+                user is not None
+                and (getattr(user, "membership_status", None) or "active") == "active"
+            )
+            removed = [] if active else [ident]
+        else:
+            return
+        for user_id in removed:
             asyncio.run_coroutine_threadsafe(
-                self._connections.disconnect_user(ident), self._loop
+                self._connections.disconnect_user(user_id), self._loop
             )
 
     def _forget_local_caches(self) -> None:

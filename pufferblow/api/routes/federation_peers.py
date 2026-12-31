@@ -41,6 +41,12 @@ def _audit(action: str, user_id: str, title: str, description: str, **meta) -> N
     )
 
 
+async def _cut_off(host: str) -> None:
+    """Close what a newly blocked server's people have open. From then on ``membership_error`` refuses them."""
+    for user_id in api_initializer.database_handler.user_ids_from_host(host):
+        await api_initializer.websockets_manager.disconnect_user(user_id)
+
+
 def _counts(peers: list[dict]) -> dict[str, int]:
     return {
         status: sum(1 for p in peers if p["status"] == status) for status in STATUSES
@@ -125,7 +131,7 @@ def set_mode_route(
 
 
 @router.post("/peers", status_code=201)
-def add_peer_route(
+async def add_peer_route(
     auth_token: str = Body(..., embed=True),
     host: str = Body(..., embed=True),
     status: str = Body("federating", embed=True),
@@ -152,11 +158,13 @@ def add_peer_route(
         host=clean,
         status=status,
     )
+    if status == "blocked":
+        await _cut_off(clean)
     return {"status_code": 201, "peer": peer}
 
 
 @router.put("/peers/{host}/status", status_code=200)
-def set_peer_status_route(
+async def set_peer_status_route(
     host: str,
     auth_token: str = Body(..., embed=True),
     status: str = Body(..., embed=True),
@@ -178,6 +186,8 @@ def set_peer_status_route(
         host=clean,
         status=status,
     )
+    if status == "blocked":
+        await _cut_off(clean)
     return {"status_code": 200, "peer": peer}
 
 
@@ -255,7 +265,7 @@ async def refresh_peer_route(host: str, auth_token: str = Body(..., embed=True))
 
 
 @router.post("/peers/import", status_code=200)
-def import_peers_route(
+async def import_peers_route(
     auth_token: str = Body(..., embed=True),
     hosts: list[str] = Body(..., embed=True),
     status: str = Body("blocked", embed=True),
@@ -302,6 +312,9 @@ def import_peers_route(
             status=status,
             count=len(added),
         )
+    if status == "blocked":
+        for host in added:
+            await _cut_off(host)
     logger.info(
         f"Federation import by {user_id}: added={len(added)} skipped={len(skipped)} invalid={len(invalid)}"
     )
