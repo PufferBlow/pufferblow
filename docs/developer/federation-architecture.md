@@ -10,7 +10,7 @@ is covered in [the operator guide](../operator/federation.md), and the exact wir
 | Issue | State | What it covers |
 |---|---|---|
 | [#388](https://github.com/PufferBlow/pufferblow/issues/388) ActivityPub architecture: tracking | open | the overall work |
-| [#384](https://github.com/PufferBlow/pufferblow/issues/384) Write the ActivityPub architecture document | open | this document |
+| [#384](https://github.com/PufferBlow/pufferblow/issues/384) Write the ActivityPub architecture document | done | this document |
 | [#373](https://github.com/PufferBlow/pufferblow/issues/373) Cooperate with other ActivityPub Discord projects | open | interoperability, and the comparison this design starts from |
 | [#385](https://github.com/PufferBlow/pufferblow/issues/385) Persistent delivery and inbox queues | done | [Delivery](#delivery) |
 | [#386](https://github.com/PufferBlow/pufferblow/issues/386) Split `ActivityPubManager` into modules | done | [Code](#code) |
@@ -93,8 +93,9 @@ after 30 days.
 ## Trust and privacy
 
 - **Signatures:** draft-cavage, `rsa-sha256`. A delivery must cover `(request-target)`, `host`, `date` and `digest`,
-  within 12 hours. Every fetch is signed by the server's actor. `[activitypub] require_http_signatures` can turn off
-  the inbox check; fetching sent messages always requires a signature.
+  within 12 hours. Fetches of actors and WebFinger are signed by the server's actor; NodeInfo is asked for unsigned.
+  `[activitypub] require_http_signatures` can turn off the inbox check; fetching sent messages always requires a
+  signature.
 - **Peer rules:** a mode (`open`, `allowlist`, `closed`), a status per server (`federating`, `pending`, `limited`,
   `blocked`) and three switches (`media`, `voice`, `discover`), of which only `media` is enforced. They apply in both
   directions. The server owner manages them under `/api/v1/federation/peers`.
@@ -118,7 +119,7 @@ then holds a normal session there. Code: `federation/identity_assertion.py`, `ap
 |---|---|
 | `federation/peers.py`, `federation/nodeinfo.py` | peer rules; guarded requests and NodeInfo |
 | `federation/activitypub/activitypub_manager.py` | `ActivityPubManager`, assembled from the modules below |
-| `addresses`, `actors`, `remote` | our addresses and actors; other people's |
+| `addresses`, `actors`, `remote`, `peer` | our addresses and actors; other people's |
 | `inbox`, `delivery`, `http_signatures` | receiving, sending, signing |
 | `follows`, `direct_messages`, `conversations`, `reactions`, `calls`, `pings` | one per feature |
 | `content`, `vocabulary`, `published` | text as HTML and back; the namespace; serving what was sent |
@@ -274,7 +275,8 @@ flood a community. Blocking a server removes its members' access as well as its 
 | `federated` | relayed to servers of federated members who may view it; fetched only with their signature |
 | `public` | also addressed to the public collection, so Mastodon-like software can show it |
 
-Private channels are always `local` in the first version. Turning federation on sends nothing from before. Turning it
+A channel is `public` only if its owner chooses that for it; no channel starts that way. Private channels are always
+`local` in the first version. Turning federation on sends nothing from before. Turning it
 off stops relays but cannot recall copies, and a `Delete` is only a request that other servers may ignore. The setting
 and each federated member must be visible in the client, so people know who can read what they write. This is not
 end-to-end encryption.
@@ -349,8 +351,5 @@ Made:
   channel itself stays on its own server.
 - **One community per server.**
 - **Group-chat software comes first** (Mitra, the Matrix bridge and others with flat `Group` chat).
-
-Open:
-
-- **Public channels,** readable by anyone on the fediverse without joining. Only Mastodon-like software needs this, so
-  it can wait until step 5. Proposed: allowed then, never the default.
+- **A channel may be `public`,** readable by anyone on the fediverse without joining. The owner turns it on for each
+  channel; it is never the default. Only Mastodon-like software needs it, so it is built at step 5.
