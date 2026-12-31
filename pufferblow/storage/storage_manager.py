@@ -28,6 +28,7 @@ from .mime import create_mime_detector
 from .path_utils import normalize_storage_relative_path
 from .s3_storage import S3StorageBackend
 from .storage_backend import StorageBackend
+from .videos import UnusableVideo, strip_video_metadata
 
 
 class StorageManager:
@@ -55,7 +56,7 @@ class StorageManager:
         self.VIDEO_EXTENSIONS = ["mp4", "webm", "mov", "avi"]
         self.AUDIO_EXTENSIONS = ["mp3", "wav", "ogg", "m4a", "aac", "flac", "opus"]
         self.DOCUMENT_EXTENSIONS = ["pdf", "doc", "docx", "txt", "zip"]
-        self.MAX_IMAGE_SIZE_MB = 5
+        self.MAX_IMAGE_SIZE_MB = 15
         self.MAX_VIDEO_SIZE_MB = 50
         self.MAX_STICKER_SIZE_MB = 5
         self.MAX_GIF_SIZE_MB = 10
@@ -251,7 +252,7 @@ class StorageManager:
         try:
             server_settings = self.database_handler.get_server_settings()
             if server_settings:
-                self.MAX_IMAGE_SIZE_MB = server_settings.max_image_size or 5
+                self.MAX_IMAGE_SIZE_MB = server_settings.max_image_size or 15
                 self.MAX_VIDEO_SIZE_MB = server_settings.max_video_size or 50
                 self.MAX_STICKER_SIZE_MB = server_settings.max_sticker_size or 5
                 self.MAX_GIF_SIZE_MB = server_settings.max_gif_size or 10
@@ -461,6 +462,14 @@ class StorageManager:
             if new_extension:
                 extension, mime_type = new_extension, f"image/{new_extension}"
                 filename = with_extension(filename, new_extension)
+            file_size = len(content)
+        elif mime_type.startswith("video/"):
+            try:
+                content = await asyncio.to_thread(
+                    strip_video_metadata, content, mime_type
+                )
+            except UnusableVideo as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
             file_size = len(content)
 
         # Deduplication check

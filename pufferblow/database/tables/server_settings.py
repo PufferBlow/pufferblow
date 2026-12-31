@@ -17,7 +17,7 @@ class ServerSettings(Base):
     )
     is_private = Column(Boolean, default=False, nullable=False)
     max_message_length = Column(Integer, default=50_000, nullable=False)
-    max_image_size = Column(Integer, default=5, nullable=False)  # In MB
+    max_image_size = Column(Integer, default=15, nullable=False)  # In MB
     max_video_size = Column(Integer, default=50, nullable=False)  # In MB
     max_sticker_size = Column(Integer, default=5, nullable=False)  # In MB
     max_gif_size = Column(

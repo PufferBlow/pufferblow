@@ -391,7 +391,8 @@ Response (201):
 Pictures are rewritten before they are stored, here and everywhere else a file is uploaded: camera and editor
 metadata (including GPS position) is removed, anything over 2048 px on a side is scaled down, and the result is
 saved as AVIF where that is clearly smaller, so the served type and the file name may differ from what was sent.
-Animations are stored as they are. The stored file is deduped by content hash and gets a 32 px WebP LQIP. Size and
+Animations keep their frames as sent and only lose
+the metadata. Videos (mp4, mov, webm, avi) are copied without theirs, with no re-encoding. The stored file is deduped by content hash and gets a 32 px WebP LQIP. Size and
 extension limits apply to what was uploaded and come from the instance's `max_image_size_mb` /
 `allowed_images_extensions` settings.
 
@@ -1413,7 +1414,7 @@ Returns:
   "members_count": 42,
   "online_members": 17,
   "max_message_length": 50000,
-  "max_image_size": 5,
+  "max_image_size": 15,
   "max_video_size": 50,
   "max_sticker_size": 5,
   "max_gif_size": 10,
@@ -1441,7 +1442,7 @@ greeting new members get.
   "is_private": false,
   "max_users": 1000,
   "max_message_length": 50000,
-  "max_image_size": 5,
+  "max_image_size": 15,
   "allowed_image_types": ["png", "jpg"],
   ...
 }

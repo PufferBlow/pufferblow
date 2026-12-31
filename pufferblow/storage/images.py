@@ -4,7 +4,7 @@ Camera and editor metadata (including where a photo was taken) is left behind, a
 scaled down, and it is saved as AVIF where that is clearly smaller. All of it happens before the file is hashed,
 so its address never changes afterwards.
 
-Animations are stored as they arrive: saving them again here would lose frames or timing.
+Animations are not saved again, which could lose frames or timing: their metadata is cut out instead.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ import io
 from pathlib import PurePath
 
 from PIL import Image, ImageOps, features
+
+from .animations import strip_metadata
 
 #: Longest side of a stored picture, in pixels.
 MAX_DIMENSION = 2048
@@ -45,6 +47,10 @@ def prepare_image(content: bytes, *, prefer_avif: bool) -> tuple[bytes, str | No
                         f"Animations may be at most {MAX_DIMENSION}x{MAX_DIMENSION}."
                     )
                 image.verify()
+                if kind in ("GIF", "PNG", "WEBP"):
+                    return strip_metadata(content, kind), None
+                if animated:  # an AVIF sequence: there is no way here to clean it
+                    raise UnusableImage("This kind of animation is not accepted.")
                 return content, None
             picture = _clean(image)
         cleaned = _save(picture, kind)
