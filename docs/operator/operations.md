@@ -274,6 +274,16 @@ secrets. Safe to run on a live instance.
 Pufferblow ships with two backends: a local filesystem (default) and an
 S3-compatible API (MinIO, R2, AWS S3).
 
+The largest uploads, in MB, are server settings: pictures 15, video 150, GIF 30, sticker-category files 15,
+documents 50, audio 50, and 200 for all the files of one message. Files are held in memory while they are processed,
+so allow a few hundred MB of free RAM per large upload; uploads over the socket are capped at 512 MB in total.
+A server set up by an earlier release keeps the values it had for pictures, video, GIFs and stickers.
+
+Uploaded pictures lose their metadata (including where a photo was taken), are scaled to at most 2048 px on a side
+and are saved as AVIF where that is clearly smaller. Animations and videos lose theirs too, without being
+re-encoded (videos with the ffmpeg that comes with the `imageio-ffmpeg` package). A video ffmpeg cannot read is
+refused. Audio files are kept as sent, and files stored before this are not rewritten.
+
 ```bash
 # Interactive picker:
 docker compose exec pufferblow-server pufferblow storage setup

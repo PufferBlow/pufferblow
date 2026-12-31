@@ -17,12 +17,14 @@ class ServerSettings(Base):
     )
     is_private = Column(Boolean, default=False, nullable=False)
     max_message_length = Column(Integer, default=50_000, nullable=False)
-    max_image_size = Column(Integer, default=5, nullable=False)  # In MB
-    max_video_size = Column(Integer, default=50, nullable=False)  # In MB
-    max_sticker_size = Column(Integer, default=5, nullable=False)  # In MB
-    max_gif_size = Column(
-        Integer, default=10, nullable=False
-    )  # 10MB for animated content
+    max_image_size = Column(Integer, default=15, nullable=False)  # In MB
+    max_video_size = Column(Integer, default=150, nullable=False)  # In MB
+    max_sticker_size = Column(Integer, default=15, nullable=False)  # In MB
+    max_gif_size = Column(Integer, default=30, nullable=False)  # In MB
+    max_document_size = Column(Integer, default=50, nullable=False)  # In MB
+    max_audio_size = Column(Integer, default=50, nullable=False)  # In MB
+    # All the files of one message together, in MB
+    max_total_attachment_size = Column(Integer, default=200, nullable=False)
     allowed_images_extensions = Column(
         ARRAY(String), default=["png", "jpg", "jpeg", "gif", "webp"], nullable=False
     )

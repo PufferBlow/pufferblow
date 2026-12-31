@@ -438,10 +438,10 @@ def _build_server_info_payload(state: ServerState) -> dict:
             "allowed_gif_extensions",
             getattr(storage_manager, "GIF_EXTENSIONS", []),
         ),
-        "max_audio_size": getattr(storage_manager, "MAX_AUDIO_SIZE_MB", None),
-        "max_file_size": getattr(storage_manager, "MAX_DOCUMENT_SIZE_MB", None),
+        "max_audio_size": getattr(settings, "max_audio_size", None),
+        "max_file_size": getattr(settings, "max_document_size", None),
         "max_total_attachment_size": getattr(
-            storage_manager, "MAX_TOTAL_ATTACHMENT_SIZE_MB", None
+            settings, "max_total_attachment_size", None
         ),
         "allowed_audio_types": getattr(storage_manager, "AUDIO_EXTENSIONS", None),
         "rtc_media_quality": media_quality,
@@ -677,6 +677,11 @@ def update_server_info_route(request: ServerSettingsRequest):
     if request.max_gif_size is not None:
         server_settings_updates["max_gif_size"] = request.max_gif_size
         updated_fields.append("max_gif_size")
+    for field in ("max_document_size", "max_audio_size", "max_total_attachment_size"):
+        value = getattr(request, field)
+        if value is not None:
+            server_settings_updates[field] = value
+            updated_fields.append(field)
     if request.allowed_image_types is not None:
         server_settings_updates["allowed_images_extensions"] = (
             request.allowed_image_types
