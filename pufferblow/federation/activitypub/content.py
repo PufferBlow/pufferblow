@@ -7,11 +7,23 @@ from html import escape
 from html.parser import HTMLParser
 
 _URL = re.compile(r"https?://[^\s<>\"']+")
+#: A channel tag in a direct message (see ``services/channels/shared_channels.py``).
+_CHANNEL_TAG = re.compile(r"<#[A-Za-z0-9-]{1,64}@([A-Za-z0-9.:-]{1,255})>")
+_BARE_CHANNEL_TAG = re.compile(r"<#([A-Za-z0-9-]{1,64})>")
 _SOURCE_TYPES = ("text/markdown", "text/plain")
 
 
+def address_channel_tags(text: str, host: str) -> str:
+    """Channel text taken out of its server: its tags say which server they mean, or they would be read as another's."""
+    return _BARE_CHANNEL_TAG.sub(rf"<#\1@{host}>", text)
+
+
 def text_to_html(text: str) -> str:
-    """Paragraphs, line breaks and links. Markdown is left as written: it reads well enough as it is."""
+    """Paragraphs, line breaks and links. Markdown is left as written: it reads well enough as it is.
+
+    A channel tag means nothing to other software, so it says where the channel is. The tag itself is in the source.
+    """
+    text = _CHANNEL_TAG.sub(r"(a channel on \1)", text)
 
     def link(line: str) -> str:
         parts, end = [], 0

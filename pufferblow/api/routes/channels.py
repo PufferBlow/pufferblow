@@ -11,7 +11,7 @@ This module handles all channel-related operations including:
 
 from datetime import datetime
 
-from fastapi import APIRouter, exceptions
+from fastapi import APIRouter, Query, exceptions
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
@@ -41,6 +41,7 @@ from pufferblow.realtime.protocol.events import (
 )
 from pufferblow.services.audit.recorder import change, changes_between, record
 from pufferblow.services.channels.channel_rules import settings_not_for
+from pufferblow.services.channels.shared_channels import shared_channels
 
 #: What an edit to a channel can change, in the order the audit log shows it.
 AUDITED_CHANNEL_FIELDS = (
@@ -118,6 +119,23 @@ def list_channels_route(request: AuthTokenQuery):
         raise exceptions.HTTPException(
             status_code=500, detail="Internal server error while fetching channels"
         )
+
+
+@router.get("/shared", status_code=200)
+def list_shared_channels_route(
+    auth_token: str, person: str = Query(min_length=3, max_length=320)
+):
+    """The caller's channels that ``person`` (``name@host``) can see too: what a direct message to them may tag."""
+    return {
+        "status_code": 200,
+        "channels": shared_channels(
+            user_id=get_current_user(auth_token),
+            address=person,
+            database_handler=api_initializer.database_handler,
+            user_manager=api_initializer.user_manager,
+            channels_manager=api_initializer.channels_manager,
+        ),
+    }
 
 
 @router.get("/read-history", status_code=200)
