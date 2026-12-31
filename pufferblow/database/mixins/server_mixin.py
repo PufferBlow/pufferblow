@@ -443,7 +443,7 @@ class DatabaseServerMixin:
                 server_settings_id="global_settings",
                 is_private=False,
                 max_message_length=50000,
-                max_image_size=5,
+                max_image_size=15,
                 max_video_size=50,
                 max_sticker_size=5,
                 max_gif_size=10,

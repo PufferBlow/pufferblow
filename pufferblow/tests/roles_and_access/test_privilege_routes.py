@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.tests.media import tiny_mp4
 
 
 def _create_session_user(
@@ -305,12 +306,10 @@ def test_storage_file_route_supports_byte_ranges_for_video_playback(
     )
     _point_storage_at(tmp_path)
 
-    video_content = (
-        b"\x00\x00\x00\x18ftypmp42" + b"0123456789abcdefghijklmnopqrstuvwxyz"
-    )
     video_url = _upload(
-        client, owner_token, "videos", "clip.mp4", video_content, "video/mp4"
+        client, owner_token, "videos", "clip.mp4", tiny_mp4(tmp_path), "video/mp4"
     )["url"]
+    video_content = client.get(video_url).content  # as stored, without metadata
 
     partial_response = client.get(video_url, headers={"Range": "bytes=10-19"})
     assert partial_response.status_code == 206

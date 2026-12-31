@@ -200,7 +200,7 @@ class TestStorageUploads:
 
         from pufferblow.core.bootstrap import api_initializer
 
-        assert api_initializer.storage_manager.MAX_IMAGE_SIZE_MB == 5  # Default
+        assert api_initializer.storage_manager.MAX_IMAGE_SIZE_MB == 15  # Default
         assert (
             len(api_initializer.storage_manager.IMAGE_EXTENSIONS) >= 1
         )  # At least has defaults

@@ -69,8 +69,8 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 
 - Local or S3-compatible file storage, content-type detection from file signatures, and the
   `pufferblow storage` commands (`setup`, `test`, `migrate`).
-- Uploaded pictures are stripped of metadata, scaled down when large and saved as AVIF where smaller. Video
-  metadata is not removed.
+- Uploaded pictures and videos are stripped of metadata; large pictures are scaled down and saved as AVIF where
+  smaller. Audio metadata is not removed.
 - Optional server-side encryption of stored files (AES-256-GCM, off unless `sse_enabled` is set). The server
   holds the key.
 - Messages are AES-encrypted in the database. This is encryption at rest with server-held keys, **not end-to-end

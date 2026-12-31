@@ -275,8 +275,9 @@ Pufferblow ships with two backends: a local filesystem (default) and an
 S3-compatible API (MinIO, R2, AWS S3).
 
 Uploaded pictures lose their metadata (including where a photo was taken), are scaled to at most 2048 px on a side
-and are saved as AVIF where that is clearly smaller. Animations are kept as they are, so theirs stays, and so does
-video metadata. Files stored before this are not rewritten.
+and are saved as AVIF where that is clearly smaller. Animations and videos lose theirs too, without being
+re-encoded (videos with the ffmpeg that comes with the `imageio-ffmpeg` package). A video ffmpeg cannot read is
+refused. Audio files are kept as sent, and files stored before this are not rewritten.
 
 ```bash
 # Interactive picker:
