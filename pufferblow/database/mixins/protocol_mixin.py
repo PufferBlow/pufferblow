@@ -157,6 +157,14 @@ class DatabaseProtocolMixin:
                 session.expunge(row)
             return rows
 
+    def update_bot(self, bot_id: str, **fields) -> None:
+        """Set columns of a bot's row."""
+        with self.database_session() as session:
+            row = session.get(Bots, bot_id)
+            for name, value in fields.items():
+                setattr(row, name, value)
+            session.commit()
+
     def set_bot_seen(self, bot_id: str, seen_at: datetime | None) -> None:
         with self.database_session() as session:
             row = session.get(Bots, bot_id)

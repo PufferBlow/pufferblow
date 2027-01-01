@@ -117,12 +117,12 @@ class SlashCommands:
         for bot, command in self._db.list_bot_commands():
             if bot.bot_id not in usable:
                 usable[bot.bot_id] = self._works_in(bot, channel_id)
-            if usable[bot.bot_id]:
+            if usable[bot.bot_id] and command.name not in bot.disabled_commands:
                 listed.append(
                     {
                         "bot_id": f"bot:{bot.bot_id}",
                         "bot_name": bot.name,
-                        "online": self._online(bot),
+                        "online": self.is_online(bot),
                         "name": command.name,
                         "description": command.description,
                         "options": command.options,
@@ -158,11 +158,16 @@ class SlashCommands:
         bot_id = bot_id.removeprefix("bot:")
         bot = self._db.get_bot(bot_id)
         command = self._db.get_bot_command(bot_id, name)
-        if bot is None or command is None or not self._works_in(bot, channel_id):
+        if (
+            bot is None
+            or command is None
+            or name in bot.disabled_commands
+            or not self._works_in(bot, channel_id)
+        ):
             raise _refused(
                 "That command is not available here.", ErrorCode.RESOURCE_NOT_FOUND
             )
-        if not self._online(bot):
+        if not self.is_online(bot):
             raise _refused(
                 f"{bot.name} is offline right now.", ErrorCode.RESOURCE_CONFLICT
             )
@@ -213,7 +218,7 @@ class SlashCommands:
         return True
 
     @staticmethod
-    def _online(bot) -> bool:
+    def is_online(bot) -> bool:
         return (
             bot.seen_at is not None and bot.seen_at > datetime.now(UTC) - OFFLINE_AFTER
         )

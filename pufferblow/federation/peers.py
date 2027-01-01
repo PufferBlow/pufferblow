@@ -244,6 +244,20 @@ class PeerPolicy:
             return Decision(False, "not_approved")
         return ALLOW
 
+    def may_exchange(self, host: str, *, media: bool = False) -> bool:
+        """Whether we deal with ``host``, only looking: nothing is noted about it. ``media``: and show its files here."""
+        if not self.available or not host or self._is_local(host):
+            return True
+        mode = self.mode()
+        if mode == "closed":
+            return False
+        peer = self.database.get_peer(host)
+        if peer is None or peer["status"] == "pending":
+            return mode == "open"
+        if peer["status"] == "blocked":
+            return False
+        return not media or peer["policy"]["media"]
+
     def _backfill(self, host: str, peer: dict) -> None:
         """A host that became a peer before nodeinfo was read automatically: ask it once per run."""
         if peer.get("software") or host in self._asked:

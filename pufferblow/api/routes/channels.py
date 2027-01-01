@@ -50,6 +50,7 @@ AUDITED_CHANNEL_FIELDS = (
     "topic",
     "category",
     "slow_mode_seconds",
+    "outside_stickers",
     "user_limit",
     "audio_quality",
 )
@@ -380,6 +381,7 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
         category_id=category_id,
         position=request.position,
         slow_mode_seconds=request.slow_mode_seconds,
+        outside_stickers=request.outside_stickers,
         user_limit=request.user_limit,
         audio_quality=request.audio_quality,
     )
@@ -433,6 +435,7 @@ async def update_channel_route(channel_id: str, request: UpdateChannelRequest):
                     "category_id": updated.category_id,
                     "position": updated.position,
                     "slow_mode_seconds": updated.slow_mode_seconds,
+                    "outside_stickers": updated.outside_stickers,
                     "user_limit": updated.user_limit,
                     "audio_quality": updated.audio_quality,
                 },

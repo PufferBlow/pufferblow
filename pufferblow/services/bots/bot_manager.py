@@ -48,31 +48,47 @@ class BotManager:
     def __init__(self, database_handler) -> None:
         self._db = database_handler
 
-    def create_bot(
-        self, owner_user_id: str, name: str, scopes: list[str] | None = None
-    ) -> CreatedBot:
+    @staticmethod
+    def checked_name(name: str) -> str:
         name = (name or "").strip()
         if not name or len(name) > 64:
             raise ValueError("A bot needs a name of 1 to 64 characters.")
+        return name
 
+    @staticmethod
+    def checked_scopes(scopes: list[str] | None) -> list[str]:
         granted = sorted(set(scopes or []))
         unknown = [scope for scope in granted if scope not in ALLOWED_BOT_SCOPES]
         if unknown:
             raise ValueError(f"Scopes not available to bots: {', '.join(unknown)}")
+        return granted
 
+    @staticmethod
+    def _new_credential() -> tuple[str, dict[str, str]]:
+        """A token, and the two columns that are kept of it."""
         # The token carries 256 bits of randomness, so a fast hash is enough; the
         # prefix is only a lookup key and reveals nothing useful on its own.
         prefix = secrets.token_hex(PREFIX_LENGTH // 2)
         secret = secrets.token_urlsafe(32)
+        return f"{TOKEN_MARKER}_{prefix}.{secret}", {
+            "token_prefix": prefix,
+            "token_hash": _hash(secret),
+        }
+
+    def create_bot(
+        self, owner_user_id: str, name: str, scopes: list[str] | None = None
+    ) -> CreatedBot:
+        name = self.checked_name(name)
+        granted = self.checked_scopes(scopes)
+        token, credential = self._new_credential()
         bot = Bots(
             bot_id=str(uuid.uuid4()),
             owner_user_id=str(owner_user_id),
             name=name,
             enabled=True,
             scopes=granted,
-            token_prefix=prefix,
-            token_hash=_hash(secret),
             created_at=datetime.now(UTC),
+            **credential,
         )
         self._db.insert_bot(bot)
 
@@ -80,8 +96,14 @@ class BotManager:
             identity=BotIdentity(
                 bot.bot_id, bot.owner_user_id, bot.name, tuple(granted)
             ),
-            token=f"{TOKEN_MARKER}_{prefix}.{secret}",
+            token=token,
         )
+
+    def replace_token(self, bot_id: str) -> str:
+        """Give a bot a new token. The one it had stops verifying."""
+        token, credential = self._new_credential()
+        self._db.update_bot(bot_id, **credential)
+        return token
 
     def verify_token(self, token: str) -> BotIdentity | None:
         """Return the bot a token belongs to, or None. Disabled and revoked bots never verify."""

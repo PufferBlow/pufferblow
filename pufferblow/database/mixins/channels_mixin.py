@@ -163,6 +163,7 @@ class DatabaseChannelsMixin:
         category_id: str | None = None,
         position: int | None = None,
         slow_mode_seconds: int | None = None,
+        outside_stickers: bool | None = None,
         user_limit: int | None = None,
         audio_quality: str | None = None,
     ) -> Channels | None:
@@ -197,6 +198,8 @@ class DatabaseChannelsMixin:
                 channel.position = int(position)
             if slow_mode_seconds is not None:
                 channel.slow_mode_seconds = int(slow_mode_seconds)
+            if outside_stickers is not None:
+                channel.outside_stickers = outside_stickers
             if user_limit is not None:
                 channel.user_limit = int(user_limit)
             if audio_quality is not None:

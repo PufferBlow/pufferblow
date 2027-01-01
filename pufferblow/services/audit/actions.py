@@ -57,6 +57,8 @@ ACTION_GROUPS: dict[str, tuple[str, ...]] = {
         "storage_cleaned",
         "storage_limit_changed",
         "bot_created",
+        "bot_updated",
+        "bot_token_replaced",
         "bot_revoked",
     ),
     "emoji": ("sticker_created", "sticker_updated", "sticker_deleted"),

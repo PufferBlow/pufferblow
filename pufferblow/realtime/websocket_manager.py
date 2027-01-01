@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from fastapi import WebSocket
 from loguru import logger
 
+from pufferblow.core.errors import ApiError
 from pufferblow.services.users.status import normalize_user_status
 
 #: Event names for the per-user (DM) frames, as protocol-v1 sessions receive them.
@@ -407,13 +408,16 @@ class WebSocketsManager:
             return None
         return {str(user_id) for user_id in channel.allowed_users or []}
 
-    def _may_view_private(self, user_id: str) -> bool:
+    def _may_view_private(self, principal) -> bool:
+        if principal.is_bot:
+            # A bot has no roles of its own to look up: it has what its owner let it have.
+            return principal.has("view_private_channels")
         if self.user_manager is None:
             return False
         try:
             return bool(
                 self.user_manager.has_privilege(
-                    user_id=user_id, privilege_id="view_private_channels"
+                    user_id=principal.id, privilege_id="view_private_channels"
                 )
             )
         except Exception:
@@ -440,7 +444,7 @@ class WebSocketsManager:
 
             if members is not None and not (
                 str(context.principal.accountable_user_id) in members
-                or self._may_view_private(str(info["user_id"]))
+                or self._may_view_private(context.principal)
             ):
                 continue
 
@@ -546,6 +550,43 @@ class WebSocketsManager:
                 name=CHANNEL_UPDATED,
                 data={"channel_id": channel_id, "access": "granted"},
             )
+
+    async def refresh_bot(self, bot_id: str) -> None:
+        """Apply a change to a bot (its scopes, its token, being revoked) to its open sessions.
+
+        One whose token no longer works is told so and closed.
+        """
+        from pufferblow.realtime.protocol.envelopes import (
+            ProtocolErrorCode,
+            build_error,
+        )
+        from pufferblow.services.principals.authorizer import Authorizer
+
+        sessions = {
+            websocket: info["context"]
+            for websocket, info in list(self.active_connections.items())
+            if isinstance(info, dict) and info.get("user_id") == f"bot:{bot_id}"
+        }
+        if not sessions:
+            return
+        for websocket, context in sessions.items():
+            try:
+                context.revalidate()
+            except ApiError:
+                try:
+                    await websocket.send_json(
+                        build_error(
+                            None,
+                            ProtocolErrorCode.UNAUTHENTICATED,
+                            "This token no longer works.",
+                        )
+                    )
+                except Exception:
+                    pass  # it went away by itself
+                await self.disconnect(websocket)
+        await self.refresh_channel_access(
+            Authorizer(self.user_manager, self.channels_manager)
+        )
 
     async def revalidate_subscriptions(
         self, authorizer, channel_id: str | None = None

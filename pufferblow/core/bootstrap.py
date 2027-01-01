@@ -39,6 +39,7 @@ from pufferblow.services.principals.resolver import (
     BotPrincipalResolver,
     UserPrincipalResolver,
 )
+from pufferblow.services.stickers.across_servers import OutsideStickers
 from pufferblow.services.stickers.stickers_manager import StickersManager
 from pufferblow.services.users.user_manager import UserManager
 from pufferblow.storage.staging import UploadStaging
@@ -93,6 +94,7 @@ class APIInitializer:
         self.friends_manager: FriendsManager | None = None
         self.dm_call_manager: DmCallManager | None = None
         self.stickers_manager: StickersManager | None = None
+        self.outside_stickers: OutsideStickers | None = None
         self.decentralized_auth_manager: DecentralizedAuthManager | None = None
         self.activitypub_manager: ActivityPubManager | None = None
         self.ping_manager: PingManager | None = None
@@ -269,6 +271,9 @@ class APIInitializer:
         )
         # Cross-wire so ActivityPubManager can dispatch Ping/PingAck to PingManager
         self.activitypub_manager.ping_manager = self.ping_manager
+        self.outside_stickers = OutsideStickers(
+            self.activitypub_manager, self.storage_manager, self.config
+        )
         self.activitypub_manager.friends_manager = self.friends_manager
         # A call that ends with its person gone is noted in their conversation, which needs the ActivityPub side.
         self.websockets_manager.activitypub_manager = self.activitypub_manager

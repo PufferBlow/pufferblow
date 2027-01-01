@@ -677,22 +677,24 @@ changed in place — delete and recreate to switch text ↔ voice.
   "category_id": "<id>",         // optional; null or "" takes it out of its category
   "position": 2,                 // optional; its order within the category
   "slow_mode_seconds": 30,       // optional, text and mixed; 0-21600, 0 turns it off
+  "outside_stickers": false,     // optional, text and mixed; whether stickers from other servers can be sent
   "user_limit": 8,               // optional, voice and mixed; 0-99, 0 for no limit
   "audio_quality": "high"        // optional, voice and mixed; low | balanced | high, "" for the instance's
 }
 ```
 
-The last three depend on the channel's type; one the type does not have is a 400.
+The last four depend on the channel's type; one the type does not have is a 400.
 
 - **Slow mode**: a member waits this long between messages. Sending sooner fails with `channels.slow_mode`
   (429, `RATE_LIMITED` over the socket) and says how many seconds are left. Holders of `moderate_content` are exempt.
+- **Stickers from other servers**: on unless turned off. See [Stickers across servers](#stickers-across-servers).
 - **People limit**: a join beyond it fails with `channels.call_full` (409). Someone already in the call can always reconnect.
 - **Sound quality**: wins over the `quality_profile` a client asks for, for whoever joins from then on.
 
 Requires `edit_channels`. Only the fields present change (a missing `category_id`
 leaves the category alone; an explicit `null` removes it). An unknown category is
 a 404. The `channel.updated` event carries the new `topic`, `category_id`,
-`position` and the three rules.
+`position` and the four rules.
 
 ### Categories
 
@@ -973,6 +975,8 @@ sent_at=2026-05-21T08:30:00Z       // optional client-set ISO timestamp
 attachments=@photo.jpg              // repeated for multiple files
 attachments=@notes.pdf
 attachment_descriptions=["A sunset over the bay", ""]   // optional: one text per file, same order
+outside_sticker_server=kelp.example  // optional, with the next: another server's sticker (see Stickers across servers)
+outside_sticker_pass=<pass>
 ```
 
 `attachment_descriptions` is a JSON list of strings, one for each file in `attachments` and in the same order
@@ -1752,6 +1756,31 @@ typed as `:alias:` in a message). Either can be used as a reaction with
 the key `sticker:<sticker_id>`. Files are at most 512 KB; animated GIF and
 WebP are allowed.
 
+#### Stickers across servers
+
+Someone who is on two servers can send a sticker of one in a channel of the other:
+
+1. On the sticker's server: `POST /api/v1/stickers/{id}/pass?auth_token=` with `{ "server": "tidepool.example" }`, the
+   server it will be sent on. Any member may ask. The answer's `pass` works on that server only, for two minutes, and
+   does not say who asked.
+2. On the other server: `send_message` with `outside_sticker_server` (the sticker's server) and `outside_sticker_pass`.
+   It redeems the pass (`GET /api/v1/stickers/passes/{pass}?server=`), checks that the file is a picture of a type it
+   takes and at most 512 KB, and keeps a copy. The message's attachment has `type: "sticker"`, `display_name` and `server`.
+
+`GET /api/v1/stickers/outside?auth_token=&channel_id=&servers=kelp.example,reef.example` says beforehand, for up to
+50 servers, whether their stickers can be sent in a channel:
+
+```javascript
+{ "status_code": 200, "servers": {
+  "kelp.example": { "allowed": true, "reason": null },
+  "reef.example": { "allowed": false, "reason": "server" } } }
+```
+
+`reason` is `role` (the person has no `use_outside_stickers`), `channel` (`outside_stickers` is off there) or `server`
+(the federation mode, or the peer is blocked or has `media` off). Sending is judged by the same rules and fails with
+`stickers.outside_refused`. Only the HTTP route takes these stickers, not the socket's `message.create`, and they cannot
+be used as reactions or in direct messages.
+
 ### Analytics charts
 
 A family of POST endpoints returning chart-shaped data. Each
@@ -1953,14 +1982,33 @@ Returns `201` with `{ bot: { bot_id, name, owner_user_id, scopes }, token }`.
 ### `GET /api/v1/bots?auth_token=`
 
 The instance's bots, newest first, revoked ones included: `{ bots: [{ bot_id, name, owner_user_id, scopes,
-enabled, revoked, created_at }] }`. Tokens are never returned.
+enabled, revoked, online, commands: [{ name, description, options, enabled }], created_at }] }`. Tokens are never
+returned. `commands` are the slash commands the bot registered the last time it connected.
+
+### `PATCH /api/v1/bots/{bot_id}`
+
+Change a bot. Leave out whatever should stay as it is.
+
+```json
+{ "auth_token": "<owner token>", "name": "herald", "scopes": ["send_messages"], "commands": { "roll": false } }
+```
+
+`commands` switches the bot's slash commands on or off by name. One that is off is not offered and cannot be used, also
+after the bot restarts and registers it again. New `scopes` apply at once, to a connected bot too; but a bot that was
+not allowed to send messages when it started has no commands registered until it is started again. Returns `{ bot }`,
+in the form the list has. A name or scope that is not allowed, or a command the bot does not have, is a 400; a revoked
+bot is a 409.
+
+### `POST /api/v1/bots/{bot_id}/token`
+
+Give a bot a new token, shown **once**: `{ "auth_token": "<owner token>" }` returns `{ token }`. The old one stops
+working at once and a bot connected with it is disconnected. A revoked bot is a 409.
 
 ### `DELETE /api/v1/bots/{bot_id}?auth_token=`
 
-Revoke a bot. Its token stops working at once: a connected bot is refused on its next command (and on its next
-`ping`), and cannot reconnect. Idempotent (`revoked: false` the second time); an unknown id is a 404.
+Revoke a bot. Its token stops working at once and it is disconnected. This cannot be undone. Idempotent (`revoked: false` the second time); an unknown id is a 404.
 
-Non-owners get 403 on all three routes.
+Non-owners get 403 on all of these routes.
 
 ---
 

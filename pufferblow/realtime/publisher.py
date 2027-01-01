@@ -50,6 +50,9 @@ class EventPublisher(ABC):
     async def ensure_loaded(self, channel_id: str) -> None:  # noqa: B027
         """Make ``current_seq`` accurate for a channel that has not been used since the process started."""
 
+    async def bot_changed(self, bot_id: str) -> None:  # noqa: B027
+        """Apply a change to a bot to its open sessions, wherever they are."""
+
 
 #: How many sequence numbers are reserved in the database at a time. A bigger block means fewer writes;
 #: after a restart a channel skips at most this many numbers, which clients see as a gap and resync.
@@ -78,6 +81,9 @@ class InProcessPublisher(EventPublisher):
 
     def current_seq(self, channel_id: str) -> int:
         return self._seq[channel_id]
+
+    async def bot_changed(self, bot_id: str) -> None:
+        await self._connections.refresh_bot(bot_id)
 
     async def ensure_loaded(self, channel_id: str) -> None:
         if self._store is None or channel_id in self._reserved:
