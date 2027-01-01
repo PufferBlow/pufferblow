@@ -42,6 +42,7 @@ from pufferblow.services.messages.attachments import (
     store_attachments,
 )
 from pufferblow.services.messages.search_filters import build_filters
+from pufferblow.services.stickers.across_servers import refused, server_host
 
 # Create router for message-related endpoints
 router = APIRouter(prefix="/api/v1/channels/{channel_id}")
@@ -82,6 +83,14 @@ async def parse_send_message_form(
             "sticker_url — no file re-upload."
         ),
     ),
+    outside_sticker_server: str = Form(
+        "",
+        description="To send another server's sticker: the server it is from, with `outside_sticker_pass`",
+    ),
+    outside_sticker_pass: str = Form(
+        "",
+        description="The pass that server gave for the sticker (`POST /api/v1/stickers/{id}/pass` there)",
+    ),
     reply_to_message_id: str = Form(
         "",
         description="message_id (in the same channel) this message replies to, if any",
@@ -93,14 +102,16 @@ async def parse_send_message_form(
             "with the same nonce returns the first result instead of posting again"
         ),
     ),
-) -> tuple[SendMessageForm, list[UploadFile], list[str], list[str]]:
+) -> tuple[
+    SendMessageForm, list[UploadFile], list[str], list[str], tuple[str, str] | None
+]:
     """
     Parse multipart form data into a validated SendMessageForm.
 
-    Returns a 3-tuple: validated form, file attachments (need
-    upload), and parsed sticker_ids (already on the server, just
-    need to be looked up + appended to the message's attachment
-    list).
+    Returns the validated form, the file attachments (need upload),
+    the parsed sticker_ids (already on the server, just need to be
+    looked up), the files' descriptions, and another server's sticker
+    as ``(server, pass)`` if there is one.
     """
     form_data = SendMessageForm(
         auth_token=auth_token,
@@ -118,6 +129,11 @@ async def parse_send_message_form(
         attachments,
         parsed_sticker_ids,
         clean_descriptions(attachment_descriptions, len(attachments)),
+        (
+            (outside_sticker_server.strip(), outside_sticker_pass.strip())
+            if outside_sticker_server.strip() and outside_sticker_pass.strip()
+            else None
+        ),
     )
 
 
@@ -348,9 +364,9 @@ def channel_search_messages(
 @router.post("/send_message")
 async def channel_send_message(
     channel_id: str,
-    form_data: tuple[SendMessageForm, list[UploadFile], list[str], list[str]] = Depends(
-        parse_send_message_form
-    ),
+    form_data: tuple[
+        SendMessageForm, list[UploadFile], list[str], list[str], tuple[str, str] | None
+    ] = Depends(parse_send_message_form),
 ):
     """
     Send a message to a channel with optional attachments.
@@ -366,7 +382,7 @@ async def channel_send_message(
         404 NOT FOUND: Channel not found or no access
     """
     # Unpack validated form data, file attachments, and sticker refs.
-    validated_form, attachments, sticker_ids, descriptions = form_data
+    validated_form, attachments, sticker_ids, descriptions, outside = form_data
     auth_token = validated_form.auth_token
     message = validated_form.message
 
@@ -382,7 +398,7 @@ async def channel_send_message(
         )
 
     # Check if message is empty and no attachments / stickers
-    if not message.strip() and not attachments and not sticker_ids:
+    if not message.strip() and not attachments and not sticker_ids and not outside:
         raise exceptions.HTTPException(
             detail="Either a message or attachments must be provided.", status_code=400
         )
@@ -394,6 +410,10 @@ async def channel_send_message(
     await run_in_threadpool(
         api_initializer.authorizer.require_send, principal, channel_id
     )
+    if outside:
+        await run_in_threadpool(
+            _require_outside_sticker, principal, channel_id, *outside
+        )
 
     nonce = validated_form.nonce
     if nonce is None:
@@ -404,6 +424,7 @@ async def channel_send_message(
             attachments,
             sticker_ids,
             descriptions,
+            outside,
         )
 
     # Same guarantee as the socket's `message.create`: a client retrying after a lost response gets
@@ -428,6 +449,7 @@ async def channel_send_message(
             attachments,
             sticker_ids,
             descriptions,
+            outside,
         )
     except BaseException:
         # Nothing was committed, or we cannot tell: free the key so a retry runs for real.
@@ -445,6 +467,18 @@ async def channel_send_message(
     return response
 
 
+def _require_outside_sticker(
+    principal, channel_id: str, server: str, _pass: str
+) -> None:
+    """Raise unless stickers from ``server`` may be sent in this channel."""
+    channel = api_initializer.channels_manager.get_channel(channel_id=channel_id)
+    reason = api_initializer.outside_stickers.reason_against(
+        principal, channel, server_host(server)
+    )
+    if reason:
+        raise refused(reason)
+
+
 async def _send_channel_message(
     principal,
     channel_id: str,
@@ -452,6 +486,7 @@ async def _send_channel_message(
     attachments: list[UploadFile],
     sticker_ids: list[str],
     descriptions: list[str],
+    outside_sticker: tuple[str, str] | None = None,
 ) -> dict:
     """Upload the attachments, then create the message and publish it."""
     message = validated_form.message
@@ -467,6 +502,13 @@ async def _send_channel_message(
         max_total_mb=max_total_attachment_mb,
         descriptions=descriptions,
     )
+
+    if outside_sticker:
+        attachment_objects.append(
+            await api_initializer.outside_stickers.redeem(
+                principal.accountable_user_id, *outside_sticker
+            )
+        )
 
     # Persisting, sticker resolution, mention notifications and the real-time event all live in
     # the shared MessageService, so this route and the WebSocket `message.create` command behave

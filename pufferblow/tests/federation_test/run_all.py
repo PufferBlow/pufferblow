@@ -51,6 +51,7 @@ from scenarios import (  # noqa: E402
     follow,
     forwarding,
     identity,
+    stickers,
     voice_calls_p2p,
     voice_channel,
 )
@@ -68,6 +69,7 @@ SCENARIOS = (
     voice_calls_p2p,
     community,
     accounts,
+    stickers,
     blocklists,
 )
 

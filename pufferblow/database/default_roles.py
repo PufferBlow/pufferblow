@@ -12,6 +12,7 @@ PRIVILEGES = {
     "message_management": {
         "send_messages": "Send Messages",
         "delete_messages": "Delete Messages",
+        "use_outside_stickers": "Use Stickers From Other Servers",
     },
     "server_management": {
         "manage_server_settings": "Manage Server Settings",
@@ -53,6 +54,7 @@ ROLES = {
             "manage_channel_users",
             "send_messages",
             "delete_messages",
+            "use_outside_stickers",
             "view_private_channels",
             "ban_users",
             "mute_users",
@@ -68,6 +70,7 @@ ROLES = {
         [
             "send_messages",
             "upload_files",
+            "use_outside_stickers",
         ],
     ),
 }

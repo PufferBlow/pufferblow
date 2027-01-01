@@ -162,6 +162,8 @@ class ErrorCode:
     STICKERS_INVALID_DISPLAY_NAME = "stickers.invalid_display_name"
     STICKERS_UNSUPPORTED_TYPE = "stickers.unsupported_type"
     STICKERS_TOO_LARGE = "stickers.too_large"
+    STICKERS_OUTSIDE_REFUSED = "stickers.outside_refused"
+    STICKERS_OUTSIDE_UNREACHABLE = "stickers.outside_unreachable"
 
     # ── Friends ─────────────────────────────────────────────────
     FRIENDS_SELF_RELATION = "friends.self_relation"
@@ -607,6 +609,21 @@ ERROR_REGISTRY: dict[str, ErrorSpec] = {
         413,
         "Stickers must be 512 KB or smaller.",
         description="File exceeded ``MAX_STICKER_BYTES``.",
+    ),
+    ErrorCode.STICKERS_OUTSIDE_REFUSED: ErrorSpec(
+        ErrorCode.STICKERS_OUTSIDE_REFUSED,
+        403,
+        "Stickers from that server can't be sent here.",
+        description=(
+            "``details.reason`` says what stops it: ``role`` (no ``use_outside_stickers``), ``channel`` "
+            "(turned off there) or ``server`` (federation policy)."
+        ),
+    ),
+    ErrorCode.STICKERS_OUTSIDE_UNREACHABLE: ErrorSpec(
+        ErrorCode.STICKERS_OUTSIDE_UNREACHABLE,
+        502,
+        "That sticker couldn't be fetched from its server. Try again.",
+        description="The sticker's server did not answer, refused the pass, or sent a file over ``MAX_STICKER_BYTES``.",
     ),
     # ── Friends ─────────────────────────────────────────────────
     ErrorCode.FRIENDS_SELF_RELATION: ErrorSpec(

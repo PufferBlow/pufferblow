@@ -12,6 +12,9 @@ Routes:
     POST   /api/v1/stickers             upload + register a sticker (admins)
     PATCH  /api/v1/stickers/{id}        rename / re-alias / activate (admins)
     DELETE /api/v1/stickers/{id}        remove from catalog (admins)
+    POST   /api/v1/stickers/{id}/pass   take it to another server (any signed-in user)
+    GET    /api/v1/stickers/passes/{p}  what a pass is for (the other server)
+    GET    /api/v1/stickers/outside     which servers' stickers a channel takes
 
 Permission model: anyone signed in can LIST active stickers (the
 chat picker needs the library to render). All write paths and the
@@ -27,12 +30,18 @@ the boundary, not the URL.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, File, Form, UploadFile, exceptions
+from fastapi import APIRouter, Body, File, Form, Query, UploadFile, exceptions
 from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.dependencies import get_current_user, require_privilege
 from pufferblow.core.bootstrap import api_initializer
+from pufferblow.core.errors import ApiError, ErrorCode
 from pufferblow.services.audit.recorder import changes_between, record
+from pufferblow.services.stickers.across_servers import (
+    MAX_SERVERS,
+    PASS_TTL_SECONDS,
+    server_host,
+)
 from pufferblow.services.stickers.stickers_manager import StickersError
 
 router = APIRouter(prefix="/api/v1/stickers")
@@ -176,3 +185,57 @@ def delete_sticker_route(sticker_id: str, auth_token: str):
     if sticker is not None:
         _record("sticker_deleted", user_id, sticker)
     return {"status_code": 200, "deleted": True}
+
+
+# ── stickers across servers (see services/stickers/across_servers.py) ──
+
+
+@router.post("/{sticker_id}/pass", status_code=200)
+def issue_pass_route(
+    sticker_id: str,
+    auth_token: str,
+    server: str = Body(..., embed=True, description="The server it will be sent on"),
+):
+    """A pass to send this server's sticker on another server. It works there only, for two minutes."""
+    get_current_user(auth_token)
+    sticker = api_initializer.stickers_manager.get(sticker_id)
+    return {
+        "status_code": 200,
+        "pass": api_initializer.outside_stickers.issue(sticker, server),
+        "expires_in": PASS_TTL_SECONDS,
+    }
+
+
+@router.get("/passes/{token}", status_code=200)
+def redeem_pass_route(token: str, server: str):
+    """What a pass is for. Asked by the server the sticker is being sent on, which has no account here."""
+    sticker_id = api_initializer.outside_stickers.read(token, server)
+    sticker = api_initializer.stickers_manager.get(sticker_id) if sticker_id else None
+    if sticker is None or not sticker["is_active"]:
+        raise ApiError(ErrorCode.STICKERS_NOT_AVAILABLE)
+    return {
+        "status_code": 200,
+        "sticker": api_initializer.outside_stickers.describe(sticker),
+    }
+
+
+@router.get("/outside", status_code=200)
+def outside_stickers_route(
+    auth_token: str,
+    channel_id: str,
+    servers: str = Query(..., description="Hosts, separated by commas"),
+):
+    """Whether stickers from each of these servers can be sent in a channel, and if not, what stops it.
+
+    ``reason`` is ``role``, ``channel`` or ``server``. Sending is judged by the same rules.
+    """
+    principal = api_initializer.user_principal_resolver.resolve(auth_token)
+    api_initializer.authorizer.require_channel_access(principal, channel_id)
+    channel = api_initializer.channels_manager.get_channel(channel_id=channel_id)
+    answer = {}
+    for name in [s.strip() for s in servers.split(",") if s.strip()][:MAX_SERVERS]:
+        reason = api_initializer.outside_stickers.reason_against(
+            principal, channel, server_host(name)
+        )
+        answer[name] = {"allowed": reason is None, "reason": reason}
+    return {"status_code": 200, "servers": answer}
