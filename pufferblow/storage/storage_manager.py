@@ -31,7 +31,7 @@ from pufferblow.database.tables.file_objects import FileObjects
 from . import encryption
 from .avif import is_avif
 from .encryption import encrypt_file
-from .images import UnusableImage, prepare_image, with_extension
+from .images import UnusableImage, make_preview, prepare_image, with_extension
 from .local_storage import LocalStorageBackend
 from .mime import SignatureMimeDetector, create_mime_detector
 from .path_utils import normalize_storage_relative_path
@@ -364,60 +364,32 @@ class StorageManager:
     # per file) that it fits in the same TCP window as the JSON
     # response that referenced it, so the perceived first paint is
     # bounded by the API request, not the storage CDN.
-    LQIP_MAX_DIMENSION = 32
-    LQIP_QUALITY = 60
     LQIP_DIRECTORY = "lqip"
 
     def _generate_lqip_bytes(self, source_bytes: bytes) -> bytes | None:
-        """Produce a tiny WebP placeholder for an image, or None on failure.
+        """A placeholder from a stored file, for the images `prepare_image` makes none of (animations).
 
-        Best-effort: any decode / encode failure returns None so the
-        outer upload still succeeds — the client just falls back to
-        rendering the full image directly (skeleton until done).
+        Best-effort: on any failure the upload still succeeds, without a placeholder.
         """
         try:
             with Image.open(io.BytesIO(source_bytes)) as img:
-                # Flatten transparency onto white so the WebP encoder
-                # doesn't burn cycles on an alpha channel that will
-                # look indistinguishable at 32 px anyway.
-                if img.mode in ("RGBA", "LA"):
-                    background = Image.new("RGB", img.size, (255, 255, 255))
-                    background.paste(img, mask=img.split()[-1])
-                    img = background
-                elif img.mode == "P":
-                    img = img.convert("RGB")
-                elif img.mode != "RGB":
-                    img = img.convert("RGB")
-
-                # Resize keeping aspect ratio. Banners are wide,
-                # avatars are square — `thumbnail` handles both.
-                img.thumbnail(
-                    (self.LQIP_MAX_DIMENSION, self.LQIP_MAX_DIMENSION),
-                    Image.Resampling.LANCZOS,
-                )
-
-                buf = io.BytesIO()
-                img.save(
-                    buf,
-                    format="WEBP",
-                    quality=self.LQIP_QUALITY,
-                    method=6,  # max compression effort (still <2ms at 32px)
-                )
-                return buf.getvalue()
+                return make_preview(img)
         except Exception as exc:
             logger.warning(f"LQIP generation failed: {exc}")
             return None
 
     async def _generate_and_store_lqip(
-        self, file_hash: str, source_bytes: bytes
+        self, file_hash: str, source_bytes: bytes, preview: bytes | None
     ) -> str | None:
-        """Generate, store, and register the LQIP for an uploaded image.
+        """Store the LQIP of an uploaded image, generating it unless there is a ``preview``.
 
         Returns the relative storage path of the LQIP file (suitable
         for stashing on FileObjects.lqip_path) or None when generation
         was skipped or failed.
         """
-        lqip_bytes = self._generate_lqip_bytes(source_bytes)
+        lqip_bytes = preview or await asyncio.to_thread(
+            self._generate_lqip_bytes, source_bytes
+        )
         if lqip_bytes is None:
             return None
 
@@ -508,13 +480,13 @@ class StorageManager:
             with source.open("wb") as copy:
                 await asyncio.to_thread(shutil.copyfileobj, file.file, copy)
 
-            image = None
+            image = preview = None
             if mime_type.startswith("image/"):
                 # Pictures are small enough to be worked on in memory.
                 content = source.read_bytes()
                 # Metadata is stripped and large pictures scaled down before anything is hashed or stored.
                 try:
-                    content, new_extension = await asyncio.to_thread(
+                    content, new_extension, preview = await asyncio.to_thread(
                         prepare_image,
                         content,
                         prefer_avif=category in ("images", "avatars", "banners"),
@@ -598,7 +570,9 @@ class StorageManager:
             # poll. We DO NOT block on the AVIF optimization (still
             # async below); only the placeholder is inlined.
             if mime_type.startswith("image/") and mime_type != "image/gif":
-                lqip_path = await self._generate_and_store_lqip(file_hash, image)
+                lqip_path = await self._generate_and_store_lqip(
+                    file_hash, image, preview
+                )
                 if lqip_path:
                     try:
                         self.database_handler.set_file_object_lqip_path(

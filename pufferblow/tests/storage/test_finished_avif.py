@@ -32,7 +32,7 @@ def camera_exif(orientation: int = 1) -> Image.Exif:
 @pytest.mark.parametrize("mode", ["RGB", "RGBA"])
 def test_a_finished_picture_is_kept_byte_for_byte(mode):
     finished = avif(mode=mode)
-    assert prepare_image(finished, prefer_avif=True) == (finished, None)
+    assert prepare_image(finished, prefer_avif=True)[:2] == (finished, None)
 
 
 @pytest.mark.parametrize(
@@ -46,7 +46,7 @@ def test_a_finished_picture_is_kept_byte_for_byte(mode):
 def test_metadata_still_gets_it_saved_again(extra):
     sent = avif(**extra)
     assert SECRET in sent or "xmp" not in extra
-    stored, _ = prepare_image(sent, prefer_avif=True)
+    stored, *_ = prepare_image(sent, prefer_avif=True)
     assert stored != sent and SECRET not in stored
 
 
@@ -60,7 +60,7 @@ def test_bytes_nothing_refers_to_are_not_kept():
     padded = clean[:at] + box(b"mdat", clean[at + 8 :] + SECRET)
     for sent in (clean + SECRET, clean + box(b"free", SECRET), padded):
         assert not holds_only_a_picture(sent)
-        stored, _ = prepare_image(sent, prefer_avif=True)
+        stored, *_ = prepare_image(sent, prefer_avif=True)
         assert SECRET not in stored
 
 
@@ -78,7 +78,7 @@ def test_a_damaged_picture_is_refused_or_saved_again():
 
 
 def test_one_that_is_too_large_is_saved_again():
-    stored, _ = prepare_image(avif(size=(MAX_DIMENSION + 400, 100)), prefer_avif=True)
+    stored, *_ = prepare_image(avif(size=(MAX_DIMENSION + 400, 100)), prefer_avif=True)
     assert max(Image.open(io.BytesIO(stored)).size) == MAX_DIMENSION
 
     heavy = avif(quality=100, subsampling="4:4:4")
@@ -86,7 +86,9 @@ def test_one_that_is_too_large_is_saved_again():
     assert len(prepare_image(heavy, prefer_avif=True)[0]) < len(heavy)
 
 
-async def test_it_is_uploaded_under_its_own_name_and_stored_as_avif(client, account):
+async def test_it_is_uploaded_under_its_own_name_and_stored_as_avif(
+    client, account, monkeypatch
+):
     """`avif` is not among the types a server allows by default; the picture it was made from is."""
     finished = avif()
 
@@ -96,7 +98,14 @@ async def test_it_is_uploaded_under_its_own_name_and_stored_as_avif(client, acco
             file=file, user_id=account.user_id, reference_type="message_attachment"
         )
 
-    _, _, filename, mime_type, size = await upload("SPOILER_photo.jpg")
+    # Its preview comes from the one time it is read.
+    monkeypatch.delattr(
+        api_initializer.storage_manager.__class__, "_generate_lqip_bytes"
+    )
+    url, _, filename, mime_type, size = await upload("SPOILER_photo.jpg")
+    preview = client.get(f"{url}?variant=lqip")
+    assert preview.headers["content-type"] == "image/webp"
+    assert max(Image.open(io.BytesIO(preview.content)).size) == 32
     assert (filename, mime_type) == ("SPOILER_photo.avif", "image/avif")
     assert size == len(finished)
 
