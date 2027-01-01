@@ -21,7 +21,7 @@ from pufferblow.federation.activitypub.events import (
     PostMessage,
 )
 from pufferblow.federation.activitypub.peer import ActivityPubPeer
-from pufferblow.federation.peers import host_of
+from pufferblow.federation.peers import PeerError, host_of, normalize_host
 from pufferblow.federation.remote_files import local_attachment
 
 
@@ -106,7 +106,8 @@ class DirectMessageMixin:
         if not url.startswith(("http://", "https://")):
             return None
         details = item if isinstance(item, dict) else {}
-        media_type = str(details.get("type") or "")
+        is_sticker = details.get("type") == "sticker"
+        media_type = str(details.get("media_type") or details.get("type") or "")
         if "/" not in media_type:
             media_type = ""
             _, marker, file_hash = url.partition("/storage/")
@@ -120,8 +121,17 @@ class DirectMessageMixin:
             or mimetypes.guess_type(str(details.get("filename") or url))[0]
             or "application/octet-stream"
         )
-        name = str(details["filename"]) if details.get("filename") else None
-        return File(url=url, media_type=media_type, name=name)
+        name = (details.get("display_name") if is_sticker else None) or details.get(
+            "filename"
+        )
+        return File(
+            url=url,
+            media_type=media_type,
+            name=str(name) if name else None,
+            sticker_of=(
+                details.get("server") or host_of(base_url) if is_sticker else None
+            ),
+        )
 
     async def send_direct_message(
         self,
@@ -220,6 +230,7 @@ class DirectMessageMixin:
             return {
                 "conversation_id": conversation_id,
                 "message_id": str(local_message.message_id),
+                "attachments": attachments or [],
                 "delivered_local": True,
                 "delivered_remote": False,
             }
@@ -244,6 +255,7 @@ class DirectMessageMixin:
         return {
             "conversation_id": conversation_id,
             "message_id": str(local_message.message_id),
+            "attachments": attachments or [],
             "activity_id": activities[0]["id"],
             "delivered_local": False,
             "delivered_remote": True,
@@ -408,6 +420,15 @@ class DirectMessageMixin:
             "sender_avatar_url": getattr(user, "avatar_url", None),
         }
 
+    def _takes_sticker_of(self, host: str | None) -> bool:
+        """Whether a sticker of ``host`` may be shown here. True for a file that is not a sticker."""
+        if host is None:
+            return True
+        try:
+            return self.peer_policy.may_exchange(normalize_host(host), media=True)
+        except PeerError:
+            return False
+
     async def _handle_create(self, request: PostMessage, base_url: str) -> dict:
         remote_actor_uri = request.author
         remote_object_uri = request.object_id
@@ -438,11 +459,13 @@ class DirectMessageMixin:
 
         text_message = request.text
         # A peer whose media switch is off can send words but not pictures or files.
-        shown = self.peer_policy.policy_for(host_of(remote_actor_uri))["media"]
+        sender_host = host_of(remote_actor_uri)
+        shown = self.peer_policy.policy_for(sender_host)["media"]
         attachments = [
             attachment
             for file in (request.attachments if shown else [])
-            if (
+            if self._takes_sticker_of(file.sticker_of)
+            and (
                 attachment := local_attachment(
                     file,
                     base_url=base_url,
@@ -450,6 +473,17 @@ class DirectMessageMixin:
                 )
             )
         ]
+
+        if (
+            not attachments
+            and not text_message.strip()
+            and any(file.sticker_of for file in request.attachments)
+        ):
+            return {
+                "processed": True,
+                "activity_type": "Create",
+                "action": "sticker_not_taken",
+            }
 
         # Resolve inReplyTo back to a local row when it points at something
         # addressable via `_object_uri_for_message` (anything we've sent or

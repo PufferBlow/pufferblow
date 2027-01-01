@@ -1,4 +1,4 @@
-"""Sending a sticker from one server in a channel of another.
+"""Sending a sticker from one server in a channel or a direct message of another.
 
 The person belongs to both, but the two servers do not talk about them. So the sticker's own server hands a member a
 **pass**: a short signed note naming one sticker and the one server it is for. The member gives the pass to the server
@@ -6,6 +6,9 @@ they are writing on, which redeems it with the sticker's server and keeps its ow
 then does not depend on the other server, whose sticker may be deleted later, and readers never contact it.
 
 A pass says nothing about who asked for it.
+
+In a direct message to someone on a third server, that server's rules count as well. It is asked which servers'
+stickers it takes, without saying for whom, and checks again when the message arrives.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import hmac
 import io
 import json
 import time
+from collections.abc import Iterable
 from typing import Any
 from urllib.parse import quote, urljoin
 
@@ -24,7 +28,11 @@ from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
 from pufferblow.core.errors import ApiError, ErrorCode
-from pufferblow.federation.nodeinfo import private_federation_allowed, public_request
+from pufferblow.federation.nodeinfo import (
+    fetch_public_json,
+    private_federation_allowed,
+    public_request,
+)
 from pufferblow.federation.peers import PeerError, host_of, normalize_host
 from pufferblow.services.stickers.stickers_manager import (
     ALLOWED_STICKER_MIME_TYPES,
@@ -33,6 +41,7 @@ from pufferblow.services.stickers.stickers_manager import (
 
 PASS_TTL_SECONDS = 120
 PASS_ROUTE = "/api/v1/stickers/passes"
+TAKEN_ROUTE = "/ap/stickers"
 #: Lets a role send stickers from other servers. Everyone has it until an owner says otherwise.
 PRIVILEGE = "use_outside_stickers"
 #: How many servers one question about them may name.
@@ -42,6 +51,7 @@ _REFUSALS = {
     "role": "Your role can't send stickers from other servers here.",
     "channel": "This channel only takes this server's own stickers.",
     "server": "This server doesn't take stickers from that server.",
+    "recipient": "Their server doesn't take stickers from that server.",
 }
 
 
@@ -108,6 +118,11 @@ def is_outside_sticker(attachment: Any) -> bool:
     )
 
 
+def hosts_in(listed: str) -> list[str]:
+    """The servers of a comma-separated list, as written."""
+    return [name.strip() for name in listed.split(",") if name.strip()][:MAX_SERVERS]
+
+
 def server_host(value: str) -> str:
     try:
         return normalize_host(value)
@@ -117,6 +132,14 @@ def server_host(value: str) -> str:
             user_message="That isn't a server address.",
             details={"field": "server"},
         ) from exc
+
+
+def _scheme_of(host: str) -> str:
+    lab = private_federation_allowed() and host.split(":")[0] in {
+        "localhost",
+        "127.0.0.1",
+    }
+    return "http" if lab else "https"
 
 
 class OutsideStickers:
@@ -166,6 +189,81 @@ class OutsideStickers:
             else "server"
         )
 
+    def taken(self, hosts: Iterable[str]) -> dict[str, bool]:
+        """For another server: whose stickers we show when its people send them to ours."""
+        return {
+            host: self._activitypub.peer_policy.may_exchange(
+                server_host(host), media=True
+            )
+            for host in hosts
+        }
+
+    async def reasons_in_dm(
+        self, principal, peer: str, hosts: Iterable[str]
+    ) -> dict[str, str | None]:
+        """Why stickers from each of ``hosts`` cannot be sent to ``peer``, or None for those that can.
+
+        Our own stickers can be asked about too: the other person's server may not take files from this one.
+        """
+        policy = self._activitypub.peer_policy
+        reasons: dict[str, str | None] = {}
+        for name in hosts:
+            host = server_host(name)
+            reasons[host] = None
+            if not policy.is_local(host):
+                if not principal.has(PRIVILEGE):
+                    reasons[host] = "role"
+                elif not policy.may_exchange(host, media=True):
+                    reasons[host] = "server"
+
+        person = await self._activitypub.dm_peer(str(principal.id), peer)
+        open_hosts = [host for host, reason in reasons.items() if reason is None]
+        if person.is_local or not open_hosts:
+            return reasons
+        taken = await self._ask_what_is_taken(host_of(person.actor_uri), open_hosts)
+        for host in open_hosts:
+            if taken.get(host) is False:
+                reasons[host] = "recipient"
+        return reasons
+
+    async def require_in_dm(
+        self, principal, peer: str, attachments: Iterable[Any] = (), outside: str = ""
+    ) -> None:
+        """Raise unless every sticker in ``attachments``, and one from ``outside``, may be sent to ``peer``."""
+        hosts = {
+            server_host(item.get("server") or self._our_host())
+            for item in attachments
+            if isinstance(item, dict) and item.get("type") == "sticker"
+        }
+        if outside:
+            hosts.add(server_host(outside))
+        if not hosts:
+            return
+        for reason in (await self.reasons_in_dm(principal, peer, hosts)).values():
+            if reason:
+                raise refused(reason)
+
+    async def _ask_what_is_taken(self, host: str, hosts: list[str]) -> dict:
+        """Ask the other person's server. One that can't say (older, other software, down) is taken to have no objection:
+        it still decides for itself when the message arrives."""
+        address = (
+            f"{_scheme_of(host)}://{host}{TAKEN_ROUTE}"
+            f"?servers={quote(','.join(hosts), safe='')}"
+        )
+        try:
+            answer = await fetch_public_json(
+                address, timeout=5, signer=self._activitypub.fetch_signer()
+            )
+            servers = answer["servers"]
+            return servers if isinstance(servers, dict) else {}
+        except Exception as exc:
+            logger.debug(
+                "{host} does not say which stickers it takes: {error!r}",
+                host=host,
+                error=exc,
+            )
+            return {}
+
     async def redeem(self, user_id: str, server: str, token: str) -> dict:
         """Copy the sticker a pass is for and return it as a message attachment. The rules are checked before this."""
         host = server_host(server)
@@ -199,12 +297,8 @@ class OutsideStickers:
         }
 
     async def _fetch(self, host: str, token: str) -> tuple[str, str | None, bytes]:
-        lab = private_federation_allowed() and host.split(":")[0] in {
-            "localhost",
-            "127.0.0.1",
-        }
         address = (
-            f"{'http' if lab else 'https'}://{host}{PASS_ROUTE}/{quote(token, safe='')}"
+            f"{_scheme_of(host)}://{host}{PASS_ROUTE}/{quote(token, safe='')}"
             f"?server={quote(self._our_host(), safe='')}"
         )
         try:

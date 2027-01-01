@@ -342,6 +342,12 @@ class ConversationMixin:
                     ):
                         preview = call_preview(attachment.get("call") or {})
                         break
+                    if (
+                        isinstance(attachment, dict)
+                        and attachment.get("type") == "sticker"
+                    ):
+                        preview = f"Sticker: {attachment.get('display_name') or attachment.get('filename')}"
+                        break
 
             # Truncate the preview so the sidebar row stays one-line.
             # The dashboard CSS truncates with ellipsis too, but

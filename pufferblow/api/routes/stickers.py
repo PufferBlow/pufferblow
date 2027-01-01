@@ -34,12 +34,13 @@ from fastapi import APIRouter, Body, File, Form, Query, UploadFile, exceptions
 from fastapi.concurrency import run_in_threadpool
 
 from pufferblow.api.dependencies import get_current_user, require_privilege
+from pufferblow.api.routes.activitypub import dm_peer_errors
 from pufferblow.core.bootstrap import api_initializer
 from pufferblow.core.errors import ApiError, ErrorCode
 from pufferblow.services.audit.recorder import changes_between, record
 from pufferblow.services.stickers.across_servers import (
-    MAX_SERVERS,
     PASS_TTL_SECONDS,
+    hosts_in,
     server_host,
 )
 from pufferblow.services.stickers.stickers_manager import StickersError
@@ -220,22 +221,50 @@ def redeem_pass_route(token: str, server: str):
 
 
 @router.get("/outside", status_code=200)
-def outside_stickers_route(
+async def outside_stickers_route(
     auth_token: str,
-    channel_id: str,
+    channel_id: str | None = None,
+    peer: str | None = Query(
+        None, description="Instead of a channel: who a direct message goes to"
+    ),
     servers: str = Query(..., description="Hosts, separated by commas"),
 ):
-    """Whether stickers from each of these servers can be sent in a channel, and if not, what stops it.
+    """Whether stickers from each of these servers can be sent in a channel or to a person, and if not, what stops it.
 
-    ``reason`` is ``role``, ``channel`` or ``server``. Sending is judged by the same rules.
+    ``reason`` is ``role``, ``channel``, ``server``, or ``recipient`` when it is the other person's server that does
+    not take them. Sending is judged by the same rules.
     """
-    principal = api_initializer.user_principal_resolver.resolve(auth_token)
+    if (channel_id is None) == (peer is None):
+        raise exceptions.HTTPException(
+            status_code=400, detail="Name either a channel or a person."
+        )
+    principal = await run_in_threadpool(
+        api_initializer.user_principal_resolver.resolve, auth_token
+    )
+    names = hosts_in(servers)
+    if peer is not None:
+        with dm_peer_errors():
+            reasons = await api_initializer.outside_stickers.reasons_in_dm(
+                principal, peer, names
+            )
+    else:
+        reasons = await run_in_threadpool(
+            _reasons_in_channel, principal, channel_id, names
+        )
+    return {
+        "status_code": 200,
+        "servers": {
+            name: {"allowed": reason is None, "reason": reason}
+            for name in names
+            for reason in [reasons[server_host(name)]]
+        },
+    }
+
+
+def _reasons_in_channel(principal, channel_id: str, names: list[str]) -> dict:
     api_initializer.authorizer.require_channel_access(principal, channel_id)
     channel = api_initializer.channels_manager.get_channel(channel_id=channel_id)
-    answer = {}
-    for name in [s.strip() for s in servers.split(",") if s.strip()][:MAX_SERVERS]:
-        reason = api_initializer.outside_stickers.reason_against(
-            principal, channel, server_host(name)
-        )
-        answer[name] = {"allowed": reason is None, "reason": reason}
-    return {"status_code": 200, "servers": answer}
+    return {
+        host: api_initializer.outside_stickers.reason_against(principal, channel, host)
+        for host in map(server_host, names)
+    }

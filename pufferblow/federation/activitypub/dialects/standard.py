@@ -33,6 +33,7 @@ def files_in(attachment) -> list[events.File]:
                 url=str(item.get("href") or item.get("url")),
                 media_type=str(item.get("mediaType") or ""),
                 name=str(item["name"]) if item.get("name") else None,
+                sticker_of=str(item.get("pufferblow:sticker") or "") or None,
             )
         )
     return files
