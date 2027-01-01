@@ -1940,14 +1940,33 @@ Returns `201` with `{ bot: { bot_id, name, owner_user_id, scopes }, token }`.
 ### `GET /api/v1/bots?auth_token=`
 
 The instance's bots, newest first, revoked ones included: `{ bots: [{ bot_id, name, owner_user_id, scopes,
-enabled, revoked, created_at }] }`. Tokens are never returned.
+enabled, revoked, online, commands: [{ name, description, options, enabled }], created_at }] }`. Tokens are never
+returned. `commands` are the slash commands the bot registered the last time it connected.
+
+### `PATCH /api/v1/bots/{bot_id}`
+
+Change a bot. Leave out whatever should stay as it is.
+
+```json
+{ "auth_token": "<owner token>", "name": "herald", "scopes": ["send_messages"], "commands": { "roll": false } }
+```
+
+`commands` switches the bot's slash commands on or off by name. One that is off is not offered and cannot be used, also
+after the bot restarts and registers it again. New `scopes` apply at once, to a connected bot too; but a bot that was
+not allowed to send messages when it started has no commands registered until it is started again. Returns `{ bot }`,
+in the form the list has. A name or scope that is not allowed, or a command the bot does not have, is a 400; a revoked
+bot is a 409.
+
+### `POST /api/v1/bots/{bot_id}/token`
+
+Give a bot a new token, shown **once**: `{ "auth_token": "<owner token>" }` returns `{ token }`. The old one stops
+working at once and a bot connected with it is disconnected. A revoked bot is a 409.
 
 ### `DELETE /api/v1/bots/{bot_id}?auth_token=`
 
-Revoke a bot. Its token stops working at once: a connected bot is refused on its next command (and on its next
-`ping`), and cannot reconnect. Idempotent (`revoked: false` the second time); an unknown id is a 404.
+Revoke a bot. Its token stops working at once and it is disconnected. This cannot be undone. Idempotent (`revoked: false` the second time); an unknown id is a 404.
 
-Non-owners get 403 on all three routes.
+Non-owners get 403 on all of these routes.
 
 ---
 
