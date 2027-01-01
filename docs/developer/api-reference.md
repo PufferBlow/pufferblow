@@ -397,6 +397,18 @@ the metadata. Videos (mp4, mov, webm, avi) are copied without theirs, with no re
 deduped by content hash and gets a 32 px WebP LQIP. Size and extension limits apply to what was uploaded and come
 from the instance's `max_image_size` / `allowed_images_extensions` settings.
 
+#### Converting pictures before uploading them
+
+Converting is most of the work an upload costs the server, so a client can do it. Where
+`GET /api/v1/system/server-info` says `"takes_finished_avif": true`, a still picture sent as an AVIF is stored byte
+for byte when it is at most 2048 px on a side, at most about half a byte per pixel, and holds nothing but the
+picture, its transparency and its colour profile (no EXIF, XMP, rotation or cropping). Any other AVIF is accepted
+too, and is saved again like every other picture.
+
+Keep the file's own name (`photo.jpg`): the allowed types are checked against it, and the stored file becomes
+`photo.avif`. Send the original when the converted file is not smaller, and for animations and wide-gamut pictures
+that the client cannot convert without loss. The official client uses quality 85 with 4:2:0 colour, like the server.
+
 ### `POST /api/v1/users/profile/banner`
 
 Same shape as the avatar route, for the user's banner. Response
@@ -1464,6 +1476,7 @@ Returns:
   "allowed_image_types": ["png", "jpg", ...],
   "allowed_video_types": [...],
   "allowed_file_types": [...],
+  "takes_finished_avif": true,       // see "Converting pictures before uploading them"
   "rtc_media_quality": { ... }
 }
 ```
