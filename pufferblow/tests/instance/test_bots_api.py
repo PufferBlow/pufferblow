@@ -239,3 +239,107 @@ def test_a_revoked_bot_cannot_connect_and_a_connected_one_is_cut_off(client: Tes
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"/ws?protocol=1&auth_token={token}"):
             pass
+
+
+# ── changing a bot ────────────────────────────────────────────────
+
+
+def _change(client: TestClient, owner_token: str, bot_id: str, **changes):
+    return client.patch(f"{BOTS}/{bot_id}", json={"auth_token": owner_token, **changes})
+
+
+def _until(ws, name: str) -> dict:
+    """The next event called ``name``."""
+    while True:
+        frame = ws.receive_json()
+        assert frame.get("type") != "error", frame
+        if frame.get("event") == name or frame.get("name") == name:
+            return frame
+
+
+def test_the_owner_renames_a_bot_and_changes_its_scopes(client: TestClient):
+    _, owner_token = _user("owner", owner=True)
+    _, member_token = _user("member")
+    created = _create(client, owner_token, "poster", [])
+    bot_id = created["bot"]["bot_id"]
+
+    changed = _change(client, owner_token, bot_id, name=" herald ", scopes=["send_messages"])
+
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["bot"]["name"] == "herald" and changed.json()["bot"]["scopes"] == ["send_messages"]
+    assert api_initializer.bot_manager.verify_token(created["token"]).scopes == ("send_messages",)  # the same token
+    assert _change(client, owner_token, bot_id, scopes=["administrator"]).status_code == 400
+    assert _change(client, owner_token, bot_id, name="  ").status_code == 400
+    assert _change(client, member_token, bot_id, name="mine").status_code == 403
+    assert _change(client, owner_token, "nope", name="x").status_code == 404
+    client.delete(f"{BOTS}/{bot_id}", params={"auth_token": owner_token})
+    assert _change(client, owner_token, bot_id, name="ghost").status_code == 409
+
+
+def test_a_connected_bot_gains_and_loses_private_channels_without_reconnecting(client: TestClient):
+    owner, owner_token = _user("owner", owner=True)
+    private = _channel(owner, private=True)
+    created = _create(client, owner_token, "poster", ["send_messages"])
+    bot_id = created["bot"]["bot_id"]
+
+    with client.websocket_connect(f"/ws?protocol=1&auth_token={created['token']}") as ws, client.websocket_connect(f"/ws?protocol=1&auth_token={owner_token}") as owner_ws:
+        ws.receive_json()
+        owner_ws.receive_json()
+        assert _change(client, owner_token, bot_id, scopes=["send_messages", "view_private_channels"]).status_code == 200
+        assert _until(ws, "channel.updated")["data"] == {"channel_id": private, "access": "granted"}
+
+        # What is said there reaches it too, not only what it asks for.
+        assert _send(owner_ws, "message.create", {"channel_id": private, "content": "psst"})["type"] == "ack"
+        assert _until(ws, "message.created")["data"]["content"] == "psst"
+
+        assert _change(client, owner_token, bot_id, scopes=["send_messages"]).status_code == 200
+        assert _until(ws, "channel.updated")["data"] == {"channel_id": private, "access": "revoked"}
+        assert _send(ws, "message.create", {"channel_id": private, "content": "still here?"})["type"] == "error"
+
+
+def test_a_new_token_replaces_the_old_one_and_cuts_off_whoever_used_it(client: TestClient):
+    _, owner_token = _user("owner", owner=True)
+    _, member_token = _user("member")
+    created = _create(client, owner_token)
+    url = f"{BOTS}/{created['bot']['bot_id']}/token"
+
+    with client.websocket_connect(f"/ws?protocol=1&auth_token={created['token']}") as ws:
+        ws.receive_json()
+        assert client.post(url, json={"auth_token": member_token}).status_code == 403
+        token = client.post(url, json={"auth_token": owner_token}).json()["token"]
+        assert ws.receive_json()["error"]["code"] == "UNAUTHENTICATED"
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+
+    assert api_initializer.bot_manager.verify_token(created["token"]) is None
+    assert api_initializer.bot_manager.verify_token(token).bot_id == created["bot"]["bot_id"]
+
+
+def test_the_list_shows_a_bots_commands_and_the_owner_switches_them(client: TestClient):
+    owner, owner_token = _user("owner", owner=True)
+    channel = _channel(owner)
+    created = _create(client, owner_token)
+    bot_id = created["bot"]["bot_id"]
+    commands = {"commands": [{"name": "ping"}, {"name": "roll", "description": "Roll dice"}]}
+
+    def offered(ws) -> list[str]:
+        return [c["name"] for c in _send(ws, "commands.list", {"channel_id": channel})["data"]["result"]["commands"]]
+
+    with client.websocket_connect(f"/ws?protocol=1&auth_token={created['token']}") as ws, client.websocket_connect(f"/ws?protocol=1&auth_token={owner_token}") as owner_ws:
+        ws.receive_json()
+        owner_ws.receive_json()
+        _send(ws, "commands.register", commands)
+        [entry] = client.get(BOTS, params={"auth_token": owner_token}).json()["bots"]
+        assert entry["online"] is True
+        assert entry["commands"][1] == {"name": "roll", "description": "Roll dice", "options": [], "enabled": True}
+
+        assert _change(client, owner_token, bot_id, commands={"roll": False}).status_code == 200
+        assert offered(owner_ws) == ["ping"]
+        used = _send(owner_ws, "command.invoke", {"channel_id": channel, "bot_id": bot_id, "name": "roll", "options": {}})
+        assert used["type"] == "error"
+
+        _send(ws, "commands.register", commands)  # what a restart does
+        assert offered(owner_ws) == ["ping"]
+        assert _change(client, owner_token, bot_id, commands={"roll": True}).status_code == 200
+        assert offered(owner_ws) == ["ping", "roll"]
+        assert _change(client, owner_token, bot_id, commands={"nothing": False}).status_code == 400

@@ -241,6 +241,7 @@ class PostgresPublisher(InProcessPublisher):
         if channel == CACHE_CHANNEL:
             invalidate_from_notification(self._db, payload)
             self._close_sockets_of_removed_person(payload)
+            self._refresh_bot(payload)
             return
         body = json.loads(payload)
         if body.get("o") == self.origin:
@@ -289,6 +290,23 @@ class PostgresPublisher(InProcessPublisher):
             asyncio.run_coroutine_threadsafe(
                 self._connections.disconnect_user(user_id), self._loop
             )
+
+    async def bot_changed(self, bot_id: str) -> None:
+        await super().bot_changed(bot_id)
+        try:
+            payload = json.dumps({"t": "bot", "id": bot_id})
+            await asyncio.to_thread(self._db.notify_realtime, CACHE_CHANNEL, payload)
+        except Exception:
+            logger.exception("Could not tell the other workers that a bot changed")
+
+    def _refresh_bot(self, payload: str) -> None:
+        """A bot was changed by some worker: apply it to the sockets this one holds. Runs on the listener's thread."""
+        body = json.loads(payload)
+        if body.get("t") != "bot" or self._loop is None or self._loop.is_closed():
+            return
+        asyncio.run_coroutine_threadsafe(
+            self._connections.refresh_bot(str(body.get("id"))), self._loop
+        )
 
     def _forget_local_caches(self) -> None:
         """Notifications sent while the listener was away are gone, so what this worker kept in memory may be stale."""

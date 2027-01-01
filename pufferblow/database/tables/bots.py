@@ -48,3 +48,8 @@ class Bots(Base):
     command_channels: Mapped[list | None] = mapped_column(
         JSON(none_as_null=True), nullable=True
     )
+    #: Commands the owner has switched off, by name. Kept here and not on the command, since a bot replaces its
+    #: commands each time it connects.
+    disabled_commands: Mapped[list] = mapped_column(
+        JSON(), nullable=False, default=list, server_default="[]"
+    )

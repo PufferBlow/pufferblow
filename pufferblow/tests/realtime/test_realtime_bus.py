@@ -54,6 +54,10 @@ class FakeSockets:
         self.channel_frames: list[tuple[str, dict]] = []
         self.user_frames: list[tuple[str, dict]] = []
         self.disconnected: list[str] = []
+        self.refreshed_bots: list[str] = []
+
+    async def refresh_bot(self, bot_id):
+        self.refreshed_bots.append(bot_id)
 
     async def disconnect_user(self, user_id):
         self.disconnected.append(user_id)
@@ -119,6 +123,18 @@ async def test_a_worker_does_not_deliver_its_own_event_twice():
         a._on_notification(channel, payload)
     await settle()
     assert len(a_sockets.channel_frames) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_changed_bot_is_refreshed_by_every_worker():
+    database = FakeDatabase()
+    a, a_sockets = worker(database)
+    b, b_sockets = worker(database)
+    await a.bot_changed("b1")
+    for _channel, payload in database.notified:
+        b._refresh_bot(payload)
+    await settle()
+    assert a_sockets.refreshed_bots == b_sockets.refreshed_bots == ["b1"]
 
 
 @pytest.mark.asyncio
