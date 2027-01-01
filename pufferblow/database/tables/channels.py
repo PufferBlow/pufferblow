@@ -40,6 +40,10 @@ class Channels(Base):
     slow_mode_seconds: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    # Text: whether stickers from other servers can be sent here.
+    outside_stickers: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
     # Voice: how many people fit in the call (0 for no limit), and its sound quality (null for the instance's).
     user_limit: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
@@ -74,6 +78,7 @@ class Channels(Base):
             "position": self.position,
             "topic": self.topic,
             "slow_mode_seconds": self.slow_mode_seconds or 0,
+            "outside_stickers": self.outside_stickers is not False,
             "user_limit": self.user_limit or 0,
             "audio_quality": self.audio_quality,
             "created_at": self.created_at,

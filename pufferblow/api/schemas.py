@@ -192,6 +192,8 @@ class UpdateChannelRequest(BaseModel):
     position: int | None = Field(default=None, ge=0, le=100000)
     #: Text and mixed channels: seconds a member waits between messages; 0 turns it off.
     slow_mode_seconds: int | None = Field(default=None, ge=0, le=MAX_SLOW_MODE_SECONDS)
+    #: Text and mixed channels: whether stickers from other servers can be sent.
+    outside_stickers: bool | None = None
     #: Voice and mixed channels: how many people fit in the call; 0 for no limit.
     user_limit: int | None = Field(default=None, ge=0, le=MAX_USER_LIMIT)
     #: Voice and mixed channels: the call's sound quality; "" goes back to the instance's.
@@ -353,6 +355,9 @@ class MessageAttachment(BaseModel):
     size: int | None = None
     #: What the file shows (alt text), when the sender wrote one.
     description: str | None = None
+    #: A sticker's name, and the server it came from when that is not this one.
+    display_name: str | None = None
+    server: str | None = None
 
 
 class ReactionSummary(BaseModel):

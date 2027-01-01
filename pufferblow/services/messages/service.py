@@ -34,6 +34,11 @@ from pufferblow.services.audit.recorder import record
 from pufferblow.services.notifications.notifications_manager import mentions_everyone
 from pufferblow.services.principals.authorizer import Authorizer
 from pufferblow.services.principals.principal import Principal
+from pufferblow.services.stickers.across_servers import (
+    is_outside_sticker,
+    refused,
+    rule_against,
+)
 
 #: Who may use ``@everyone``: the privilege the owner, administrators and moderators share (and
 #: regular members lack), so it needs no new role data on instances that already exist.
@@ -163,6 +168,11 @@ class MessageService:
             self._load_message(channel_id, reply_to_message_id)
 
         attachment_objects = list(attachments) + self._resolve_stickers(sticker_ids)
+        # Wherever it came from: a forwarded message can carry one too.
+        if any(is_outside_sticker(item) for item in attachment_objects):
+            reason = rule_against(principal, self._channels.get_channel(channel_id))
+            if reason:
+                raise refused(reason)
 
         # Last of the checks, so a message refused for another reason does not use up the turn.
         self._require_slow_mode_turn(principal, channel_id)

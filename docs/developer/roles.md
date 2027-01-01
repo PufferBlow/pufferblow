@@ -40,6 +40,7 @@ Roles are composed from these privilege identifiers:
 ### Messages
 
 - `send_messages` · `delete_messages`
+- `use_outside_stickers`
 - `moderate_content`
 
 ### Files & storage
@@ -56,7 +57,7 @@ Roles are composed from these privilege identifiers:
 - `manage_stickers`
 - `manage_invites` · `manage_join_requests`
 
-That is 24 privileges in total. Seven older ones that nothing checked were
+That is 25 privileges in total. Seven older ones that nothing checked were
 removed; an existing database loses them on its next start. Privileges are granted server-wide;
 private channels use a per-channel member list rather than per-channel
 privilege overrides.
@@ -87,6 +88,7 @@ Custom roles affect real server behavior, not just UI badges:
 | `manage_channel_users` | Private-channel membership changes |
 | `view_private_channels` | Private-channel visibility and access |
 | `delete_messages` | Moderation deletion |
+| `use_outside_stickers` | Sending stickers from other servers, in channels that take them. `user` has it to begin with |
 | `manage_server_privileges` | Create, edit, delete and assign roles, within what the holder can do |
 | `manage_server_settings` | Server info + runtime-config changes |
 | `view_server_stats` | Activity metrics, overview and health |

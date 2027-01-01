@@ -13,6 +13,7 @@ MAX_USER_LIMIT = 99
 
 _APPLIES_TO = {
     "slow_mode_seconds": HAS_TEXT,
+    "outside_stickers": HAS_TEXT,
     "user_limit": HAS_VOICE,
     "audio_quality": HAS_VOICE,
 }
