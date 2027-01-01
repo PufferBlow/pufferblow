@@ -281,7 +281,7 @@ def test_an_upgrade_gives_it_to_everyone_once(here):
     from alembic.operations import Operations
 
     revision = import_module(
-        "pufferblow.database.migrations.versions.0029_outside_stickers"
+        "pufferblow.database.migrations.versions.0030_outside_stickers"
     )
     with api_initializer.database_handler.database_engine.begin() as connection:
         held = sa.text(
