@@ -587,6 +587,16 @@ class DirectMessageSendRequest(BaseModel):
             "StickerRenderer."
         ),
     )
+    outside_sticker_server: str = Field(
+        default="",
+        max_length=255,
+        description="To send another server's sticker: the server it is from, with `outside_sticker_pass`",
+    )
+    outside_sticker_pass: str = Field(
+        default="",
+        max_length=2048,
+        description="The pass that server gave for the sticker (`POST /api/v1/stickers/{id}/pass` there)",
+    )
     reply_to_message_id: str | None = Field(
         default=None,
         description="message_id this is a reply to, if any. Federated as the Note's inReplyTo.",

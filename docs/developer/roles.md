@@ -88,7 +88,7 @@ Custom roles affect real server behavior, not just UI badges:
 | `manage_channel_users` | Private-channel membership changes |
 | `view_private_channels` | Private-channel visibility and access |
 | `delete_messages` | Moderation deletion |
-| `use_outside_stickers` | Sending stickers from other servers, in channels that take them. `user` has it to begin with |
+| `use_outside_stickers` | Sending stickers from other servers, in direct messages and in channels that take them. `user` has it to begin with |
 | `manage_server_privileges` | Create, edit, delete and assign roles, within what the holder can do |
 | `manage_server_settings` | Server info + runtime-config changes |
 | `view_server_stats` | Activity metrics, overview and health |

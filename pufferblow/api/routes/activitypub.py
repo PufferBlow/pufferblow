@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import json
+from contextlib import contextmanager
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request
@@ -39,6 +40,7 @@ from pufferblow.services.instance.join_policy import JoinPolicy
 from pufferblow.services.messages.attachments import own_attachments
 from pufferblow.services.messages.policy import message_policy
 from pufferblow.services.messages.search_filters import build_filters
+from pufferblow.services.stickers.across_servers import hosts_in
 
 router = APIRouter()
 
@@ -483,6 +485,27 @@ async def get_blocklist(request: Request):
     return {"blocks": await run_in_threadpool(database.shared_blocklist)}
 
 
+@router.get("/ap/stickers", status_code=200)
+async def get_stickers_taken(request: Request, servers: str):
+    """Which servers' stickers are shown here, for a server about to send one in a direct message.
+
+    Only for servers this one federates with. It says which, not why, and is not told who is asking or for whom.
+    """
+    query = f"?{request.url.query}" if request.url.query else ""
+    try:
+        await api_initializer.activitypub_manager.verify_peer_signature(
+            path=f"{request.url.path}{query}", headers=request.headers
+        )
+    except ValueError as exc:
+        logger.debug(f"Refused to say which stickers are taken: {exc}")
+        raise HTTPException(status_code=404, detail="Not found") from exc
+    return {
+        "servers": await run_in_threadpool(
+            api_initializer.outside_stickers.taken, hosts_in(servers)
+        )
+    }
+
+
 @router.get("/ap/objects/{object_id}", status_code=200)
 async def get_object(object_id: str, request: Request):
     lookup = api_initializer.activitypub_manager.published_object
@@ -584,6 +607,34 @@ def _their_server_failed(exc: httpx.HTTPError) -> HTTPException:
     )
 
 
+async def _require_stickers_in_dm(
+    auth_token: str, peer: str, attachments: list, outside: str = ""
+) -> None:
+    """Raise unless the rules here and on the other person's server let these stickers be sent to them."""
+    principal = await run_in_threadpool(
+        api_initializer.user_principal_resolver.resolve, auth_token
+    )
+    with dm_peer_errors():
+        await api_initializer.outside_stickers.require_in_dm(
+            principal, peer, attachments, outside
+        )
+
+
+@contextmanager
+def dm_peer_errors():
+    """Answers for what can go wrong while finding the other person of a direct message."""
+    try:
+        yield
+    except (ApiError, HTTPException):
+        raise
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise _their_server_failed(exc) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/api/v1/dms/send", status_code=201)
 async def send_direct_message(request_body: DirectMessageSendRequest, request: Request):
     """
@@ -609,11 +660,18 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
     await run_in_threadpool(ensure_user_not_timed_out, user_id, "send messages")
     base_url = _request_base_url(request)
 
+    outside = (
+        (request_body.outside_sticker_server, request_body.outside_sticker_pass)
+        if request_body.outside_sticker_server and request_body.outside_sticker_pass
+        else None
+    )
+
     # Validate "at least one of body / attachments / stickers".
     if (
         not (request_body.message or "").strip()
         and not request_body.attachments
         and not request_body.sticker_ids
+        and not outside
     ):
         raise HTTPException(
             status_code=400,
@@ -657,6 +715,17 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
                     "alias": sticker_row.alias,
                 }
             )
+
+    await _require_stickers_in_dm(
+        request_body.auth_token,
+        request_body.peer,
+        merged_attachments,
+        outside[0] if outside else "",
+    )
+    if outside:
+        merged_attachments.append(
+            await api_initializer.outside_stickers.redeem(user_id, *outside)
+        )
 
     try:
         result = await api_initializer.activitypub_manager.send_direct_message(
@@ -756,6 +825,9 @@ async def forward_message(
             },
         }
 
+    await _require_stickers_in_dm(
+        request_body.auth_token, request_body.peer, row.attachments or []
+    )
     try:
         result = await api_initializer.activitypub_manager.forward_message(
             local_user_id=user_id,

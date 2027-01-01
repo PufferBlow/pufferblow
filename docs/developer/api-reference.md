@@ -1745,12 +1745,12 @@ WebP are allowed.
 
 #### Stickers across servers
 
-Someone who is on two servers can send a sticker of one in a channel of the other:
+Someone who is on two servers can send a sticker of one in a channel or a direct message of the other:
 
 1. On the sticker's server: `POST /api/v1/stickers/{id}/pass?auth_token=` with `{ "server": "tidepool.example" }`, the
    server it will be sent on. Any member may ask. The answer's `pass` works on that server only, for two minutes, and
    does not say who asked.
-2. On the other server: `send_message` with `outside_sticker_server` (the sticker's server) and `outside_sticker_pass`.
+2. On the other server: `send_message` (or `POST /api/v1/dms/send`) with `outside_sticker_server` (the sticker's server) and `outside_sticker_pass`.
    It redeems the pass (`GET /api/v1/stickers/passes/{pass}?server=`), checks that the file is a picture of a type it
    takes and at most 512 KB, and keeps a copy. The message's attachment has `type: "sticker"`, `display_name` and `server`.
 
@@ -1765,8 +1765,15 @@ Someone who is on two servers can send a sticker of one in a channel of the othe
 
 `reason` is `role` (the person has no `use_outside_stickers`), `channel` (`outside_stickers` is off there) or `server`
 (the federation mode, or the peer is blocked or has `media` off). Sending is judged by the same rules and fails with
-`stickers.outside_refused`. Only the HTTP route takes these stickers, not the socket's `message.create`, and they cannot
-be used as reactions or in direct messages.
+`stickers.outside_refused`. Only the HTTP routes take these stickers, not the socket's `message.create`, and they cannot
+be used as reactions.
+
+For a direct message, give `peer` (as in `dms/send`) instead of `channel_id`. If that person is on another server, its
+rules count too: `reason` is `recipient` when their server does not take stickers from the one named. This server's own
+address can be asked about as well, because theirs may not take files from here. This server asks theirs with a signed
+`GET /ap/stickers?servers=`, which says only which are taken, never why, and is answered only between servers that
+federate. A server that does not answer is taken to have no objection, and still leaves out a sticker it does not take
+when the message arrives. If nothing else was in the message, it is not delivered.
 
 ### Analytics charts
 
@@ -2309,6 +2316,9 @@ are wrapped in an ActivityPub Note.
   "message": "hello",
   "sent_at": "2026-05-21T08:30:00Z",
   "attachments": ["/storage/<hash>"],
+  "sticker_ids": ["<sticker_id>"],           // optional, this server's stickers
+  "outside_sticker_server": "kelp.example",  // optional, with the next: another server's (see Stickers across servers)
+  "outside_sticker_pass": "<pass>",
   "nonce": "<any id of yours>"               // optional, at most 128 characters
 }
 ```

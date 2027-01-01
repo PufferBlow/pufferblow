@@ -155,7 +155,7 @@ highlight specific inputs.
 | `stickers.invalid_display_name` | 400 | Sticker name must be 1–64 printable characters. | `display_name` empty / too long / control chars. |
 | `stickers.unsupported_type` | 400 | Stickers must be PNG, WebP, GIF, or JPEG. | MIME not in allow-list. |
 | `stickers.too_large` | 413 | Stickers must be 512 KB or smaller. | File exceeds `MAX_STICKER_BYTES`. |
-| `stickers.outside_refused` | 403 | Stickers from that server can't be sent here. | `details.reason`: `role` (no `use_outside_stickers`), `channel` (turned off there) or `server` (federation policy). |
+| `stickers.outside_refused` | 403 | Stickers from that server can't be sent here. | `details.reason`: `role` (no `use_outside_stickers`), `channel` (turned off there), `server` (federation policy) or `recipient` (the other person's server does not take them). |
 | `stickers.outside_unreachable` | 502 | That sticker couldn't be fetched from its server. Try again. | The sticker's server did not answer, refused the pass, or sent a file over 512 KB. |
 
 ### Friends

@@ -57,6 +57,15 @@ def local_attachment(file: File, *, base_url: str, secret: str) -> dict | None:
     path = urlsplit(file.url).path
     name = file.name or unquote(path.rsplit("/", 1)[-1]) or "file"
     media_type = file.media_type or mimetypes.guess_type(name)[0]
+    if file.sticker_of:
+        return {
+            "url": url,
+            "filename": name,
+            "type": "sticker",
+            "media_type": media_type or "application/octet-stream",
+            "display_name": name[:64],
+            "server": file.sticker_of,
+        }
     return {
         "url": url,
         "filename": name,

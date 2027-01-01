@@ -404,7 +404,7 @@ async def view_blocklist_route(host: str, auth_token: str):
         blocks = await fetch_blocklist(
             clean,
             is_local=activitypub.peer_policy.is_local,
-            signer=activitypub._fetch_signer(),
+            signer=activitypub.fetch_signer(),
         )
     except UnsafeHost as exc:
         raise ApiError(

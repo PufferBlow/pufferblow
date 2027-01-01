@@ -17,6 +17,8 @@ class File:
     url: str
     media_type: str
     name: str | None = None
+    #: The server it is a sticker of, if it is one.
+    sticker_of: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

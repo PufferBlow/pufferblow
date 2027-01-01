@@ -65,6 +65,7 @@ The two types, `pufferblow:Ping` and `pufferblow:PingAck`, are written `Ping` an
 | `pufferblow:visibility` | `Note` | `"direct"` |
 | `pufferblow:kind` | `Note`, `Ping`, `PingAck` | `"dm"`, `"user_ping"`, `"user_ping_ack"` |
 | `pufferblow:forwardedFrom` | `Note` | ID of the message that was forwarded |
+| `pufferblow:sticker` | `Document` (an attachment) | the picture is a sticker: host of the server it belongs to |
 | `pufferblow:pingId` | `Ping` | the sending server's ID for the ping |
 | `pufferblow:message` | `Ping` | short text, may be empty |
 | `pufferblow:expiresAt` | `Ping` | ISO 8601 time after which the ping no longer matters |

@@ -40,7 +40,8 @@ implemented, whatever an older document, screenshot or README said. The desktop 
 - Notifications for mentions, with per-channel preferences, mark-as-read and unread counts.
 - Pings between people on one instance.
 - Custom stickers and emoji with their own catalog and management routes. Members can send a sticker from one server in
-  a channel of another, where a role permission and a switch on each channel can turn that off. Not in direct messages.
+  a channel or direct message of another. A role permission, a switch on each channel and the federation rules of the
+  servers involved can stop that.
 - Bots over the API, with slash commands, which the app offers when someone types `/`.
 - Real-time WebSocket protocol v1 (`/ws?protocol=1`) with sequence numbers, resync and command rate limits.
 

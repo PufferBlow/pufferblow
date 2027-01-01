@@ -11,6 +11,7 @@ from urllib.parse import quote
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
+from pufferblow.federation.activitypub.conversations import CANNOT_WRITE
 from pufferblow.federation.activitypub.http_signatures import (
     key_id_for_actor,
     sign_get,
@@ -26,7 +27,7 @@ from pufferblow.federation.peers import host_of
 class RemoteActorMixin:
     """Part of ``ActivityPubManager``."""
 
-    def _fetch_signer(self):
+    def fetch_signer(self):
         """Signs a fetch as the server. None, leaving it unsigned, if the server's actor cannot be had."""
         try:
             actor = self.instance_actor()
@@ -49,7 +50,7 @@ class RemoteActorMixin:
             timeout=timeout,
             max_redirects=3,
             same_host_redirects=same_host_redirects,
-            signer=self._fetch_signer(),
+            signer=self.fetch_signer(),
         )
         if not isinstance(document, dict):
             raise ValueError("Remote document is not an object")
@@ -334,6 +335,13 @@ class RemoteActorMixin:
             outbox_uri=remote_actor.outbox_uri,
             shared_inbox_uri=remote_actor.shared_inbox_uri,
         )
+
+    async def dm_peer(self, user_id: str, peer: str) -> ActivityPubPeer:
+        """The person ``user_id`` would write to as ``peer``. Raises ``PermissionError`` if a block is between them."""
+        found = await self._resolve_peer(peer=peer, base_url=self.canonical_base_url())
+        if self._is_blocked_between(user_id, found.user_id):
+            raise PermissionError(CANNOT_WRITE)
+        return found
 
     async def verify_fetch_signature(
         self, *, path: str, headers, readers: set[str]

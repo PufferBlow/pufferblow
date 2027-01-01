@@ -27,4 +27,6 @@ def file_document(file: File) -> dict:
     document = {"type": "Document", "mediaType": file.media_type, "url": file.url}
     if file.name:
         document["name"] = file.name
+    if file.sticker_of:
+        document["pufferblow:sticker"] = file.sticker_of
     return document
