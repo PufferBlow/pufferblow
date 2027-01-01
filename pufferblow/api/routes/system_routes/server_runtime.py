@@ -44,6 +44,7 @@ from pufferblow.services.health.monitor import (
     uptime_percent,
 )
 from pufferblow.services.users.user_manager import _resolve_storage_lqip_url
+from pufferblow.storage.images import takes_finished_avif
 
 from .shared import (
     ServerState,
@@ -446,6 +447,8 @@ def _build_server_info_payload(state: ServerState) -> dict:
         "max_total_attachment_size": getattr(
             settings, "max_total_attachment_size", None
         ),
+        # Pictures a client has already converted are stored as they are (see `storage/images.py`).
+        "takes_finished_avif": storage_manager is not None and takes_finished_avif(),
         "allowed_audio_types": getattr(storage_manager, "AUDIO_EXTENSIONS", None),
         "rtc_media_quality": media_quality,
     }

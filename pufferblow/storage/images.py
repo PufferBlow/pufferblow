@@ -4,6 +4,9 @@ Camera and editor metadata (including where a photo was taken) is left behind, a
 scaled down, and it is saved as AVIF where that is clearly smaller. All of it happens before the file is hashed,
 so its address never changes afterwards.
 
+Converting is what costs the most here, so a client may do all of this itself and send the finished AVIF, which is
+then stored as it is. Nothing is taken on trust: a file that is not finished is treated like any other.
+
 Animations are not saved again, which could lose frames or timing: their metadata is cut out instead.
 """
 
@@ -15,6 +18,7 @@ from pathlib import PurePath
 from PIL import Image, ImageOps, features
 
 from .animations import strip_metadata
+from .avif import holds_only_a_picture
 
 #: Longest side of a stored picture, in pixels.
 MAX_DIMENSION = 2048
@@ -28,6 +32,14 @@ _SAVE_OPTIONS = {
 }
 # AVIF has to save at least this share of the size to be worth changing the format for.
 _AVIF_MIN_SAVING = 0.05
+# A finished AVIF larger than this is saved again: at the quality used here, even a noisy photo needs half of it.
+_FINISHED_MAX_BYTES_PER_PIXEL = 0.5
+_FINISHED_SPARE_BYTES = 4096  # what a tiny picture needs around its pixels
+
+
+def takes_finished_avif() -> bool:
+    """Whether a client saves this server work by converting pictures itself."""
+    return features.check("avif")
 
 
 class UnusableImage(ValueError):
@@ -52,6 +64,9 @@ def prepare_image(content: bytes, *, prefer_avif: bool) -> tuple[bytes, str | No
                 if animated:  # an AVIF sequence: there is no way here to clean it
                     raise UnusableImage("This kind of animation is not accepted.")
                 return content, None
+            if kind == "AVIF" and _is_finished(content, image.size):
+                image.load()  # it has to be a picture all the way through
+                return content, None
             picture = _clean(image)
         cleaned = _save(picture, kind)
         if prefer_avif and kind != "AVIF" and features.check("avif"):
@@ -65,6 +80,16 @@ def prepare_image(content: bytes, *, prefer_avif: bool) -> tuple[bytes, str | No
         raise
     except Exception as exc:
         raise UnusableImage("Invalid image file") from exc
+
+
+def _is_finished(avif: bytes, size: tuple[int, int]) -> bool:
+    """Whether this AVIF is already what would be stored: small enough, and nothing in it but the picture."""
+    budget = size[0] * size[1] * _FINISHED_MAX_BYTES_PER_PIXEL + _FINISHED_SPARE_BYTES
+    return (
+        max(size) <= MAX_DIMENSION
+        and len(avif) <= budget
+        and holds_only_a_picture(avif)
+    )
 
 
 def with_extension(filename: str, extension: str) -> str:

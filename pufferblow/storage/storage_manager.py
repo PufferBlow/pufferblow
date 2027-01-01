@@ -29,6 +29,7 @@ from pufferblow.database.database_handler import DatabaseHandler
 from pufferblow.database.tables.file_objects import FileObjects
 
 from . import encryption
+from .avif import is_avif
 from .encryption import encrypt_file
 from .images import UnusableImage, prepare_image, with_extension
 from .local_storage import LocalStorageBackend
@@ -469,6 +470,9 @@ class StorageManager:
             # The libmagic that comes with python-magic-bin on Windows does not know every kind of MP4. Taken for
             # an unknown file, a video would get the wrong size limit and keep its metadata.
             mime_type = SignatureMimeDetector().from_buffer(head)
+        if is_avif(head):
+            # Older copies of libmagic take it for something else.
+            mime_type = "image/avif"
         if not mime_type:
             raise HTTPException(status_code=400, detail="Cannot determine file type")
 
@@ -520,6 +524,10 @@ class StorageManager:
                     if extension in self.IMAGE_EXTENSIONS:
                         raise HTTPException(status_code=400, detail=str(exc)) from exc
                     new_extension = None
+                # A client that converts a picture itself sends it under the name it had, so that the allowed
+                # types are checked against what the person picked.
+                if mime_type == "image/avif" and extension in self.IMAGE_EXTENSIONS:
+                    new_extension = "avif"
                 if new_extension:
                     extension, mime_type = new_extension, f"image/{new_extension}"
                     filename = with_extension(filename, new_extension)
