@@ -283,7 +283,8 @@ A server set up by an earlier release gets these values too, once, for any limit
 video 50, GIF 10, stickers 5). A limit you changed is kept.
 
 Uploaded pictures lose their metadata (including where a photo was taken), are scaled to at most 2048 px on a side
-and are saved as AVIF where that is clearly smaller. Animations and videos lose theirs too, without being
+and are saved as AVIF where that is clearly smaller. The client does this before uploading, which spares the server
+most of the work; the server checks the result, and does it itself for bots and older clients. Animations and videos lose theirs too, without being
 re-encoded (videos with the ffmpeg that comes with the `imageio-ffmpeg` package). A video ffmpeg cannot read is
 refused. Audio files are kept as sent, and files stored before this are not rewritten.
 

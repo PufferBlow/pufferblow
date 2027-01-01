@@ -53,7 +53,7 @@ def test_an_animation_loses_its_metadata_and_nothing_else(kind):
     original = animation(kind)
     assert SECRET in original
 
-    stored, _ = prepare_image(original, prefer_avif=True)
+    stored, *_ = prepare_image(original, prefer_avif=True)
 
     assert SECRET not in stored
     assert frames(stored) == frames(original)
@@ -62,7 +62,7 @@ def test_an_animation_loses_its_metadata_and_nothing_else(kind):
 
 
 def test_data_after_the_end_of_a_picture_is_dropped():
-    stored, _ = prepare_image(animation("GIF") + SECRET * 3, prefer_avif=False)
+    stored, *_ = prepare_image(animation("GIF") + SECRET * 3, prefer_avif=False)
     assert stored.endswith(b"\x3b") and SECRET not in stored
 
 

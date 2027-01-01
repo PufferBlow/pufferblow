@@ -208,7 +208,7 @@ async def test_a_message_with_files_sent_over_the_socket(
     assert reply["type"] == "ack", reply
     attachments = reply["data"]["result"]["message"]["attachments"]
     assert [a["filename"] for a in attachments] == ["pic.png", "notes.txt"]
-    stored, _ = prepare_image(image, prefer_avif=True)  # pictures are rewritten
+    stored, *_ = prepare_image(image, prefer_avif=True)  # pictures are rewritten
     assert attachments[0]["type"] == "image/png"
     assert attachments[0]["size"] == len(stored)
     assert attachments[1]["size"] == len(big_text)

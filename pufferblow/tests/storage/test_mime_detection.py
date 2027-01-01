@@ -23,6 +23,8 @@ from pufferblow.storage.mime import SignatureMimeDetector, create_mime_detector
         (b"RIFF\x00\x00\x00\x00WEBPVP8 ", "image/webp"),
         (b"RIFF\x00\x00\x00\x00WAVEfmt ", "audio/wav"),
         (b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 8, "video/mp4"),
+        (b"\x00\x00\x00\x1cftypavif" + b"\x00" * 16, "image/avif"),
+        (b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00avif" + b"\x00" * 4, "image/avif"),
         (b"\x1aE\xdf\xa3" + b"\x00" * 12, "video/webm"),
     ],
 )

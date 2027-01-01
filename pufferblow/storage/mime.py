@@ -17,6 +17,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from .avif import is_avif
+
 _SIGNATURES: tuple[tuple[bytes, str], ...] = (
     (b"\x89PNG\r\n\x1a\n", "image/png"),
     (b"\xff\xd8\xff", "image/jpeg"),
@@ -42,6 +44,8 @@ class SignatureMimeDetector:
             return "image/webp"
         if head[:4] == b"RIFF" and content[8:12] == b"WAVE":
             return "audio/wav"
+        if is_avif(content):
+            return "image/avif"
         if content[4:8] == b"ftyp":
             return "video/mp4"
         if head[:4] == b"\x1aE\xdf\xa3":
