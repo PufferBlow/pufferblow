@@ -1659,6 +1659,40 @@ require an env-file edit + restart.
 Probe GitHub for the latest pufferblow release. Used by the
 client's update banner. No auth required.
 
+### `GET /api/v1/system/overview?auth_token=`
+
+What the control panel's overview shows: how the last days went and what waits for somebody. Requires
+`view_server_stats`.
+
+| Query | |
+|---|---|
+| `days` | `7`, `30` (default) or `90`, today included |
+| `tz` | IANA name of the time zone that days are counted in. Default `UTC`, also for an unknown name |
+
+```javascript
+{
+  "overview": {
+    "days": 30, "tz": "Africa/Algiers",
+    "members": 128,
+    "totals": { "people": 41, "messages": 2210, "joined": 9 },
+    "before": { "people": 38, "messages": 1904, "joined": 12 },  // null on a server younger than that
+    "series": [{ "day": "2027-01-02", "people": 12, "messages": 88, "joined": 1 }],
+    "busiest": [{ "channel_id": "…", "channel_name": "general", "channel_type": "text",
+                  "is_private": false, "people": 30, "messages": 1200 }],
+    "quiet": { "count": 2, "channels": [] },   // nobody took part, and older than the period
+    "newest": [{ "user_id": "…", "username": "ada", "avatar_url": null,
+                 "joined_at": "…", "took_part": false }],
+    "waiting": {
+      "join_requests": { "count": 1, "oldest_at": "…" },  // null without manage_join_requests
+      "reports": { "count": 0, "oldest_at": null }        // null without view_audit_logs
+    }
+  }
+}
+```
+
+`people` wrote in a channel or joined a voice channel. Direct messages and bots are never counted, and private
+channels only for a reader with `view_private_channels`. `joined` leaves out people who have since gone.
+
 ### `POST /api/v1/system/server-overview`
 
 Aggregated dashboard data — counters, recent activity excerpt,
