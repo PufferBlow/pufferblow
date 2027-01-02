@@ -134,6 +134,12 @@ SDK is talking to *your* server, which then federates to the
 peer. From the SDK's point of view there's no special remote
 codepath.
 
+Direct messages and their files are end-to-end encrypted when the other
+person's app supports it. The program is a device of the account, with keys
+of its own in `keys_dir` (default `~/.pufferblow/sdk-keys`): keep that folder
+between runs, and private. See
+[encrypted messages](encrypted-messages.md) for the format.
+
 ## What the SDK does **not** do
 
 - **Voice / WebRTC.** Voice is a browser-grade WebRTC flow
@@ -141,11 +147,8 @@ codepath.
   headless Python bot can't currently join a voice channel. The SDK
   can ring, answer and relay signals for 1:1 DM calls (`client.calls`),
   but not carry media.
-- **End-to-end encryption.** The SDK has no keys, so what a bot sends by
-  direct message is not encrypted, and people who write to one are told so
-  and have to agree first. An encrypted message that an app sent loads as a
-  fixed sentence instead of its text, with the sealed message beside it.
-  See [encrypted messages](encrypted-messages.md).
+- **Direct messages for bots with a token.** Those only work in channels.
+  A program that signs in to an account can send and read direct messages.
 - **OAuth.** Pufferblow auth is username + password →
   JWT today. If your bot needs SSO, that has to land
   server-side first.
