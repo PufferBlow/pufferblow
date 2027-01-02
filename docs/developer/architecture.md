@@ -355,8 +355,9 @@ A file recorded as encrypted must open with the key, so a swapped-in plain file 
 column existed have no record and are recognised by their first bytes.
 
 This is **server-at-rest** encryption: the server has the key.
-End-to-end encryption is on the roadmap, not implemented — see
-[the roadmap](../roadmap.md).
+Direct messages and their files are end-to-end encrypted by the
+apps on top of it — see
+[encrypted messages](encrypted-messages.md).
 
 Storage APIs live under `/api/v1/storage/*`. Canonical file URLs
 are served from `/storage/{file_hash}`. Metadata tables:

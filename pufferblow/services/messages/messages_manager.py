@@ -1,7 +1,7 @@
 import base64
 import random
 import uuid
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 
 from loguru import logger
 
@@ -13,6 +13,7 @@ from pufferblow.database.tables.messages import Messages
 from pufferblow.database.tables.users import in_utc
 from pufferblow.services.auth.auth_token_manager import AuthTokenManager
 from pufferblow.services.messages import search_filters
+from pufferblow.services.messages.sealed import PLACEHOLDER
 from pufferblow.services.messages.search_filters import SearchFilters
 from pufferblow.services.users.user_manager import UserManager
 
@@ -399,9 +400,13 @@ class MessagesManager:
         reply_to_message_id: str | None = None,
         forwarded_from_message_id: str | None = None,
         remote_object_uri: str | None = None,
+        encrypted: dict | None = None,
     ) -> Messages:
         """
         Save a direct message in a conversation.
+
+        `encrypted` is the message as the sender's app sealed it (see `sealed.py`). It is kept beside the
+        placeholder text, which is all there is to read here.
 
         `remote_object_uri` is the ORIGINAL ActivityPub object id when this
         message arrived via an inbound Create (the remote peer authored
@@ -417,6 +422,7 @@ class MessagesManager:
             reply_to_message_id=reply_to_message_id,
             forwarded_from_message_id=forwarded_from_message_id,
             remote_object_uri=remote_object_uri,
+            encrypted=encrypted,
         )
         self.database_handler.save_direct_message(message=message_metadata)
         self.database_handler.save_keys(key=encryption_key)
@@ -435,6 +441,7 @@ class MessagesManager:
         message_id: str,
         editor_user_id: str,
         new_body: str,
+        encrypted: dict | None = None,
     ) -> dict:
         """Update a message's body and bump its edit metadata.
 
@@ -449,6 +456,10 @@ class MessagesManager:
 
         Search index (``search_tokens``) is refreshed alongside so
         a message that was edited stays findable by its new text.
+
+        A message that was sealed can only be replaced by another
+        sealed one (``encrypted``), so that no edit quietly takes the
+        encryption off.
 
         Returns a dict with the post-edit shape (decrypted message,
         edit_count, last_edited_at) so the route can echo it back
@@ -466,6 +477,12 @@ class MessagesManager:
             # client doesn't get a "you're not the author" signal
             # that could be enumerated.
             raise PermissionError("Only the original author can edit this message.")
+        if existing.encrypted and not encrypted:
+            raise PermissionError(
+                "This message is end-to-end encrypted, so its edit has to be too. Update your app."
+            )
+        if encrypted:
+            new_body = PLACEHOLDER
 
         # Re-encrypt the new body. Replaces the existing key row
         # (same message_id) so decryption keeps working.
@@ -477,8 +494,12 @@ class MessagesManager:
 
         new_edit_count = (existing.edit_count or 0) + 1
         new_last_edited_at = datetime.datetime.now(datetime.UTC)
-        new_search_text = build_search_index_text(
-            message=new_body, attachments=existing.attachments
+        new_search_text = (
+            ""
+            if encrypted
+            else build_search_index_text(
+                message=new_body, attachments=existing.attachments
+            )
         )
 
         self.database_handler.update_message_body(
@@ -487,6 +508,7 @@ class MessagesManager:
             new_search_text=new_search_text,
             edit_count=new_edit_count,
             last_edited_at=new_last_edited_at,
+            encrypted=encrypted,
         )
         # Replace the encryption key in the keys table. Keys are
         # keyed by (user_id, message_id, associated_to=message), so
@@ -499,6 +521,7 @@ class MessagesManager:
         return {
             "message_id": message_id,
             "message": new_body,
+            "encrypted": encrypted,
             "edit_count": new_edit_count,
             "last_edited_at": new_last_edited_at.isoformat(),
             "channel_id": existing.channel_id,
@@ -641,6 +664,7 @@ class MessagesManager:
         reply_to_message_id: str | None = None,
         forwarded_from_message_id: str | None = None,
         remote_object_uri: str | None = None,
+        encrypted: dict | None = None,
     ) -> tuple[Messages, object]:
         """
         Build encrypted message record and encryption key tuple.
@@ -648,7 +672,10 @@ class MessagesManager:
         Also keeps the plaintext on the record long enough for the database
         handler to index its words (as keyed hashes).
         """
+        if encrypted:
+            message = PLACEHOLDER
         message_metadata = Messages()
+        message_metadata.encrypted = encrypted
         message_metadata.message_id = self._generate_message_id(
             user_id=user_id,
             message=(
@@ -671,7 +698,6 @@ class MessagesManager:
         # (conversation_id is None) never expire — the moderator
         # delete path is the channel surface for purges.
         if conversation_id:
-            from datetime import datetime, timedelta
 
             ttl_seconds = DEFAULT_DM_DISAPPEAR_SECONDS
             settings = self.database_handler.get_dm_conversation_settings(
@@ -687,12 +713,11 @@ class MessagesManager:
 
         if sent_at:
             try:
-                from datetime import datetime
-
-                dt_str = (
-                    sent_at.replace("Z", "").replace("+00:00", "").replace("+00", "")
+                parsed = datetime.fromisoformat(sent_at)
+                # A time without a zone is UTC. It has to say so, or a client takes it for its own local time.
+                message_metadata.sent_at = (
+                    parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
                 )
-                message_metadata.sent_at = datetime.fromisoformat(dt_str)
             except ValueError:
                 pass
 
@@ -717,8 +742,10 @@ class MessagesManager:
         # message has neither text nor named attachments, and the
         # save path writes an empty tsvector sentinel for that case
         # so the backfill never re-picks the row.
-        message_metadata.raw_message = build_search_index_text(
-            message=message, attachments=attachments
+        message_metadata.raw_message = (
+            ""
+            if encrypted
+            else build_search_index_text(message=message, attachments=attachments)
         )
 
         return message_metadata, encryption_key
@@ -940,4 +967,5 @@ class MessagesManager:
             "content": text[:REPLY_PREVIEW_LENGTH],
             "has_attachments": bool(row.attachments),
             "deleted": False,
+            **({"encrypted": row.encrypted} if row.encrypted else {}),
         }

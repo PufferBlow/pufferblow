@@ -117,8 +117,9 @@ after 30 days.
   follow redirects. `PUFFERBLOW_ALLOW_PRIVATE_FEDERATION=1` lifts this for local testing.
 - **Ownership:** a sender may only edit, delete or react to what is theirs or was sent to them, and a conversation is
   derived from its two people, never taken from the sender.
-- **Storage:** stored activities and messages are encrypted with keys the server holds. This is not end-to-end
-  encryption: both servers can read a direct message.
+- **Storage:** stored activities and messages are encrypted with keys the server holds.
+- **Direct messages** are end-to-end encrypted by the apps when both support it, so neither server can read them. See
+  [encrypted messages](encrypted-messages.md).
 
 ## Joining with a home identity
 

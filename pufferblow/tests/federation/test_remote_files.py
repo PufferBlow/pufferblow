@@ -127,8 +127,7 @@ def test_a_file_declared_too_large_is_refused(client, their_server):
 
 def test_a_file_that_turns_out_too_large_is_cut_off(client, their_server, monkeypatch):
     _, answer = their_server
-    monkeypatch.setattr(api_initializer.storage_manager, "MAX_VIDEO_SIZE_MB", 0)
-    monkeypatch.setattr(api_initializer.storage_manager, "MAX_IMAGE_SIZE_MB", 0)
+    monkeypatch.setattr(api_initializer.storage_manager, "largest_file_mb", lambda: 0)
 
     with pytest.raises(Exception, match="larger than allowed"):
         client.get(_kept(THERE)["url"])

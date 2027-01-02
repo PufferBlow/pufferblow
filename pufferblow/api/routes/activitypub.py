@@ -39,6 +39,7 @@ from pufferblow.realtime.protocol.events import DM_SETTINGS_UPDATED, DomainEvent
 from pufferblow.services.instance.join_policy import JoinPolicy
 from pufferblow.services.messages.attachments import own_attachments
 from pufferblow.services.messages.policy import message_policy
+from pufferblow.services.messages.sealed import InvalidSealedMessage, check_sealed
 from pufferblow.services.messages.search_filters import build_filters
 from pufferblow.services.stickers.across_servers import hosts_in
 
@@ -245,6 +246,21 @@ def get_actor_document(user_id: str, request: Request):
         raise HTTPException(status_code=404, detail="Local actor not found")
 
     return api_initializer.activitypub_manager.build_actor_document(actor=actor)
+
+
+@router.get("/ap/users/{user_id}/keys", status_code=200)
+def get_actor_device_keys(user_id: str, request: Request):
+    """The public keys of a local person's devices, which direct messages to them are encrypted for.
+
+    Open to anyone, like the actor itself: the first message to someone has to be encrypted too, before the two servers
+    know each other.
+    """
+    manager = api_initializer.activitypub_manager
+    try:
+        manager.ensure_local_actor(user_id=user_id, base_url=_request_base_url(request))
+    except Exception:
+        raise HTTPException(status_code=404, detail="Local actor not found")
+    return {"keys": manager.device_keys(user_id)}
 
 
 @router.get(
@@ -635,6 +651,45 @@ def dm_peer_errors():
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _sealed(encrypted: dict | None) -> dict | None:
+    """The encrypted message of a request, or 400 when it is not one."""
+    if encrypted is None:
+        return None
+    try:
+        return check_sealed(encrypted)
+    except InvalidSealedMessage as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _own_files(user_id: str, items: list, *, sealed: bool) -> list[dict]:
+    """The files a request names, each uploaded by this person, within the limits."""
+    _, max_total_mb = message_policy(
+        api_initializer.database_handler,
+        api_initializer.storage_manager,
+        api_initializer.config,
+    )()
+    return own_attachments(
+        user_id,
+        items,
+        base_url=api_initializer.activitypub_manager.canonical_base_url(),
+        max_total_mb=max_total_mb,
+        sealed=sealed,
+    )
+
+
+@router.get("/api/v1/dms/keys", status_code=200)
+async def get_dm_device_keys(auth_token: str, peer: str):
+    """The keys to encrypt a direct message to ``peer`` for: their devices' and the sender's own.
+
+    An app checks each key's signature and remembers the ones it has seen; this server, or theirs, could name a key that
+    is not that person's.
+    """
+    user_id = await run_in_threadpool(get_current_user, auth_token)
+    with dm_peer_errors():
+        keys = await api_initializer.activitypub_manager.dm_device_keys(user_id, peer)
+    return {"status_code": 200, **keys}
+
+
 @router.post("/api/v1/dms/send", status_code=201)
 async def send_direct_message(request_body: DirectMessageSendRequest, request: Request):
     """
@@ -655,7 +710,11 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
         StickerRenderer.
 
     At least one of the three must be non-empty.
+
+    With ``encrypted`` the text is inside it and ``message`` is ignored; the files were encrypted before they were
+    uploaded.
     """
+    sealed = _sealed(request_body.encrypted)
     user_id = await run_in_threadpool(get_current_user, request_body.auth_token)
     await run_in_threadpool(ensure_user_not_timed_out, user_id, "send messages")
     base_url = _request_base_url(request)
@@ -672,24 +731,15 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
         and not request_body.attachments
         and not request_body.sticker_ids
         and not outside
+        and not sealed
     ):
         raise HTTPException(
             status_code=400,
             detail="Either a message, attachments, or stickers must be provided.",
         )
 
-    policy = message_policy(
-        api_initializer.database_handler,
-        api_initializer.storage_manager,
-        api_initializer.config,
-    )
-    _, max_total_mb = await run_in_threadpool(policy)
     merged_attachments = await run_in_threadpool(
-        own_attachments,
-        user_id,
-        request_body.attachments,
-        base_url=base_url,
-        max_total_mb=max_total_mb,
+        _own_files, user_id, request_body.attachments, sealed=sealed is not None
     )
 
     if request_body.sticker_ids and api_initializer.stickers_manager is not None:
@@ -737,6 +787,7 @@ async def send_direct_message(request_body: DirectMessageSendRequest, request: R
             attachments=merged_attachments,
             reply_to_message_id=request_body.reply_to_message_id,
             nonce=request_body.nonce,
+            encrypted=sealed,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -767,6 +818,7 @@ async def forward_message(
     caller to be a participant in its conversation (reuses the DM
     reaction/edit check in `ActivityPubManager.user_can_access_dm_message`).
     """
+    sealed = _sealed(request_body.encrypted)
     user_id = await run_in_threadpool(get_current_user, request_body.auth_token)
     await run_in_threadpool(ensure_user_not_timed_out, user_id, "send messages")
     base_url = _request_base_url(request)
@@ -796,13 +848,36 @@ async def forward_message(
             detail="Message has no channel or conversation to forward from",
         )
 
+    attachments = row.attachments or []
+    remade = request_body.message is not None or sealed is not None
+    if remade:
+        # Made again by the sender's app, which has uploaded the files again too. Stickers are never encrypted, so
+        # those of the original go along as they are.
+        stickers = [
+            item
+            for item in attachments
+            if isinstance(item, dict) and item.get("type") == "sticker"
+        ]
+        attachments = stickers + await run_in_threadpool(
+            _own_files, user_id, request_body.attachments, sealed=sealed is not None
+        )
+    elif row.encrypted:
+        raise HTTPException(
+            status_code=400,
+            detail="That message is end-to-end encrypted, so only an up-to-date app can forward it.",
+        )
+
     if request_body.channel_id:
         # Into a channel of this instance: the same text and attachments, posted as the caller
         # (who must be allowed to send there) and marked as forwarded.
-        plaintext = api_initializer.messages_manager.decrypt_message(
-            user_id=str(row.sender_id),
-            message_id=row.message_id,
-            encrypted_message=base64.b64decode(row.hashed_message),
+        plaintext = (
+            request_body.message or ""
+            if remade
+            else api_initializer.messages_manager.decrypt_message(
+                user_id=str(row.sender_id),
+                message_id=row.message_id,
+                encrypted_message=base64.b64decode(row.hashed_message),
+            )
         )
         principal = api_initializer.user_principal_resolver.resolve(
             request_body.auth_token
@@ -811,7 +886,7 @@ async def forward_message(
             principal,
             request_body.channel_id,
             plaintext,
-            attachments=row.attachments or [],
+            attachments=attachments,
             forwarded_from_message_id=row.message_id,
         )
         await api_initializer.event_publisher.publish_all(outcome.events)
@@ -826,7 +901,7 @@ async def forward_message(
         }
 
     await _require_stickers_in_dm(
-        request_body.auth_token, request_body.peer, row.attachments or []
+        request_body.auth_token, request_body.peer, attachments
     )
     try:
         result = await api_initializer.activitypub_manager.forward_message(
@@ -834,6 +909,9 @@ async def forward_message(
             source_message=row,
             peer=request_body.peer,
             base_url=base_url,
+            message=request_body.message,
+            attachments=attachments,
+            encrypted=sealed,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -945,7 +1023,8 @@ async def edit_direct_message(
     message_id: str,
     request: Request,
     auth_token: str = Body(..., embed=True),
-    message: str = Body(..., embed=True),
+    message: str = Body("", embed=True),
+    encrypted: dict | None = Body(None, embed=True),
 ):
     """Edit a DM message's body.
 
@@ -955,9 +1034,12 @@ async def edit_direct_message(
     federates the edit as an ActivityPub Update(Note) after the local edit
     succeeds; a federation hiccup here is logged but never fails the
     request — the local edit already happened and is the source of truth.
+
+    The edit of an encrypted message is given in ``encrypted`` instead.
     """
+    sealed = _sealed(encrypted)
     cleaned = (message or "").strip()
-    if not cleaned:
+    if not cleaned and not sealed:
         raise HTTPException(status_code=400, detail="Edited message cannot be empty.")
     user_id = await run_in_threadpool(get_current_user, auth_token)
     await run_in_threadpool(ensure_user_not_timed_out, user_id, "edit messages")
@@ -966,6 +1048,11 @@ async def edit_direct_message(
     )
     if row is None or not row.conversation_id:
         raise HTTPException(status_code=404, detail="Message not found.")
+    if sealed and sealed["conversation"] != row.conversation_id:
+        raise HTTPException(
+            status_code=400,
+            detail="That message was encrypted for another conversation.",
+        )
     try:
         api_initializer.activitypub_manager.require_may_write(
             row.conversation_id, user_id
@@ -974,6 +1061,7 @@ async def edit_direct_message(
             message_id=message_id,
             editor_user_id=user_id,
             new_body=cleaned,
+            encrypted=sealed,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
@@ -996,6 +1084,7 @@ async def edit_direct_message(
         payload={
             "type": "message_edited",
             "message": result["message"],
+            "encrypted": result["encrypted"],
             "edit_count": result["edit_count"],
             "last_edited_at": result["last_edited_at"],
         },
@@ -1006,6 +1095,7 @@ async def edit_direct_message(
         "status_code": 200,
         "message_id": result["message_id"],
         "message": result["message"],
+        "encrypted": result["encrypted"],
         "edit_count": result["edit_count"],
         "last_edited_at": result["last_edited_at"],
     }

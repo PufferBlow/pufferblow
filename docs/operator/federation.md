@@ -22,6 +22,7 @@ For deployment basics see [Docker](docker.md).
 | Profile changes and account deletion           | ✅      | Sent and applied. Account moves are not handled.           |
 | Community other software can follow            | ✅      | Off by default; the owner turns it on with `PUT /api/v1/federation/community`. See [the design](../developer/federation-architecture.md#the-community). |
 | Direct messages across instances               | ✅      | Wraps DM payloads as ActivityPub Create+Note.              |
+| Encrypted direct messages                      | ✅      | End-to-end encrypted by the apps when both support it. See [the format](../developer/encrypted-messages.md). |
 | Outbound delivery queue                        | ✅      | Stored in the database and retried for about three days, then marked failed. |
 | Inbound replay dedup                           | ✅      | UNIQUE constraint on remote activity URIs.                 |
 | HTTP Signatures (inbound verification)         | ✅      | Enforced by default. `[activitypub] require_http_signatures = false` disables it (escape hatch for a misbehaving peer). |
@@ -170,6 +171,7 @@ pufferblow/tests/federation_test/
     follow.py               -- Follow/Accept/collections/Undo, two pairs
     dm_basic.py              -- send/edit/delete, federated AND local-delivery
     dm_attachments.py       -- DM with an attachment, federated
+    dm_encrypted.py          -- end-to-end encrypted DM with a file
     dm_replies.py            -- reply threading, federated both directions
     dm_reactions.py          -- Like/Undo(Like) reactions on a DM message
     forwarding.py            -- DM-to-DM and channel-to-DM forwarding
@@ -205,7 +207,11 @@ remote actor" smoke test above against that server's handle directly.
 
 The `payload_json` of the inbox, outbox and delivery tables is encrypted (AES-256-GCM), because it holds the text of
 direct messages. As with messages, the key is kept by the server in the `keys` table: this protects what is read off
-those tables, not against someone who has the whole database.
+those tables, not against someone who has the whole database. End-to-end encrypted messages are encrypted in there as
+well, with keys no server has.
+
+A direct message to someone on another server needs that server to answer `GET /ap/users/{id}/keys`. While it can't be
+reached, the sender's app does not send the message unencrypted; it asks to try again.
 
 Every ActivityPub `GET` is signed by the server's own actor, `/ap/actor`, so that servers which require signed fetches
 (Mastodon's secure mode, for one) answer. That actor and its WebFinger entry must stay readable without signing.

@@ -2255,11 +2255,12 @@ quietly dropping the encryption.
 
 ## Identity keys
 
-The public half of the key a device signs calls with. The instance stores public keys only.
+The public halves of the keys a device signs calls and direct messages with, and is sent direct messages with. The
+instance stores public keys only.
 
 | Route | What it does |
 | --- | --- |
-| `PUT /api/v1/identity-keys` `{auth_token, public_key, label?}` | Register your key. `public_key` is a P-256 JWK (`kty`, `crv`, `x`, `y`); a private key is refused. Idempotent: `created` is false for a key you already registered. 409 if the key belongs to another account or you already have 10 |
+| `PUT /api/v1/identity-keys` `{auth_token, public_key, label?, encryption_key?, encryption_signature?}` | Register your key. `public_key` is a P-256 JWK (`kty`, `crv`, `x`, `y`); a private key is refused. Idempotent: `created` is false for a key you already registered. 409 if the key belongs to another account or you already have 10. `encryption_key` is the device's P-256 key for [encrypted messages](encrypted-messages.md), with the identity key's signature over it; 400 if that does not verify |
 | `GET /api/v1/identity-keys/{user_id}?auth_token=` | A person's keys, oldest first: `{key_id, public_key, label, created_at}`. Any signed-in user can read them |
 | `DELETE /api/v1/identity-keys/{key_id}?auth_token=` | Remove one of your own keys. 404 if it is not yours |
 
@@ -2329,6 +2330,7 @@ are wrapped in an ActivityPub Note.
   "message": "hello",
   "sent_at": "2026-05-21T08:30:00Z",
   "attachments": ["/storage/<hash>"],
+  "encrypted": { "v": 1, "...": "..." },     // instead of "message", see below
   "sticker_ids": ["<sticker_id>"],           // optional, this server's stickers
   "outside_sticker_server": "kelp.example",  // optional, with the next: another server's (see Stickers across servers)
   "outside_sticker_pass": "<pass>",
@@ -2352,6 +2354,21 @@ not checked this way. They stay on the sender's server, and the recipient gets a
 `GET /api/v1/remote-file`, which fetches the file for them, so the sender's server never sees the reader's IP
 address. Profile pictures of remote people are served the same way. Only addresses the instance signed are fetched, private
 network addresses are refused, and anything that is not a common picture, video or audio type is served as a download.
+
+#### End-to-end encrypted messages
+
+Servers that take them say `encrypted_direct_messages: true` in server-info. [Encrypted messages](encrypted-messages.md)
+has the format and what an app has to check.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/v1/dms/keys?auth_token=&peer=` | The devices of both people to encrypt for, and the conversation's id. 502 if the other person's server could not be asked: that does not mean they have no keys |
+| `POST /api/v1/dms/send` with `encrypted` | Send one. `message` stays empty. Attachments must have been uploaded with `encrypted=true` |
+| `PATCH /api/v1/dms/messages/{message_id}` with `encrypted` | Edit one. An encrypted message cannot be edited to a plain one |
+| `POST /api/v1/storage/upload` with `encrypted=true` | Upload an encrypted file. It is stored as it is, as type `encrypted` |
+
+Messages, live events and the conversation list carry `encrypted` (`last_message_encrypted` in the list). The plain
+`message` is then a fixed sentence for apps that cannot open it. The server's search does not find these messages.
 
 ### `GET /api/v1/dms/messages`
 

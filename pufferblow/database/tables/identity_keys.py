@@ -1,4 +1,4 @@
-"""The public halves of the keys people sign calls with (see ``api/identity/keys.py``)."""
+"""The public halves of the keys people sign calls and direct messages with (see ``api/identity/keys.py``)."""
 
 from __future__ import annotations
 
@@ -22,6 +22,10 @@ class IdentityKeys(Base):
     public_key: Mapped[str] = mapped_column(String(512), nullable=False)
     #: What the owner calls the device ("Laptop"), shown when someone's key changes.
     label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: The public key direct messages to this device are encrypted with, in the same form as ``public_key``, and this
+    #: device's signature over it. Empty until an app that can do that has run on the device.
+    encryption_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    encryption_signature: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -36,6 +40,8 @@ class IdentityKeys(Base):
             "user_id": self.user_id,
             "public_key": self.public_key,
             "label": self.label,
+            "encryption_key": self.encryption_key,
+            "encryption_signature": self.encryption_signature,
             "created_at": (
                 self.created_at
                 if self.created_at.tzinfo

@@ -373,13 +373,21 @@ def _make_manager_with_fake_follow_db() -> (
     tuple[ap_module.ActivityPubManager, _FakeFollowDatabaseHandler]
 ):
     handler = _FakeFollowDatabaseHandler()
+
+    def edit_message(message_id, editor_user_id, new_body, encrypted=None):
+        handler.edited.append((message_id, editor_user_id, new_body))
+        return {
+            "message": new_body,
+            "encrypted": encrypted,
+            "edit_count": 1,
+            "last_edited_at": None,
+        }
+
     fake_messages_manager = SimpleNamespace(
         delete_message=lambda message_id, channel_id: handler.deleted_messages.append(
             (message_id, channel_id)
         ),
-        edit_message=lambda message_id, editor_user_id, new_body: handler.edited.append(
-            (message_id, editor_user_id, new_body)
-        ),
+        edit_message=edit_message,
         add_reaction=lambda message_id, user_id, emoji: True,
     )
     manager = ap_module.ActivityPubManager(

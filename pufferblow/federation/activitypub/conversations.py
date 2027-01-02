@@ -250,6 +250,8 @@ class ConversationMixin:
               "peer_status": str,
               "last_message_at": str (ISO 8601),
               "last_message_preview": str (truncated to 120 chars),
+              "last_message_id": str,
+              "last_message_encrypted": dict | None (the preview is then a placeholder),
               "last_message_sender_is_me": bool,
             }
         """
@@ -373,6 +375,10 @@ class ConversationMixin:
                         else None
                     ),
                     "last_message_preview": preview,
+                    "last_message_id": str(candidate["last_message_id"]),
+                    "last_message_encrypted": (
+                        last_msg.encrypted if last_msg is not None else None
+                    ),
                     "last_message_sender_is_me": sender_is_me,
                 }
             )

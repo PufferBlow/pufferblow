@@ -288,6 +288,7 @@ class DatabaseMessagesMixin:
         new_search_text: str | None,
         edit_count: int,
         last_edited_at,
+        encrypted: dict | None = None,
     ) -> None:
         """Patch a message's body + edit metadata in one statement.
 
@@ -296,6 +297,7 @@ class DatabaseMessagesMixin:
           * ``edit_count`` — bumped by the manager before this call
           * ``last_edited_at`` — current timestamp
           * ``search_tokens`` — made again from ``new_search_text``
+          * ``encrypted`` — the sealed message, for one that is
         """
         with self.database_session() as session:
             session.execute(
@@ -305,6 +307,7 @@ class DatabaseMessagesMixin:
                     hashed_message=new_hashed_message,
                     edit_count=edit_count,
                     last_edited_at=last_edited_at,
+                    encrypted=encrypted,
                 )
             )
             self._index_message(session, message_id, new_search_text)

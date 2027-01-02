@@ -1,11 +1,11 @@
-"""Identity keys: register the public key a device signs calls with, and look up other people's.
+"""Identity keys: register the public keys a device signs and encrypts with, and look up other people's.
 
     PUT    /api/v1/identity-keys              register the caller's key (idempotent)
     GET    /api/v1/identity-keys/{user_id}    a person's keys, oldest first
     DELETE /api/v1/identity-keys/{key_id}     remove one of the caller's own keys
 
 The instance stores and serves public keys only. Clients pin the first key they see for a person; see
-``api/identity/keys.py`` for why that matters.
+``services/identity/keys.py`` for why that matters.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from pufferblow.services.identity.keys import (
     MAX_KEYS_PER_USER,
     InvalidIdentityKey,
     to_json,
+    validate_encryption_key,
     validate_public_key,
 )
 
@@ -34,6 +35,15 @@ class RegisterKeyRequest(BaseModel):
     auth_token: str = Field(min_length=1)
     public_key: dict
     label: str | None = Field(default=None, max_length=64)
+    encryption_key: dict | None = Field(
+        default=None,
+        description="The P-256 key direct messages to this device are encrypted with",
+    )
+    encryption_signature: str | None = Field(
+        default=None,
+        max_length=128,
+        description="The identity key's signature over `encryption_key`",
+    )
 
 
 @router.put("", status_code=200)
@@ -42,6 +52,13 @@ def register_identity_key(request: RegisterKeyRequest) -> dict:
     user_id = get_current_user(request.auth_token)
     try:
         canonical, key_id = validate_public_key(request.public_key)
+        encryption = (
+            validate_encryption_key(
+                canonical, key_id, request.encryption_key, request.encryption_signature
+            )
+            if request.encryption_key is not None
+            else None
+        )
     except InvalidIdentityKey as exc:
         raise ApiError(
             ErrorCode.VALIDATION_FIELD_RANGE,
@@ -50,7 +67,12 @@ def register_identity_key(request: RegisterKeyRequest) -> dict:
         ) from exc
     try:
         key, created = api_initializer.database_handler.register_identity_key(
-            user_id, key_id, to_json(canonical), request.label
+            user_id,
+            key_id,
+            to_json(canonical),
+            request.label,
+            to_json(encryption) if encryption else None,
+            request.encryption_signature if encryption else None,
         )
     except IdentityKeyOwnedByAnother as exc:
         raise ApiError(

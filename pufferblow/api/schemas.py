@@ -603,6 +603,10 @@ class DirectMessageSendRequest(BaseModel):
         default=None,
         description="message_id this is a reply to, if any. Federated as the Note's inReplyTo.",
     )
+    encrypted: dict | None = Field(
+        default=None,
+        description="The message sealed for both people's devices. `message` is then ignored.",
+    )
 
 
 class DirectMessageForwardRequest(BaseModel):
@@ -619,11 +623,27 @@ class DirectMessageForwardRequest(BaseModel):
         min_length=1,
         description="Forward into this channel of this instance instead. Give this or `peer`.",
     )
+    # An encrypted message can only be passed on by an app that can read it, and a copy for an encrypted
+    # conversation has to be made by the sender's app.
+    message: str | None = Field(
+        default=None,
+        description="The text, when the original is encrypted and the server cannot read it",
+    )
+    encrypted: dict | None = Field(
+        default=None,
+        description="The copy, sealed for the conversation with `peer`",
+    )
+    attachments: list = Field(
+        default_factory=list,
+        description="With `message` or `encrypted`: the files, uploaded again by the sender",
+    )
 
     @model_validator(mode="after")
     def _exactly_one_target(self):
         if (self.peer is None) == (self.channel_id is None):
             raise ValueError("Give exactly one of `peer` or `channel_id`.")
+        if self.encrypted is not None and self.channel_id is not None:
+            raise ValueError("Channels do not take encrypted messages.")
         return self
 
 

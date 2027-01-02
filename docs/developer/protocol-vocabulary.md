@@ -42,6 +42,11 @@ Actors and collections are served as `application/activity+json`. A sent message
 (`/ap/activities/{id}`) is served only to a `GET` signed by someone it was sent to; anyone else gets `404`. An edited
 message is served as it reads now, and a deleted one not at all.
 
+`GET {actor}/keys` answers with the public keys of a person's devices, `{"keys": [{"key_id", "public_key",
+"encryption_key", "encryption_signature"}]}`, which direct messages to them are
+[encrypted for](encrypted-messages.md). It needs no signature, like the actor itself. A server without it is taken to
+have no devices that can read encrypted messages.
+
 ## Extensions
 
 The namespace is `https://pufferblow.space/ns/v1#`, written `pufferblow:`. It is the same on every server. `v1` changes
@@ -65,6 +70,7 @@ The two types, `pufferblow:Ping` and `pufferblow:PingAck`, are written `Ping` an
 | `pufferblow:visibility` | `Note` | `"direct"` |
 | `pufferblow:kind` | `Note`, `Ping`, `PingAck` | `"dm"`, `"user_ping"`, `"user_ping_ack"` |
 | `pufferblow:forwardedFrom` | `Note` | ID of the message that was forwarded |
+| `pufferblow:encrypted` | `Note` | the message as its sender's app encrypted it ([format](encrypted-messages.md)); `content` is then a placeholder |
 | `pufferblow:sticker` | `Document` (an attachment) | the picture is a sticker: host of the server it belongs to |
 | `pufferblow:pingId` | `Ping` | the sending server's ID for the ping |
 | `pufferblow:message` | `Ping` | short text, may be empty |

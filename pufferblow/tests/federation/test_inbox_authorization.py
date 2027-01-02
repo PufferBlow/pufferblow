@@ -147,6 +147,28 @@ def test_only_the_author_may_edit_or_delete(world):
     )
 
 
+def test_an_edit_and_a_delete_from_elsewhere_show_at_once(world, monkeypatch):
+    shown = []
+
+    async def broadcast(user_id, message):
+        shown.append((user_id, message))
+
+    monkeypatch.setattr(
+        world.manager.websockets_manager, "broadcast_to_user", broadcast
+    )
+    note = world.note(world.carol, 1, "frist")
+    world.deliver(world.carol, "Create", note)
+    world.deliver(world.carol, "Update", {**note, "content": "first"})
+    world.deliver(world.carol, "Delete", note["id"])
+
+    assert {user_id for user_id, _ in shown} == {str(world.alice.user_id)}
+    created, edited, deleted = (message for _, message in shown)
+    assert (edited["type"], edited["message"]) == ("message_edited", "first")
+    assert deleted["type"] == "message_deleted"
+    assert created["sent_at"].endswith("+00:00")
+    assert created["message_id"] == edited["message_id"] == deleted["message_id"]
+
+
 def test_a_reply_cannot_quote_someone_elses_conversation(world):
     secret = world.note(world.carol, 1, "carol to alice")
     world.deliver(world.carol, "Create", secret)

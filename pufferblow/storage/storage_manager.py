@@ -285,6 +285,16 @@ class StorageManager:
             # Any other kind of file: the setting covers "documents and other files".
             return self.MAX_DOCUMENT_SIZE_MB, ["*"]
 
+    def largest_file_mb(self) -> int:
+        """The most any kind of attachment may weigh."""
+        return max(
+            self.MAX_IMAGE_SIZE_MB,
+            self.MAX_GIF_SIZE_MB,
+            self.MAX_VIDEO_SIZE_MB,
+            self.MAX_AUDIO_SIZE_MB,
+            self.MAX_DOCUMENT_SIZE_MB,
+        )
+
     def update_server_limits(self):
         """Update file size limits from server settings."""
         try:
@@ -418,9 +428,13 @@ class StorageManager:
         reference_type: str,
         force_category: str | None = None,
         check_duplicates: bool = True,
+        sealed: bool = False,
     ) -> tuple[str, bool, str, str, int]:
         """
         Validate and store an uploaded file.
+
+        ``sealed``: the sender's app encrypted it, so there is nothing to recognise, check or convert. It is kept as
+        it came, as bytes of no particular type, under the largest size any kind of file may have.
 
         Returns:
             (public_url, is_duplicate, original_filename, mime_type, file_size_bytes)
@@ -435,16 +449,20 @@ class StorageManager:
 
         head = file.file.read(MIME_HEAD_SIZE)
         mime_type = self.mime_detector.from_buffer(head)
-        if (
+        if sealed:
+            # Random bytes sometimes look like the start of something.
+            filename, extension = "encrypted", ""
+            mime_type, force_category = "application/octet-stream", "files"
+        elif is_avif(head):
+            # Older copies of libmagic take it for something else.
+            mime_type = "image/avif"
+        elif (
             mime_type == "application/octet-stream"
             and extension in self.VIDEO_EXTENSIONS
         ):
             # The libmagic that comes with python-magic-bin on Windows does not know every kind of MP4. Taken for
             # an unknown file, a video would get the wrong size limit and keep its metadata.
             mime_type = SignatureMimeDetector().from_buffer(head)
-        if is_avif(head):
-            # Older copies of libmagic take it for something else.
-            mime_type = "image/avif"
         if not mime_type:
             raise HTTPException(status_code=400, detail="Cannot determine file type")
 
@@ -454,6 +472,8 @@ class StorageManager:
             else self.categorize_file(filename, mime_type)
         )
         max_size_mb, allowed_extensions = self._size_limit_for_category(category)
+        if sealed:
+            max_size_mb = self.largest_file_mb()
 
         if file_size > max_size_mb * 1024 * 1024:
             raise HTTPException(

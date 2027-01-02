@@ -166,9 +166,9 @@ class InboxMixin:
             case events.PostMessage() as request:
                 return await self._handle_create(request, base_url)
             case events.EditMessage() as request:
-                return self._handle_update(request)
+                return await self._handle_update(request)
             case events.DeleteMessage() as request:
-                return self._handle_delete(request)
+                return await self._handle_delete(request)
             case events.AddReaction() as request:
                 return await self._handle_like(request, base_url)
             case events.RemoveReaction() as request:

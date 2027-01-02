@@ -12,6 +12,7 @@ from pufferblow.federation.activitypub.vocabulary import (
     extended_context,
     file_document,
 )
+from pufferblow.services.messages.sealed import sealed_or_none
 
 _THUMBS_UP = "\U0001f44d"
 
@@ -70,6 +71,8 @@ class StandardDialect:
             "pufferblow:visibility": "direct",
             "pufferblow:kind": "dm",
         }
+        if message.encrypted:
+            note["pufferblow:encrypted"] = message.encrypted
         if message.reply_to:
             note["inReplyTo"] = message.reply_to
         if message.forwarded_from:
@@ -213,6 +216,7 @@ class StandardDialect:
             published=str(obj.get("published") or ""),
             reply_to=str(obj.get("inReplyTo") or "").strip(),
             forwarded_from=str(obj.get("pufferblow:forwardedFrom") or "").strip(),
+            encrypted=sealed_or_none(obj.get("pufferblow:encrypted")),
         )
 
     def _update(self, activity: dict, author: str) -> events.Inbound:
@@ -227,7 +231,10 @@ class StandardDialect:
             object_id = str(obj.get("id") or "").strip()
             if object_id:
                 return events.EditMessage(
-                    author=author, object_id=object_id, text=note_text(obj)
+                    author=author,
+                    object_id=object_id,
+                    text=note_text(obj),
+                    encrypted=sealed_or_none(obj.get("pufferblow:encrypted")),
                 )
         return events.Ignored(author=author, action="stored_only")
 

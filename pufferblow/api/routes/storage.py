@@ -281,6 +281,10 @@ async def upload_storage_file(
     directory: str = Form(
         ..., description="Target directory (uploads, avatars, banners, etc.)"
     ),
+    encrypted: bool = Form(
+        False,
+        description="The app encrypted the file for a direct message: keep it exactly as it is",
+    ),
 ) -> dict:
     """Upload a file to storage. Server Owner only."""
     user_id = await run_in_threadpool(require_privilege, auth_token, "upload_files")
@@ -299,6 +303,7 @@ async def upload_storage_file(
                 reference_type="storage_upload",
                 force_category=_resolve_upload_category(directory),
                 check_duplicates=True,
+                sealed=encrypted,
             )
         )
 
@@ -734,7 +739,7 @@ async def serve_remote_file(url: str, sig: str, request: Request) -> responses.R
         raise exceptions.HTTPException(status_code=404, detail="File not found")
 
     storage = api_initializer.storage_manager
-    largest_mb = max(storage.MAX_VIDEO_SIZE_MB, storage.MAX_IMAGE_SIZE_MB)
+    largest_mb = storage.largest_file_mb()
     max_bytes = largest_mb * 1024 * 1024
 
     connection = remote_files.open_remote(

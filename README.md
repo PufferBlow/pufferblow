@@ -9,7 +9,7 @@
 
 **A self-hosted, open-source community platform built for privacy and control.**
 
-> **Note:** The project is currently in beta. Breaking changes may occur before v0.1.0. Read the [roadmap](docs/roadmap.md) before deploying — it spells out what is implemented today and what is not (E2EE, account recovery, group DMs, channel federation and more).
+> **Note:** The project is currently in beta. Breaking changes may occur before v0.1.0. Read the [roadmap](docs/roadmap.md) before deploying — it spells out what is implemented today and what is not (encrypted channels, account recovery, group DMs, channel federation and more).
 
 </div>
 
@@ -24,7 +24,7 @@ You host the server on your own machine or VPS. You control the data, the rules,
 Key properties:
 
 - **Self-hosted** — runs on any Linux machine or VPS; no cloud dependency
-- **Encrypted at rest** — messages are encrypted in the database with keys the server holds; this is not end-to-end encryption
+- **Encrypted direct messages** — DMs and their files are end-to-end encrypted, also between servers ([how](docs/developer/encrypted-messages.md)); channel messages are encrypted in the database with keys the server holds
 - **Federated** — instances can connect to each other via ActivityPub, so communities on separate servers can interact
 - **Role-based** — a fine-grained privilege system lets you delegate moderation, file management, channel control, and more
 - **Voice-capable** — integrated WebRTC voice and screen share through the companion `media-sfu` service
