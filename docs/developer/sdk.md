@@ -141,6 +141,11 @@ codepath.
   headless Python bot can't currently join a voice channel. The SDK
   can ring, answer and relay signals for 1:1 DM calls (`client.calls`),
   but not carry media.
+- **End-to-end encryption.** The SDK has no keys, so what a bot sends by
+  direct message is not encrypted, and people who write to one are told so
+  and have to agree first. An encrypted message that an app sent loads as a
+  fixed sentence instead of its text, with the sealed message beside it.
+  See [encrypted messages](encrypted-messages.md).
 - **OAuth.** Pufferblow auth is username + password →
   JWT today. If your bot needs SSO, that has to land
   server-side first.
