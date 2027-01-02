@@ -138,3 +138,25 @@ def test_the_same_file_sent_twice_keeps_each_sends_own_name(client: TestClient):
     first, second = sent.json()["attachments"]
     assert first["url"] == second["url"]
     assert [first["filename"], second["filename"]] == ["SPOILER_image.png", "image.png"]
+
+
+def test_history_says_where_the_preview_of_a_picture_is(client: TestClient):
+    token, channel_id = _owner_and_channel(client, "previewed")
+    sent = client.post(
+        f"/api/v1/channels/{channel_id}/send_message",
+        data={"auth_token": token, "message": ""},
+        files=[
+            ("attachments", ("dot.png", _PNG, "image/png")),
+            ("attachments", ("notes.txt", b"hello", "text/plain")),
+        ],
+    )
+    url = sent.json()["attachments"][0]["url"]
+
+    loaded = client.get(
+        f"/api/v1/channels/{channel_id}/load_messages", params={"auth_token": token}
+    )
+    [message] = loaded.json()["messages"]
+    assert [a["lqip_url"] for a in message["attachments"]] == [
+        f"{url}?variant=lqip",
+        None,
+    ]
