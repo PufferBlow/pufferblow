@@ -353,6 +353,8 @@ class MessageAttachment(BaseModel):
     filename: str
     type: str
     size: int | None = None
+    #: A tiny copy of a picture, to show while the picture loads.
+    lqip_url: str | None = None
     #: What the file shows (alt text), when the sender wrote one.
     description: str | None = None
     #: A sticker's name, and the server it came from when that is not this one.
