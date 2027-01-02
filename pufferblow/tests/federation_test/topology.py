@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from common import INSTANCE_A, INSTANCE_B, handle_for, signup_or_signin
+from common import ADMIN_TOKENS, INSTANCE_A, INSTANCE_B, handle_for, signup_or_signin
 
 
 @dataclass
@@ -59,3 +59,5 @@ def sign_in_all() -> None:
         user.auth_token, user.user_id = signup_or_signin(
             user.base_url, user.username, user.password
         )
+    for admin in (ADMIN_A, ADMIN_B):
+        ADMIN_TOKENS[admin.base_url] = admin.auth_token
