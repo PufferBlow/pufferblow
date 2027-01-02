@@ -33,6 +33,8 @@ class DirectMessage:
     reply_to: str | None = None
     forwarded_from: str | None = None
     files: list[File] = field(default_factory=list)
+    #: The message as its author's app sealed it; ``text`` is then only a placeholder.
+    encrypted: dict | None = None
 
 
 # ── from here to elsewhere ────────────────────────────────────
@@ -133,12 +135,14 @@ class PostMessage(Inbound):
     published: str
     reply_to: str
     forwarded_from: str
+    encrypted: dict | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class EditMessage(Inbound):
     object_id: str
     text: str
+    encrypted: dict | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

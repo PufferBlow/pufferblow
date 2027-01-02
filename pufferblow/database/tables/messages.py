@@ -73,6 +73,12 @@ class Messages(Base):
 
     attachments: Mapped[list | None] = mapped_column(JSON(), nullable=True)
 
+    # A direct message its sender's app encrypted for the two people's devices (see services/messages/sealed.py).
+    # The text above is then only a placeholder.
+    encrypted: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
+
     # Edit history columns. Populated on every successful edit:
     #   * ``edit_count`` increments by one (new column defaults to 0,
     #     so legacy rows that have never been edited cleanly read as 0).
@@ -144,6 +150,7 @@ class Messages(Base):
             "conversation_id": self.conversation_id,
             "sent_at": self.sent_at.isoformat() if self.sent_at else None,
             "attachments": self.attachments or [],
+            "encrypted": self.encrypted,
             # Edit metadata. ``edit_count == 0`` means never edited;
             # the client renders the "edited" / "edited N times" tag
             # only when this is > 0. ``last_edited_at`` is null in

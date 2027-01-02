@@ -58,8 +58,8 @@ def _settled(send):
     return wrapper
 
 
-httpx.post, httpx.put, httpx.delete = map(
-    _settled, (httpx.post, httpx.put, httpx.delete)
+httpx.post, httpx.put, httpx.patch, httpx.delete = map(
+    _settled, (httpx.post, httpx.put, httpx.patch, httpx.delete)
 )
 
 INSTANCE_A = "http://127.0.0.1:7001"

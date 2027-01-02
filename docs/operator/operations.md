@@ -218,6 +218,9 @@ when registering or changing an address, and cover subdomains. No list of dispos
 - **Messages** are AES-256-GCM encrypted in the database. The server holds the keys, which are in the database
   too, so this protects a leaked `messages` table but not a leak of the whole database, and it is **not**
   end-to-end encryption.
+- **Direct messages** and their files are end-to-end encrypted by the apps on top of that, so you cannot read them,
+  search them, or look at what was reported or stored. You still see who writes to whom and when, sizes, reactions
+  and stickers. Messages from before this, and ones sent to apps without it, are like channel messages.
 - **Search index:** each word is stored as a keyed hash. The key is `~/.pufferblow/search.key`, made on first
   start, or `PUFFERBLOW_SEARCH_KEY`. Servers that share a database must share the key. The index still shows which
   messages have a word in common. If the key is lost, run `pufferblow migrate --backfill-search`. An instance

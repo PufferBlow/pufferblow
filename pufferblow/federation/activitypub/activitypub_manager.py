@@ -50,6 +50,7 @@ from pufferblow.federation.activitypub.addresses import AddressMixin
 from pufferblow.federation.activitypub.calls import CallMixin
 from pufferblow.federation.activitypub.community import CommunityMixin
 from pufferblow.federation.activitypub.conversations import ConversationMixin
+from pufferblow.federation.activitypub.device_keys import DeviceKeysMixin
 from pufferblow.federation.activitypub.dialects import Dialect, dialect_for_software
 from pufferblow.federation.activitypub.direct_messages import DirectMessageMixin
 from pufferblow.federation.activitypub.events import Outbound
@@ -76,6 +77,7 @@ class ActivityPubManager(
     PingMixin,
     CommunityMixin,
     ProfileMixin,
+    DeviceKeysMixin,
 ):
     """ActivityPub manager for cross-instance identity and direct messaging."""
 
@@ -97,6 +99,8 @@ class ActivityPubManager(
         self.friends_manager: FriendsManager | None = None
         # Who may federate with this instance (mode, blocked and pending hosts, per-peer switches).
         self._background_tasks: set[asyncio.Task] = set()
+        #: What other servers last said their people's device keys are, and when (see ``device_keys.py``).
+        self._device_keys_seen: dict[str, tuple[float, list[dict]]] = {}
         self.delivery = DeliveryQueue(self)
         self.peer_policy = PeerPolicy(
             database_handler,

@@ -64,6 +64,17 @@ def run(reporter: Reporter) -> None:
         edit_resp.text,
     )
 
+    seen = httpx.get(
+        f"{BOB.base_url}/api/v1/dms/messages",
+        params={"auth_token": BOB.auth_token, "peer": ALICE.handle},
+        timeout=10.0,
+    ).json()["messages"]
+    reporter.check(
+        "bob sees the edit, though he has not answered yet",
+        seen[-1]["message"] == "hello from alice (edited)",
+        str(seen[-1]),
+    )
+
     delete_resp = httpx.request(
         "DELETE",
         f"{ALICE.base_url}/api/v1/dms/messages/{message_id}",

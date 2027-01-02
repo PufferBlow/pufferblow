@@ -77,8 +77,11 @@ implemented, whatever an older document, screenshot or README said. The desktop 
   smaller. Audio metadata is not removed.
 - Optional server-side encryption of stored files (AES-256-GCM, off unless `sse_enabled` is set). The server
   holds the key.
-- Messages are AES-encrypted in the database. This is encryption at rest with server-held keys, **not end-to-end
-  encryption**: anyone with database access can read them.
+- Direct messages and their files are end-to-end encrypted between people whose apps support it, also across two
+  servers. The servers still see who writes to whom and when, sizes, reactions, pins and stickers, and there is no
+  forward secrecy. Messages from before this stay as they were. See [the format](developer/encrypted-messages.md).
+- Channel messages, and direct messages sent unencrypted, are AES-encrypted in the database. This is encryption at
+  rest with server-held keys, **not end-to-end encryption**: anyone with database access can read them.
 - Sliding-window rate limiting with separate tiers, and SQL-injection signature detection with progressive IP
   blocking.
 
@@ -131,8 +134,7 @@ This is the proposed scope for the first minor release. Edit it as priorities ch
 
 ## After v0.1.0
 
-- End-to-end encryption for DMs (see [the design proposal](E2EE_DESIGN.md), which is not implemented), and then
-  for channels.
+- End-to-end encryption for channels, and forward secrecy for DMs.
 - Group DMs.
 - TWCC and simulcast or SVC in the SFU.
 - Per-actor key rotation.

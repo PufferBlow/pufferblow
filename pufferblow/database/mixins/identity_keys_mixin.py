@@ -18,9 +18,16 @@ class IdentityKeyOwnedByAnother(Exception):
 
 class DatabaseIdentityKeysMixin:
     def register_identity_key(
-        self, user_id: str, key_id: str, public_key_json: str, label: str | None
+        self,
+        user_id: str,
+        key_id: str,
+        public_key_json: str,
+        label: str | None,
+        encryption_key_json: str | None = None,
+        encryption_signature: str | None = None,
     ) -> tuple[dict, bool]:
-        """Register a key for a person. ``(key, created)``; registering the same key again changes nothing.
+        """Register a key for a person. ``(key, created)``; registering the same key again only sets its encryption key,
+        when one is given.
 
         Raises :class:`IdentityKeyOwnedByAnother` if another person holds it, and :class:`IdentityKeyLimit`
         at the per-person maximum.
@@ -30,6 +37,13 @@ class DatabaseIdentityKeysMixin:
             if existing is not None:
                 if existing.user_id != user_id:
                     raise IdentityKeyOwnedByAnother()
+                if (
+                    encryption_key_json
+                    and existing.encryption_key != encryption_key_json
+                ):
+                    existing.encryption_key = encryption_key_json
+                    existing.encryption_signature = encryption_signature
+                    session.commit()
                 return existing.to_dict(), False
             count = (
                 session.execute(
@@ -46,6 +60,8 @@ class DatabaseIdentityKeysMixin:
                 user_id=user_id,
                 public_key=public_key_json,
                 label=(label or None),
+                encryption_key=encryption_key_json,
+                encryption_signature=encryption_signature,
             )
             session.add(row)
             session.commit()

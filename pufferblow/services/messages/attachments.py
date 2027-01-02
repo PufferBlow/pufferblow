@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from fastapi import UploadFile, exceptions
 from loguru import logger
 
+from pufferblow.services.messages.sealed import ATTACHMENT_TYPE
 from pufferblow.storage.images import with_extension
 from pufferblow.storage.path_utils import is_sha256_hash
 
@@ -162,13 +163,21 @@ async def store_attachments(
 
 
 def own_attachments(
-    user_id: str, items: list, *, base_url: str, max_total_mb: int
+    user_id: str,
+    items: list,
+    *,
+    base_url: str,
+    max_total_mb: int,
+    sealed: bool = False,
 ) -> list[dict]:
     """The attachments of a direct message, checked against what this instance has stored.
 
     A DM names files that were uploaded beforehand. Each one must be a file this user uploaded, so that nobody
     can make the recipient's client load an outside address, or pass on a file they only have the link to. Only
     the name is taken from the request; size, type and placeholder are the instance's own.
+
+    With ``sealed`` the files belong to an encrypted message and are encrypted themselves, so there is nothing to say
+    about them but where they are and how big.
 
     ``items`` holds URLs, or objects with a ``url`` and optionally a ``filename``. Raises ``HTTPException`` (400).
     """
@@ -204,6 +213,16 @@ def own_attachments(
 
         total_bytes += stored.file_size
         url = f"{storage_base}/{file_hash}"
+        if sealed:
+            attachments.append(
+                {
+                    "url": url,
+                    "filename": str(details.get("filename") or "")[:64],
+                    "type": ATTACHMENT_TYPE,
+                    "size": stored.file_size,
+                }
+            )
+            continue
         attachments.append(
             {
                 "url": url,

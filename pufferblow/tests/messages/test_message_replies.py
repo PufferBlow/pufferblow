@@ -134,6 +134,7 @@ def test_reply_preview_has_the_author_a_snippet_and_attachment_flag():
         sender_id="u-grace",
         hashed_message=base64.b64encode(long_text.encode()).decode(),
         attachments=[{"url": "/storage/a.png"}],
+        encrypted=None,
     )
     manager = _manager(
         {"orig-1": row},

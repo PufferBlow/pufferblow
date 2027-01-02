@@ -58,5 +58,5 @@ sdk
 
 ../ERROR_CODES
 ../ERROR_HANDLING_GUIDE
-../E2EE_DESIGN
+encrypted-messages
 ```

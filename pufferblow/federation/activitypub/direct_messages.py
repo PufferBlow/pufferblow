@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import mimetypes
 
+from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 
 from pufferblow.core.config.config_model import instance_id_of
@@ -23,6 +24,7 @@ from pufferblow.federation.activitypub.events import (
 from pufferblow.federation.activitypub.peer import ActivityPubPeer
 from pufferblow.federation.peers import PeerError, host_of, normalize_host
 from pufferblow.federation.remote_files import local_attachment
+from pufferblow.services.messages.sealed import ATTACHMENT_TYPE, PLACEHOLDER
 
 
 def _attachment_url(item) -> str | None:
@@ -87,6 +89,7 @@ class DirectMessageMixin:
             recipient_name=(
                 peer.preferred_username if peer else recipient_uri.rsplit("/", 1)[-1]
             ),
+            encrypted=row.encrypted,
             reply_to=address_of(row.reply_to_message_id),
             forwarded_from=address_of(row.forwarded_from_message_id),
             files=[
@@ -144,6 +147,7 @@ class DirectMessageMixin:
         reply_to_message_id: str | None = None,
         forwarded_from_message_id: str | None = None,
         nonce: str | None = None,
+        encrypted: dict | None = None,
     ) -> dict:
         """
         Send a direct message to local or remote peer. Remote delivery uses ActivityPub Create(Note).
@@ -156,7 +160,13 @@ class DirectMessageMixin:
 
         The sender's own devices get the message live as well. ``nonce`` is given back to them (only) in that
         frame, so the device that sent it recognises its own message.
+
+        ``encrypted`` is the message sealed by the sender's app for the two people's devices. Nothing here can read
+        it; ``message`` is then replaced by a placeholder.
         """
+        if encrypted:
+            message = PLACEHOLDER
+
         # Allow attachment-only / sticker-only DMs: the route layer
         # already enforces "at least one of body OR attachments OR
         # sticker_ids must be present" before reaching here. Blocking
@@ -177,9 +187,18 @@ class DirectMessageMixin:
         peer_info = await self._resolve_peer(peer=peer, base_url=base_url)
         if self._is_blocked_between(local_user_id, peer_info.user_id):
             raise PermissionError(CANNOT_WRITE)
+        if not peer_info.is_local and not peer_info.user_id:
+            # On record from the first message, or an edit or a deletion before they answer would not reach them.
+            peer_info.user_id = await run_in_threadpool(
+                self._ensure_remote_shadow_user,
+                await self.fetch_remote_actor(actor_uri=peer_info.actor_uri),
+            )
         conversation_id = self._conversation_id(
             local_actor.actor_uri, peer_info.actor_uri
         )
+
+        if encrypted and encrypted["conversation"] != conversation_id:
+            raise ValueError("That message was encrypted for another conversation.")
 
         # Persist local copy
         local_message = self.messages_manager.send_direct_message(
@@ -190,6 +209,7 @@ class DirectMessageMixin:
             sent_at=sent_at,
             reply_to_message_id=reply_to_message_id,
             forwarded_from_message_id=forwarded_from_message_id,
+            encrypted=encrypted,
         )
         # Both people are on record from the first message, so the sender's own conversation list
         # shows it before the other person has replied.
@@ -203,6 +223,7 @@ class DirectMessageMixin:
             "message_id": str(local_message.message_id),
             "sender_user_id": str(local_user_id),
             "message": message,
+            "encrypted": encrypted,
             "sent_at": (
                 local_message.sent_at.isoformat() if local_message.sent_at else None
             ),
@@ -376,7 +397,14 @@ class DirectMessageMixin:
         return {"activity_id": activities[0]["id"], "delivery_target": delivery_target}
 
     async def forward_message(
-        self, local_user_id: str, source_message, peer: str, base_url: str
+        self,
+        local_user_id: str,
+        source_message,
+        peer: str,
+        base_url: str,
+        message: str | None = None,
+        attachments: list | None = None,
+        encrypted: dict | None = None,
     ) -> dict:
         """Forward an existing message (channel or DM) to a DM peer.
 
@@ -388,8 +416,22 @@ class DirectMessageMixin:
         participation) BEFORE calling this — see the route for the actual
         check, kept there since it already has an `Authorizer` / `Principal`
         to check channel access with.
+
+        When either side of it is encrypted only the sender's app can do the re-sending: it gives the ``message`` or the
+        ``encrypted`` one, and the ``attachments``, which are sent as they are.
         """
         import base64
+
+        if message is not None or encrypted:
+            return await self.send_direct_message(
+                local_user_id=local_user_id,
+                peer=peer,
+                message=message or "",
+                base_url=base_url,
+                attachments=attachments or [],
+                forwarded_from_message_id=source_message.message_id,
+                encrypted=encrypted,
+            )
 
         plaintext = self.messages_manager.decrypt_message(
             user_id=str(source_message.sender_id),
@@ -457,7 +499,7 @@ class DirectMessageMixin:
                 "action": "no_local_recipient",
             }
 
-        text_message = request.text
+        text_message = PLACEHOLDER if request.encrypted else request.text
         # A peer whose media switch is off can send words but not pictures or files.
         sender_host = host_of(remote_actor_uri)
         shown = self.peer_policy.policy_for(sender_host)["media"]
@@ -473,6 +515,17 @@ class DirectMessageMixin:
                 )
             )
         ]
+
+        if request.encrypted:
+            # Whatever their server calls them: what these files are is inside the message.
+            attachments = [
+                (
+                    item
+                    if item["type"] == "sticker"
+                    else {**item, "type": ATTACHMENT_TYPE}
+                )
+                for item in attachments
+            ]
 
         if (
             not attachments
@@ -537,6 +590,7 @@ class DirectMessageMixin:
                 reply_to_message_id=reply_to_message_id,
                 forwarded_from_message_id=forwarded_from_message_id,
                 remote_object_uri=remote_object_uri,
+                encrypted=request.encrypted,
             )
             self.database_handler.record_dm_members(
                 conversation_id, [str(sender_user_id), str(target.user_id)]
@@ -549,6 +603,7 @@ class DirectMessageMixin:
                     "message_id": str(message_obj.message_id),
                     "sender_user_id": str(sender_user_id),
                     "message": text_message,
+                    "encrypted": request.encrypted,
                     "sent_at": (
                         message_obj.sent_at.isoformat() if message_obj.sent_at else None
                     ),
@@ -574,7 +629,26 @@ class DirectMessageMixin:
             "delivered_count": delivered,
         }
 
-    def _handle_update(self, request: EditMessage) -> dict:
+    async def _show_remote_change(self, row, payload: dict) -> None:
+        """Tell our person in this conversation about an edit or delete by the other one. Best effort: it is done."""
+        try:
+            member = self.database_handler.get_dm_other_member(
+                row.conversation_id, str(row.sender_id)
+            )
+            if member is None:
+                return
+            await self.websockets_manager.broadcast_to_user(
+                user_id=member,
+                message={
+                    **payload,
+                    "conversation_id": row.conversation_id,
+                    "message_id": str(row.message_id),
+                },
+            )
+        except Exception as exc:
+            logger.warning(f"Showing a remote change to a DM failed: {exc}")
+
+    async def _handle_update(self, request: EditMessage) -> dict:
         """Apply the new text to the message it names, if the sender wrote it."""
         row = self.database_handler.get_message_by_remote_object_uri(request.object_id)
         if row is None or not self._authored_by(row, request.author):
@@ -592,10 +666,11 @@ class DirectMessageMixin:
             }
 
         try:
-            self.messages_manager.edit_message(
+            result = self.messages_manager.edit_message(
                 message_id=row.message_id,
                 editor_user_id=str(row.sender_id),
                 new_body=request.text,
+                encrypted=request.encrypted,
             )
         except (PermissionError, ValueError) as exc:
             logger.warning(
@@ -606,13 +681,23 @@ class DirectMessageMixin:
                 "activity_type": "Update",
                 "action": "edit_rejected",
             }
+        await self._show_remote_change(
+            row,
+            {
+                "type": "message_edited",
+                "message": result["message"],
+                "encrypted": result["encrypted"],
+                "edit_count": result["edit_count"],
+                "last_edited_at": result["last_edited_at"],
+            },
+        )
         return {
             "processed": True,
             "activity_type": "Update",
             "action": "message_updated",
         }
 
-    def _handle_delete(self, request: DeleteMessage) -> dict:
+    async def _handle_delete(self, request: DeleteMessage) -> dict:
         """Remove the message it names, if the sender wrote it."""
         row = self.database_handler.get_message_by_remote_object_uri(request.object_id)
         if row is None or not self._authored_by(row, request.author):
@@ -625,6 +710,7 @@ class DirectMessageMixin:
         self.messages_manager.delete_message(
             message_id=row.message_id, channel_id=row.channel_id
         )
+        await self._show_remote_change(row, {"type": "message_deleted"})
         return {
             "processed": True,
             "activity_type": "Delete",

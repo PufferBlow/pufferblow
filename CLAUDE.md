@@ -156,13 +156,15 @@ state, internal callback handling). The actual WebRTC media forwarding lives
 in the separate Go `media-sfu` repo. Public voice routes live at
 `/api/v1/voice/*` like the rest of the API (the older per-channel `join-audio` routes were removed).
 
-### Encryption model — server-at-rest, not E2EE
+### Encryption model
 
-Messages are AES-encrypted before being written to the DB and file storage
-uses optional (`sse_enabled`, off by default) AES-256-GCM envelope encryption (magic prefix `PBSE2`), but the server
-holds the keys in both cases. This is *not* end-to-end encryption — don't
-describe it as such in docs or comments. E2EE is roadmap-only; see
-`docs/roadmap.md`.
+Direct messages and their files are end-to-end encrypted by the apps (`docs/developer/encrypted-messages.md`): the
+server checks the envelope's shape (`services/messages/sealed.py`), stores it in `messages.encrypted` and passes it
+on. Never add a feature that needs a DM's text on the server, and never fall back to plain text silently.
+
+Everything else is *not* end-to-end: channel messages are AES-encrypted before being written to the DB and file
+storage uses optional (`sse_enabled`, off by default) AES-256-GCM envelope encryption (magic prefix `PBSE2`), but the
+server holds the keys in both cases. Don't describe those as E2EE in docs or comments.
 
 ### Dependency-trimming history (relevant when adding deps)
 
@@ -204,7 +206,7 @@ pufferblow/
 ## Other docs worth knowing about
 
 - `docs/roadmap.md` — what is implemented, what has gaps, and what is planned before v0.1.0
-  (E2EE, simulcast, group DMs and channel federation are not implemented).
+  (encrypted channels, simulcast, group DMs and channel federation are not implemented).
 - `docs/operator/operations.md` — full CLI/operator reference.
 - `docs/operator/docker.md` — Compose stack (server, Postgres, memcached,
   optional media-sfu).

@@ -449,6 +449,8 @@ def _build_server_info_payload(state: ServerState) -> dict:
         ),
         # Pictures a client has already converted are stored as they are (see `storage/images.py`).
         "takes_finished_avif": storage_manager is not None and takes_finished_avif(),
+        # Direct messages sealed by the sender's app, and their files, are stored and passed on.
+        "encrypted_direct_messages": True,
         "allowed_audio_types": getattr(storage_manager, "AUDIO_EXTENSIONS", None),
         "rtc_media_quality": media_quality,
     }
