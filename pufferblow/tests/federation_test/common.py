@@ -15,13 +15,44 @@ import time
 
 import httpx
 
+#: An admin token for each instance, which its delivery queue is read with. Filled in by ``topology.sign_in_all``.
+ADMIN_TOKENS: dict[str, str] = {}
+SETTLE_TIMEOUT = 15.0
+
+
+def _still_sending(base_url: str, auth_token: str) -> bool:
+    """Whether an instance has an activity it has not tried to send yet. One waiting for a retry does not count."""
+    response = httpx.get(
+        f"{base_url}/api/v1/federation/deliveries",
+        params={"auth_token": auth_token, "status": "pending", "limit": 200},
+        timeout=10.0,
+    )
+    response.raise_for_status()
+    return any(row["attempts"] == 0 for row in response.json()["deliveries"])
+
+
+def _wait_for_deliveries() -> None:
+    """Return once neither instance has anything left to send, or after ``SETTLE_TIMEOUT``.
+
+    A delivery leaves the queue after the other side has handled it, and by then any answer is in that side's queue.
+    Two quiet rounds in a row are needed because an answer may be queued on the instance that was just looked at.
+    """
+    deadline = time.monotonic() + SETTLE_TIMEOUT
+    quiet = 0
+    while quiet < 2 and time.monotonic() < deadline:
+        busy = any(_still_sending(*instance) for instance in ADMIN_TOKENS.items())
+        quiet = 0 if busy else quiet + 1
+        if busy:
+            time.sleep(0.1)
+
 
 def _settled(send):
-    """Deliveries between instances are queued, so give one time to arrive before the next check."""
+    """Deliveries between instances are queued, so let them arrive before the next check."""
 
     def wrapper(*args, **kwargs):
         response = send(*args, **kwargs)
-        time.sleep(1.0)
+        time.sleep(1.0)  # for what the server does in the background before it queues
+        _wait_for_deliveries()
         return response
 
     return wrapper
