@@ -20,6 +20,7 @@ from pufferblow.database.mixins.members_mixin import DatabaseMembersMixin
 from pufferblow.database.mixins.messages_mixin import DatabaseMessagesMixin
 from pufferblow.database.mixins.metrics_files_mixin import DatabaseMetricsFilesMixin
 from pufferblow.database.mixins.notifications_mixin import DatabaseNotificationsMixin
+from pufferblow.database.mixins.overview_mixin import DatabaseOverviewMixin
 from pufferblow.database.mixins.payload_mixin import DatabasePayloadMixin
 from pufferblow.database.mixins.pings_mixin import DatabasePingsMixin
 from pufferblow.database.mixins.protocol_mixin import DatabaseProtocolMixin
@@ -81,6 +82,7 @@ class DatabaseHandler(
     DatabaseCommunityMixin,
     DatabaseMembersMixin,
     DatabaseRecoveryMixin,
+    DatabaseOverviewMixin,
 ):
     """Database handler for PufferBlow's API"""
 
