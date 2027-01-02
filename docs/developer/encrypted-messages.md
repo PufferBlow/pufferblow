@@ -3,6 +3,7 @@
 Direct messages, and the files in them, are encrypted by the sender's app and opened by the recipient's. The servers
 in between store and pass on what they cannot read. This page is the format, for anyone writing an app or a server.
 The client's side of it is in `src/features/dms/crypto/` of the client repository.
+The Python SDK's is `pypufferblow/encryption.py`.
 
 ## What the servers still know
 
