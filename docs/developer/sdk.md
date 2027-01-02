@@ -134,8 +134,9 @@ SDK is talking to *your* server, which then federates to the
 peer. From the SDK's point of view there's no special remote
 codepath.
 
-Direct messages and their files are end-to-end encrypted when the other
-person's app supports it. The program is a device of the account, with keys
+Direct messages and their files are end-to-end encrypted. To someone whose
+app has no keys yet they are refused, unless the program passes
+`encrypt=None` to send them unencrypted. The program is a device of the account, with keys
 of its own in `keys_dir` (default `~/.pufferblow/sdk-keys`): keep that folder
 between runs, and private. See
 [encrypted messages](encrypted-messages.md) for the format.
